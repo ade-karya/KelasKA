@@ -59,6 +59,13 @@ LEASE_URL = os.environ.get(
 LEASE_SECONDS = int(os.environ.get("KELASKA_GPU_LEASE_SECONDS", "60"))
 MAX_RUNTIME_SECONDS = int(os.environ.get("KELASKA_GPU_MAX_RUNTIME", "42000"))  # 11h40m
 PROXY_PORT = int(os.environ.get("KELASKA_GPU_PROXY_PORT", "8790"))
+# Required secrets share one retry budget: the Kaggle secrets service can be
+# unavailable for the first minutes of a batch session (observed 2026-11-29:
+# one secret recovered after ~2 min, the next stayed down for 10 min).
+SECRET_RETRY_SECONDS = int(os.environ.get("KELASKA_SECRET_RETRY_SECONDS", "1800"))
+SECRET_RETRY_MAX_DELAY = int(os.environ.get("KELASKA_SECRET_RETRY_MAX_DELAY", "60"))
+
+
 def parse_flag(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes"}
 
@@ -86,21 +93,29 @@ def log(message: str) -> None:
     print(f"[kelaska-gpu] {time.strftime('%H:%M:%S')} {message}", flush=True)
 
 
-def secret(name: str, default: str = "", retries: int = 40) -> str:
+def secret(name: str, default: str = "", retries: int | None = None) -> str:
     value = os.environ.get(name, "")
     if value:
         return value
-    # The secrets service can be briefly unavailable right after a new kernel
-    # starts ("Connection error trying to communicate with service"); that
-    # killed a real GPU session on 2026-11-26 after only 18 s of retries, and
-    # a two-minute window still lost the 2026-11-29 run (the outage lasted at
-    # least 3m43s). Retry with exponential backoff for about ten minutes
-    # instead, and give up immediately when Kaggle says the secret does not
-    # exist: a missing secret is a configuration error, not an outage.
-    # Optional flags use retries=0 so an unset secret does not stall every
-    # GPU-only start.
+    # The secrets service can be unavailable right after a new kernel starts
+    # ("Connection error trying to communicate with service"). It killed a real
+    # GPU session on 2026-11-26 after 18 s of retries, a ten-minute window still
+    # lost the 2026-11-29 run (the tunnel token recovered after ~2 min, the
+    # lease key stayed down for another 10 min), so required secrets share one
+    # startup budget instead of each retrying on its own. Give up immediately
+    # when Kaggle says the secret does not exist: that is configuration, not an
+    # outage. Optional flags pass retries=0 for a single attempt so an unset
+    # secret never stalls a GPU-only start.
+    if retries == 0:
+        deadline = time.monotonic()
+    elif retries is None:
+        deadline = time.monotonic() + SECRET_RETRY_SECONDS
+    else:
+        deadline = time.monotonic() + retries * SECRET_RETRY_MAX_DELAY
     delay = 3
-    for attempt in range(retries):
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             from kaggle_secrets import UserSecretsClient  # type: ignore
 
@@ -115,13 +130,14 @@ def secret(name: str, default: str = "", retries: int = 40) -> str:
             if missing:
                 log(f"secret {name} is not set: {message}")
                 return default
-            if attempt == retries - 1:
-                log(f"secret {name} unavailable: {message}")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                log(f"secret {name} unavailable after {attempt} attempts: {message}")
                 return default
-            log(f"secret {name} attempt {attempt + 1} failed: {message}; retrying in {delay}s")
-            time.sleep(delay)
-            delay = min(delay * 2, 15)
-    return default
+            wait = min(delay, max(1, int(remaining)))
+            log(f"secret {name} attempt {attempt} failed: {message}; retrying in {wait}s")
+            time.sleep(wait)
+            delay = min(delay * 2, SECRET_RETRY_MAX_DELAY)
 
 
 def run(
