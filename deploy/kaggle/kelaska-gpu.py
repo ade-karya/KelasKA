@@ -210,7 +210,10 @@ def prepare_app() -> None:
     log(f"app artifact: {artifact}")
     if APP_DIR.exists():
         shutil.rmtree(APP_DIR)
-    shutil.copytree(artifact, APP_DIR)
+    # Keep symlinks as symlinks: Bun's isolated linker leaves
+    # `node_modules/.bun/node_modules/ignore` pointing at a target the Next
+    # tracer never copied, and a link-following copy aborts on it.
+    shutil.copytree(artifact, APP_DIR, symlinks=True)
 
     env_b64 = secret("KELASKA_ENV_B64")
     if not env_b64:

@@ -46,24 +46,27 @@ Isi `.env.local` lebih dulu dari
 `OPENMAIC_AGENT_RUNTIME_ENABLED=true`. Nilai `DATABASE_URL` dan
 `OPENMAIC_SECRET_KEY` **harus sama persis** dengan Vercel.
 
-## Kaggle GPU node (mode split lama)
-
 ## Vercel-node mode (this branch: `deploy/kaggle`)
 
-On the `deploy/kaggle` branch the kernel is **not** started by the Cloudflare
-Worker. It is a notebook you run once: `KelasKA-Kaggle-Deploy.ipynb`, generated
-from the committed plain-Python source with:
+The split deployment starts this kernel from the Vercel function
+(`POST /api/wake`, see [`../vercel/README.md`](../vercel/README.md)): the function
+pushes `kelaska-vercel-kernel.py` from this branch with `SAVE_AND_RUN_ALL`. **CPU
+is the default** — no GPU quota is spent unless the call carries `{"gpu": true}`,
+which starts the separate `gpu-worker` kernel. A manual run is also possible:
+`KelasKA-Kaggle-Deploy.ipynb` is generated from the committed plain-Python source
+with
 
 ```bash
 node deploy/kaggle/make-notebook.mjs     # writes ./KelasKA-Kaggle-Deploy.ipynb
 ```
 
-Upload that notebook to Kaggle, switch the accelerator to **GPU T4 x2**, add the
-secrets below, and run all cells. The kernel clones `deploy/kaggle`, writes
-`.env.local` from `KELASKA_ENV_B64` (and merges it into the server process
-environment), starts the standalone Next.js app on `:3000`, starts ComfyUI /
-FunASR / VoxCPM2 through `scripts/gpu-services.sh`, and publishes the app on one
-Cloudflare Tunnel:
+Upload that notebook to Kaggle, add the secrets below, and run all cells. The
+kernel restores the staged app/source when a dataset is attached (otherwise it
+clones `deploy/kaggle` and builds), writes `.env.local` from `KELASKA_ENV_B64`
+(and merges it into the server process environment), starts the standalone
+Next.js app on `:3000`, and publishes it on one Cloudflare Tunnel. On a GPU
+session it also starts ComfyUI / FunASR / VoxCPM2 through
+`scripts/gpu-services.sh`:
 
 | Kaggle Secret | Purpose |
 | --- | --- |
@@ -71,13 +74,14 @@ Cloudflare Tunnel:
 | `KELASKA_AUTH_PUBLIC_URL` | Vercel origin — the Google callback must land here |
 | `KELASKA_PROXY_TOKEN` | matches Vercel's `KAGGLE_PROXY_TOKEN`; closes the tunnel to direct traffic |
 | `KELASKA_APP_TUNNEL_TOKEN` | named tunnel token (optional; otherwise a quick `trycloudflare.com` URL is printed) |
-| `KELASKA_GITHUB_TOKEN` | only if `ade-karya/KelasKA` is private |
+| `KELASKA_GITHUB_TOKEN` | only if `ade-karya/KelasKA` is private; it rides a one-shot git config, never a clone URL or log line |
 | `KELASKA_OPENMAIC_YML_B64` | optional override of `deploy/kaggle/openmaic.kaggle.yml` |
 
 Set `KAGGLE_ORIGIN` (tunnel URL) and `KAGGLE_PROXY_TOKEN` in Vercel to finish the
-link. A prebuilt app can be mounted as `<dataset>/app` via
-`deploy/scripts/package-kaggle-app.sh`; without it the kernel builds in-place
-(10–15 min). Logs are in `/kaggle/temp/kelaska-logs/`.
+link. The fast path is a prebuilt app mounted as `<dataset>/app` (plus
+`<dataset>/repo`, both made by `deploy/scripts/package-kaggle-app.sh`); without
+it the kernel builds in-kernel (~5 min on 2 vCPU) and serves that build in
+place. Logs are in `/kaggle/temp/kelaska-logs/`.
 
 Everything below describes the **Worker-driven** kernel (`kelaska-gpu.py`) used
 by the older topology on the `Colab` branch; it also remains in this branch for

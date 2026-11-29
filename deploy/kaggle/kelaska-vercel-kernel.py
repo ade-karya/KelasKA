@@ -44,6 +44,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -109,6 +110,13 @@ def has_gpu() -> bool:
     return result.returncode == 0 and bool(result.stdout.strip())
 
 
+def redact(text: str) -> str:
+    """Mask credentials before a command line reaches the notebook output."""
+    text = re.sub(r"x-access-token:[^@\s]+@", "x-access-token:***@", text)
+    text = re.sub(r"(--token[= ])\S+", r"\1***", text)
+    return text
+
+
 def run(
     *args: str,
     check: bool = True,
@@ -116,7 +124,7 @@ def run(
     env: dict[str, str] | None = None,
     logfile: Path | None = None,
 ) -> subprocess.CompletedProcess:
-    log("$ " + " ".join(args))
+    log("$ " + redact(" ".join(args)))
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     sink = open(logfile, "ab") if logfile else subprocess.DEVNULL
     try:
@@ -131,6 +139,50 @@ def run(
     finally:
         if logfile:
             sink.close()
+
+
+def copy_tree(source: Path, target: Path) -> None:
+    """Copy a directory tree while keeping symlinks as symlinks.
+
+    Bun's isolated linker keeps every package behind a symlink
+    (`node_modules/<pkg> -> .bun/<pkg>@<version>/node_modules/<pkg>`), and the
+    Next standalone tracer copies a few of those links without their target —
+    `node_modules/.bun/node_modules/ignore` is the one that breaks today. The
+    default `shutil.copytree` follows links, so it aborts with
+    "No such file or directory" on the dangling entry; preserving the links
+    copies exactly the tree the build produced, which is what the Colab host
+    already serves.
+    """
+    if target.exists():
+        shutil.rmtree(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target, symlinks=True)
+
+
+def extract_tar(
+    tar: tarfile.TarFile,
+    target: Path,
+    member: tarfile.TarInfo | None = None,
+    *,
+    trusted: bool = False,
+) -> None:
+    """Extract with an explicit filter.
+
+    Python 3.14 changes the default extraction filter; ask for the intended
+    one now instead of inheriting the deprecation warning. Older interpreters
+    without the `filter` argument fall back to the legacy behaviour.
+    """
+    kwargs = {"filter": "fully_trusted" if trusted else "data"}
+    try:
+        if member is None:
+            tar.extractall(target, **kwargs)
+        else:
+            tar.extract(member, path=target, **kwargs)
+    except TypeError:  # Python < 3.12 has no filter argument
+        if member is None:
+            tar.extractall(target)
+        else:
+            tar.extract(member, path=target)
 
 
 def secret(name: str, default: str = "", retries: int = 6) -> str:
@@ -193,7 +245,7 @@ def install_bun() -> str:
         with tarfile.open(archive) as tar:
             member = next(item for item in tar.getmembers() if item.name.endswith("/bin/bun"))
             member.name = "bun"
-            tar.extract(member, path=tmp)
+            extract_tar(tar, Path(tmp), member)
         binary = Path(tmp) / "bun"
         binary.chmod(0o755)
         shutil.copy2(binary, target)
@@ -234,7 +286,9 @@ def unpack_staged() -> bool:
         # tarfile preserves symlinks, unlike zipfile; entries were created
         # with `tar -C <dir> .` so they unpack straight into the target.
         with tarfile.open(fileobj=archive, mode="r:gz") as tf:
-            tf.extractall(target)
+            # The archive is the operator's own staged tree; keep its modes and
+            # links exactly as packaged.
+            extract_tar(tf, target, trusted=True)
         found = True
 
     restore("repo_targz_b64", SRC_DIR / "install.sh", SRC_DIR)
@@ -261,19 +315,34 @@ def clone_repo() -> None:
     if staged is not None:
         # Pre-staged private dataset: no GitHub clone, no network wait.
         log(f"using pre-staged repo from {staged}")
-        if SRC_DIR.exists():
-            shutil.rmtree(SRC_DIR)
-        SRC_DIR.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(staged, SRC_DIR)
+        copy_tree(staged, SRC_DIR)
         return
 
     token = secret("KELASKA_GITHUB_TOKEN", retries=0)
-    url = REPO_URL
-    if token and url.startswith("https://github.com/"):
-        url = url.replace("https://", f"https://x-access-token:{token}@", 1)
+    # The token rides a one-shot http.extraheader config in the environment:
+    # embedding it in the clone URL would print it in the notebook output (and
+    # in `ps`), which is how it leaked into a shared run log once already.
+    git_env = None
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        git_env = {
+            **os.environ,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+        }
 
     if (SRC_DIR / ".git").is_dir():
-        run("git", "-C", str(SRC_DIR), "fetch", "origin", REPO_REF, logfile=LOG_DIR / "git.log")
+        run(
+            "git",
+            "-C",
+            str(SRC_DIR),
+            "fetch",
+            "origin",
+            REPO_REF,
+            env=git_env,
+            logfile=LOG_DIR / "git.log",
+        )
         run(
             "git",
             "-C",
@@ -281,6 +350,7 @@ def clone_repo() -> None:
             "reset",
             "--hard",
             f"origin/{REPO_REF}",
+            env=git_env,
             logfile=LOG_DIR / "git.log",
         )
         return
@@ -292,8 +362,9 @@ def clone_repo() -> None:
         "1",
         "--branch",
         REPO_REF,
-        url,
+        REPO_URL,
         str(SRC_DIR),
+        env=git_env,
         logfile=LOG_DIR / "git.log",
     )
 
@@ -353,11 +424,6 @@ def prepare_environment() -> dict[str, str]:
     values.setdefault("HOSTNAME", "0.0.0.0")
     values.setdefault("PORT", str(APP_PORT))
 
-    rendered = "\n".join(f"{key}={value}" for key, value in values.items()) + "\n"
-    (SRC_DIR / ".env.local").write_text(rendered, encoding="utf-8")
-    os.environ.update(values)
-    log(f"environment prepared ({len(values)} keys)")
-
     yml_b64 = secret("KELASKA_OPENMAIC_YML_B64", retries=0)
     if yml_b64:
         (SRC_DIR / "openmaic.yml").write_text(
@@ -384,6 +450,17 @@ def prepare_environment() -> dict[str, str]:
             ]
             yml_path.write_text("".join(kept), encoding="utf-8")
             log("agent.title follows agent (Ollama is not started)")
+
+    # The standalone server chdirs into its own directory before reading
+    # `openmaic.yml`, so a relative lookup would miss the repo-root file and
+    # the app would silently fall back to the legacy env-only config (no
+    # slots). start_app() passes the absolute path, exactly like PM2 does on
+    # Colab. It is not written into .env.local: the build must not bake the
+    # deployment's slot config into prerendered pages.
+    rendered = "\n".join(f"{key}={value}" for key, value in values.items()) + "\n"
+    (SRC_DIR / ".env.local").write_text(rendered, encoding="utf-8")
+    os.environ.update(values)
+    log(f"environment prepared ({len(values)} keys)")
     return values
 
 
@@ -393,16 +470,18 @@ def prepare_environment() -> dict[str, str]:
 # Building Next.js on a 2-vCPU Kaggle kernel takes 10–15 minutes. The fast path
 # is a prebuilt artifact in a Kaggle dataset (`<dataset>/app/server.js`, made by
 # `deploy/scripts/package-kaggle-app.sh`); without one this cell builds from
-# source. Either way the client assets are copied into the standalone tree,
-# because `next build` does not do that itself.
+# source and serves that build in place. Either way the client assets are copied
+# into the standalone tree, because `next build` does not do that itself, and
+# every copy keeps symlinks as links: Bun's isolated `node_modules` layout has a
+# dangling `.bun/node_modules/ignore` entry that a following copy aborts on.
 
 # %%
 def find_app_artifact() -> Path | None:
     if (APP_DIR / "server.js").is_file():
         return APP_DIR
-    configured = Path(os.environ.get("KELASKA_APP_ARTIFACT_DIR", "") or "")
-    if (configured / "server.js").is_file():
-        return configured
+    configured = os.environ.get("KELASKA_APP_ARTIFACT_DIR", "").strip()
+    if configured and (Path(configured) / "server.js").is_file():
+        return Path(configured)
     root = Path("/kaggle/input")
     if root.is_dir():
         for candidate in sorted(root.iterdir()):
@@ -450,9 +529,7 @@ def build_app(bun: str) -> Path:
         target = standalone / name
         if not source.exists():
             raise SystemExit(f"build produced no {name}")
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(source, target)
+        copy_tree(source, target)
     return standalone
 
 
@@ -462,17 +539,16 @@ def prepare_app(bun: str) -> Path:
         log(f"using prebuilt app artifact: {artifact}")
         if artifact == APP_DIR:
             return APP_DIR
-        if APP_DIR.exists():
-            shutil.rmtree(APP_DIR)
-        shutil.copytree(artifact, APP_DIR)
+        copy_tree(artifact, APP_DIR)
         return APP_DIR
 
     log("no prebuilt artifact found; building the app in this kernel")
     standalone = build_app(bun)
-    if APP_DIR.exists():
-        shutil.rmtree(APP_DIR)
-    shutil.copytree(standalone, APP_DIR)
-    return APP_DIR
+    # Serve the build in place. The standalone tree already carries server.js,
+    # .next/static, public and node_modules; copying ~500 MB into APP_DIR only
+    # re-created the dangling-symlink failure this kernel used to die on.
+    log(f"using the in-kernel build at {standalone}")
+    return standalone
 
 
 # %% [markdown]
@@ -598,11 +674,15 @@ def start_gpu_proxy() -> None:
 # %%
 def start_app(app_dir: Path, bun: str) -> subprocess.Popen:
     log(f"starting the standalone app on 127.0.0.1:{APP_PORT}")
+    env = os.environ.copy()
+    # `server.js` chdirs into the standalone directory, so the model config
+    # has to be absolute or the app boots on the legacy env-only fallback.
+    env["OPENMAIC_CONFIG"] = str(SRC_DIR / "openmaic.yml")
     logfile = (LOG_DIR / "app.log").open("ab")
     child = subprocess.Popen(
         [bun, "server.js"],
         cwd=str(app_dir),
-        env=os.environ.copy(),
+        env=env,
         stdout=logfile,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
@@ -671,8 +751,9 @@ def start_tunnel() -> None:
         return
 
     log("starting a quick Cloudflare tunnel (the URL changes on every restart)")
+    target_port = PROXY_PORT if IS_WORKER else APP_PORT
     child = subprocess.Popen(
-        [str(binary), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{APP_PORT}"],
+        [str(binary), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{target_port}"],
         stdout=open(logfile, "ab"),
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
