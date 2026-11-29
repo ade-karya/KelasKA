@@ -86,14 +86,18 @@ def log(message: str) -> None:
     print(f"[kelaska-gpu] {time.strftime('%H:%M:%S')} {message}", flush=True)
 
 
-def secret(name: str, default: str = "", retries: int = 6) -> str:
+def secret(name: str, default: str = "", retries: int = 10) -> str:
     value = os.environ.get(name, "")
     if value:
         return value
     # The secrets service can be briefly unavailable right after a new kernel
-    # starts. Retry a few times before giving up; a transient connection error
-    # must not waste the whole GPU session. Optional flags use retries=0 so an
-    # unset secret does not stall every GPU-only start for ~18 seconds.
+    # starts ("Connection error trying to communicate with service"); that
+    # killed a real GPU session on 2026-11-26 after only 18 s of retries.
+    # Retry with exponential backoff for about two minutes instead, and give
+    # up immediately when Kaggle says the secret does not exist: a missing
+    # secret is a configuration error, not an outage. Optional flags use
+    # retries=0 so an unset secret does not stall every GPU-only start.
+    delay = 3
     for attempt in range(retries):
         try:
             from kaggle_secrets import UserSecretsClient  # type: ignore
@@ -101,12 +105,20 @@ def secret(name: str, default: str = "", retries: int = 6) -> str:
             value = UserSecretsClient().get_secret(name) or default
             if value:
                 return value
+            # The secret resolved to an empty value: retrying cannot help.
+            return default
         except Exception as error:  # local dry run without the Kaggle runtime
+            message = str(error)
+            missing = "No user secrets exist" in message or "does not exist" in message
+            if missing:
+                log(f"secret {name} is not set: {message}")
+                return default
             if attempt == retries - 1:
-                log(f"secret {name} unavailable: {error}")
-            else:
-                log(f"secret {name} attempt {attempt + 1} failed: {error}; retrying")
-        time.sleep(3)
+                log(f"secret {name} unavailable: {message}")
+                return default
+            log(f"secret {name} attempt {attempt + 1} failed: {message}; retrying in {delay}s")
+            time.sleep(delay)
+            delay = min(delay * 2, 15)
     return default
 
 
