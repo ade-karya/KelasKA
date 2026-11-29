@@ -113,9 +113,12 @@ export function injectedKernelSource(source: string, env: Env = process.env): st
   for (const key of [
     'KELASKA_AUTH_PUBLIC_URL',
     'KELASKA_APP_TUNNEL_TOKEN',
+    'KELASKA_APP_PUBLIC_URL',
     'KELASKA_GPU_TUNNEL_TOKEN',
     'KELASKA_GPU_PUBLIC_URL',
+    'KELASKA_GPU_SERVICES',
     'KELASKA_MODE',
+    'KELASKA_OPENMAIC_YML_B64',
     'KELASKA_PROXY_TOKEN',
     'KELASKA_GITHUB_TOKEN',
   ]) {

@@ -101,6 +101,9 @@ describe('Kaggle wake function', () => {
       KELASKA_ENV_B64: envB64,
       KELASKA_AUTH_PUBLIC_URL: 'https://kelaska-ui.vercel.app',
       KELASKA_APP_TUNNEL_TOKEN: 'tunnel',
+      KELASKA_APP_PUBLIC_URL: 'https://api.kelaska.riau.ai',
+      KELASKA_GPU_SERVICES: 'comfyui,funasr,voxcpm',
+      KELASKA_OPENMAIC_YML_B64: 'eW1sOiB0cnVlCg==',
       KELASKA_PROXY_TOKEN: 'proxy',
     });
     const match = source.match(/b64decode\('([^']+)'\)/);
@@ -111,6 +114,9 @@ describe('Kaggle wake function', () => {
     expect(decoded.AUTH_PUBLIC_URL).toBe('https://kelaska.riau.ai');
     expect(decoded.KELASKA_AUTH_PUBLIC_URL).toBe('https://kelaska-ui.vercel.app');
     expect(decoded.KELASKA_APP_TUNNEL_TOKEN).toBe('tunnel');
+    expect(decoded.KELASKA_APP_PUBLIC_URL).toBe('https://api.kelaska.riau.ai');
+    expect(decoded.KELASKA_GPU_SERVICES).toBe('comfyui,funasr,voxcpm');
+    expect(decoded.KELASKA_OPENMAIC_YML_B64).toBe('eW1sOiB0cnVlCg==');
     expect(decoded.KELASKA_PROXY_TOKEN).toBe('proxy');
     expect(source.startsWith('from __future__ import annotations')).toBe(true);
     expect(source.indexOf('b64decode')).toBeGreaterThan(source.indexOf('from __future__'));

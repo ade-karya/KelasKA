@@ -97,15 +97,43 @@ The kernel picks `<dataset>/app/server.js` and `<dataset>/repo` automatically;
 still called through Vercel via `POST /api/wake`.
 
 Configure `KAGGLE_USERNAME`, `KAGGLE_KEY`, `KAGGLE_KERNEL_REF` and (optionally)
-`KAGGLE_KERNEL_SOURCE_URL`/`KAGGLE_MACHINE_SHAPE` in Vercel. The **kernel**
-itself must have the app secrets in Kaggle Secrets — `KELASKA_ENV_B64`,
-`KELASKA_AUTH_PUBLIC_URL` (the Vercel origin), `KELASKA_APP_TUNNEL_TOKEN`,
-`KELASKA_PROXY_TOKEN` and `KELASKA_GITHUB_TOKEN` for a private repo. The named
-tunnel token makes `api.kelaska.riau.ai` follow whichever session is running,
-so `KAGGLE_ORIGIN` never changes.
+`KAGGLE_KERNEL_SOURCE_URL`/`KAGGLE_MACHINE_SHAPE` in Vercel. The woken kernel
+needs **no Kaggle Secrets**: `POST /api/wake` prepends the app environment to
+the kernel source before its first `secret()` call, so these are Vercel
+environment variables too:
+
+| Vercel variable | Purpose |
+| --- | --- |
+| `KELASKA_ENV_B64` | `base64 -w0 .env.local` of the production app (`DATABASE_URL`, `OPENMAIC_SECRET_KEY`, `GOOGLE_API_KEY`, `HF_S3_*`, `AUTH_ENABLED`, …) |
+| `KELASKA_ENV_B64_1` … `_8` | the same value split into chunks when it exceeds Vercel's per-variable limit (the chunks win over the single value) |
+| `KELASKA_AUTH_PUBLIC_URL` | the Vercel origin, so the Google callback lands on the static UI |
+| `KELASKA_APP_TUNNEL_TOKEN` | named tunnel token for `api.` (`KAGGLE_ORIGIN` stays stable across sessions) |
+| `KELASKA_APP_PUBLIC_URL` | optional public URL printed in the kernel log |
+| `KELASKA_PROXY_TOKEN` | must equal `KAGGLE_PROXY_TOKEN`; the woken app rejects requests without the proxy header |
+| `KELASKA_GITHUB_TOKEN` | only when the repo is private; the kernel passes it as a one-shot git config, never in a clone URL |
+| `KELASKA_GPU_TUNNEL_TOKEN` / `KELASKA_GPU_PUBLIC_URL` | the `gpu.` tunnel used by `{"gpu": true}` |
+| `KELASKA_GPU_SERVICES` | optional comma list (`comfyui,funasr,voxcpm` by default) |
+| `KELASKA_OPENMAIC_YML_B64` | optional override of the kernel's shipped `openmaic.yml` |
+
+Those values live inside the **private Kaggle kernel version** the function
+pushes, never in git. Kaggle Secrets are only needed when the notebook is run
+by hand instead of through `/api/wake`.
 
 Without the Kaggle credentials/secret setup the wake endpoint answers 502 with
 a clear message, and the browser falls back to the old signed-out behaviour.
+
+### When `/api/*` answers 530
+
+A 530 from `/api/*` is Cloudflare's "tunnel has no connector" page, not a Vercel
+error: the static UI is fine, but the Kaggle session behind `KAGGLE_ORIGIN` is
+not running (or died during boot). `GET /api/wake` still answers because it is
+the one function. `POST /api/wake` starts a new session; follow it in Kaggle →
+*Code* → the kernel's log, or from a host that has the Kaggle token with
+`curl -u "$KAGGLE_USERNAME:$KAGGLE_KEY" \
+  https://www.kaggle.com/api/v1/kernels/status/<owner>/<kernel>`. The kernel
+writes its own log to `/kaggle/temp/kelaska-logs/` inside the session. Once
+`https://api.kelaska.riau.ai/api/health` answers 200, the next `/api/*` request
+is served by the app.
 
 ## API proxy notes
 
