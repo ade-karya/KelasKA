@@ -86,17 +86,19 @@ def log(message: str) -> None:
     print(f"[kelaska-gpu] {time.strftime('%H:%M:%S')} {message}", flush=True)
 
 
-def secret(name: str, default: str = "", retries: int = 10) -> str:
+def secret(name: str, default: str = "", retries: int = 40) -> str:
     value = os.environ.get(name, "")
     if value:
         return value
     # The secrets service can be briefly unavailable right after a new kernel
     # starts ("Connection error trying to communicate with service"); that
-    # killed a real GPU session on 2026-11-26 after only 18 s of retries.
-    # Retry with exponential backoff for about two minutes instead, and give
-    # up immediately when Kaggle says the secret does not exist: a missing
-    # secret is a configuration error, not an outage. Optional flags use
-    # retries=0 so an unset secret does not stall every GPU-only start.
+    # killed a real GPU session on 2026-11-26 after only 18 s of retries, and
+    # a two-minute window still lost the 2026-11-29 run (the outage lasted at
+    # least 3m43s). Retry with exponential backoff for about ten minutes
+    # instead, and give up immediately when Kaggle says the secret does not
+    # exist: a missing secret is a configuration error, not an outage.
+    # Optional flags use retries=0 so an unset secret does not stall every
+    # GPU-only start.
     delay = 3
     for attempt in range(retries):
         try:
