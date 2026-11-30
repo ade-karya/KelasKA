@@ -78,8 +78,21 @@ Extra Kaggle Secrets:
 
 - `KELASKA_APP_TUNNEL_TOKEN` — named tunnel for `app.kelaska.riau.ai`;
 - `KELASKA_ENV_B64` — `base64 -w0 .env.local` from the production checkout;
-- `KELASKA_OPENMAIC_YML_B64` — optional; without it the shipped
-  `openmaic.kaggle.yml` is used.
+- `KELASKA_LLMRIAU_API_KEY` — optional; the `llm.riau.ai` gateway key. It is
+  also accepted as `LLMRIAU_API_KEY` and as a line in `KELASKA_ENV_B64`; when
+  none of them is present the kernel writes `openmaic.kaggle.google.yml`
+  instead of the gateway manifest, so the app still boots keyless;
+- `KELASKA_OPENMAIC_YML_B64` — optional; overrides both shipped manifests.
+
+`openmaic.kaggle.yml` is the gateway-first deployment: every chat slot
+(`llm`, `agent`, `classroom`) runs on `riau:openai/gpt-6.2-astra` with Gemini
+as the fallback, and the `riau` provider lists the gateway's whole chat
+catalogue so the classic home and the workspace settings can pick any of its
+40 models. The gateway is chat-only; image/TTS/ASR stay on ComfyUI, VoxCPM and
+FunASR. A model is selectable only when the provider block names it
+(`lib/server/model-config/model-authorization.ts`), so re-fetch
+`GET https://llm.riau.ai/v1/models` and update both deploy manifests plus the
+SPA list in `deploy/spa/lib/api-key.ts` when the catalogue changes.
 
 The app is **not built in the kernel** (10–15 min on 2 vCPU). Build once with
 the PM2 app stopped, package, and upload the folder as `app/` inside the

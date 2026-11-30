@@ -164,6 +164,15 @@ Worker's `VERCEL_ORIGIN` must be `https://kelaska.vercel.app`, never the public
 hostname. Do not confuse it with `kelas-ka.riau.ai`: that is a separate
 full-app deployment, not this split setup's fallback.
 
+The static SPA cutover (`deploy/spa`, root directory switch in
+[vercel/README.md](./vercel/README.md)) carries the `llm.riau.ai` gateway in
+its BYOK onboarding: `deploy/spa/lib/api-key.ts` saves provider
+`onboarding-riau` (`preset: openai-compatible`,
+`baseUrl: https://llm.riau.ai/v1`) with the gateway's whole 40-model chat
+catalogue, then verifies and assigns `llm`/`agent` to the chosen model. No
+Vercel function or Worker secret is involved — the key is stored per account in
+the session app's database like every other onboarding provider.
+
 ## 7. Static-UI mode (opt-in, in progress)
 
 The Worker has a `STATIC_UI_ENABLED` flag (`0` by default, so the deployment

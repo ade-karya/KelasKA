@@ -18,7 +18,10 @@ whole session seam end to end:
   prev/next, slide text and quiz questions from `GET /api/stages/:id`. Full
   narration/interactions still live in the main app.
 - `/onboarding/api-key` — the BYOK gate: CAS provider save → verify → assign
-  `llm`/`agent` slots, matching the main wizard's sequence.
+  `llm`/`agent` slots, matching the main wizard's sequence. The provider list
+  includes the `llm.riau.ai` gateway (`openai-compatible`,
+  `https://llm.riau.ai/v1`): the first save carries the base URL and the whole
+  40-model catalogue, and the model field becomes a picker.
 - `/settings` — read-only model settings view (providers, key masks, slots).
 - `/login` and `/account` — Supabase Google sign-in and the app-cookie account
   view (`GET /api/auth/me`, `POST /api/auth/logout`), with pending-account and

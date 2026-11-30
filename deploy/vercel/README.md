@@ -38,6 +38,13 @@ at zero functions. See `deploy/README.md` §7. The client-only shell itself
 lives in `deploy/spa/` (build instructions there); switching the project's root
 directory from `deploy/vercel-status` to `deploy/spa` is the cutover step.
 
+The SPA's `/onboarding/api-key` page already offers the `llm.riau.ai` gateway
+as a provider (`deploy/spa/lib/api-key.ts` → `onboarding-riau`,
+`baseUrl: https://llm.riau.ai/v1`). Selecting it saves the gateway's full chat
+catalogue and switches `llm`/`agent` to the chosen model. Because the SPA is
+static, the key and the catalogue live in the session app's
+`/api/model-config`, not in a Vercel environment variable.
+
 ## CLI notes
 
 ```bash

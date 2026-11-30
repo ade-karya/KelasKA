@@ -23,7 +23,13 @@ Required Kaggle Secrets (Secrets -> Add new secret):
   APP_MODE additionally:
     KELASKA_APP_TUNNEL_TOKEN  named tunnel for app.kelaska.riau.ai -> :3000
     KELASKA_ENV_B64           base64 of the production .env.local
-    KELASKA_OPENMAIC_YML_B64  optional; otherwise openmaic.kaggle.yml is used
+    KELASKA_OPENMAIC_YML_B64  optional; overrides both shipped manifests
+    KELASKA_LLMRIAU_API_KEY   optional; key for the llm.riau.ai LLM gateway.
+                              Also accepted as LLMRIAU_API_KEY. When absent
+                              (and not already in KELASKA_ENV_B64) the kernel
+                              writes openmaic.kaggle.google.yml instead of
+                              openmaic.kaggle.yml, so a deployment without
+                              the key still boots.
     KELASKA_APP_MODE          "1" enables APP_MODE when no env var is set
 
 Optional Kaggle Secrets / environment:
@@ -39,6 +45,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -138,6 +145,17 @@ def secret(name: str, default: str = "", retries: int | None = None) -> str:
             log(f"secret {name} attempt {attempt} failed: {message}; retrying in {wait}s")
             time.sleep(wait)
             delay = min(delay * 2, SECRET_RETRY_MAX_DELAY)
+
+
+def env_value(text: str, name: str) -> str:
+    """The last non-empty NAME=value in a .env.local-style text (empty if absent)."""
+    value = ""
+    for match in re.finditer(rf"^{re.escape(name)}=(.*)$", text, re.MULTILINE):
+        candidate = match.group(1).strip()
+        if len(candidate) >= 2 and candidate[0] == candidate[-1] and candidate[0] in "\"'":
+            candidate = candidate[1:-1]
+        value = candidate
+    return value
 
 
 def run(
@@ -250,6 +268,15 @@ def prepare_app() -> None:
     # its own 0.0.0.0:3000 origin (see AUTH_PUBLIC_URL in deploy/README.md).
     if "AUTH_PUBLIC_URL=" not in env_text:
         env_text += "\nAUTH_PUBLIC_URL=https://kelaska.riau.ai\n"
+    # The llm.riau.ai key may live in the snapshot or in its own Kaggle Secret;
+    # inject it before writing so the gateway manifest can reference it.
+    if not env_value(env_text, "LLMRIAU_API_KEY"):
+        llm_key = secret("KELASKA_LLMRIAU_API_KEY", retries=0) or secret(
+            "LLMRIAU_API_KEY", retries=0
+        )
+        if llm_key:
+            env_text += f"\nLLMRIAU_API_KEY={llm_key}\n"
+            log("injected LLMRIAU_API_KEY from Kaggle Secrets")
     (APP_DIR / ".env.local").write_text(env_text, encoding="utf-8")
 
     yml_b64 = secret("KELASKA_OPENMAIC_YML_B64")
@@ -257,10 +284,19 @@ def prepare_app() -> None:
         (APP_DIR / "openmaic.yml").write_text(
             base64.b64decode(yml_b64).decode("utf-8"), encoding="utf-8"
         )
+        log("wrote openmaic.yml from KELASKA_OPENMAIC_YML_B64")
     else:
-        shipped = SRC_DIR / "deploy/kaggle/openmaic.kaggle.yml"
+        # ${VAR} interpolation is fatal at boot, so the gateway manifest is
+        # only safe when its key is present; otherwise ship the Gemini one.
+        name = (
+            "openmaic.kaggle.yml"
+            if env_value(env_text, "LLMRIAU_API_KEY")
+            else "openmaic.kaggle.google.yml"
+        )
+        shipped = SRC_DIR / "deploy/kaggle" / name
         if shipped.is_file():
             shutil.copy(shipped, APP_DIR / "openmaic.yml")
+            log(f"wrote openmaic.yml from deploy/kaggle/{name}")
 
 
 def start_app() -> None:
