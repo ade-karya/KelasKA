@@ -62,14 +62,19 @@ async function workspaceQueryable() {
 }
 
 /** Same minimal probe verify-model runs, pinned to the deployment's own registry id. */
-async function probeOnboardingKey(preset: string, modelId: string, apiKey: string) {
+async function probeOnboardingKey(
+  preset: string,
+  modelId: string,
+  apiKey: string,
+  baseUrl?: string,
+) {
   const registered = getProvider(preset as ProviderId);
   if (!registered) throw new Error(`Unknown provider: ${preset}`);
   const { model } = getModel({
     providerId: preset as ProviderId,
     modelId,
     apiKey,
-    baseUrl: registered.defaultBaseUrl,
+    baseUrl: baseUrl ?? registered.defaultBaseUrl,
     fetchImpl: fetchWithRedirectValidation,
   });
   await callLLM(
@@ -105,7 +110,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
         return apiError(
           'INVALID_REQUEST',
           400,
-          'preset must be one of google, openrouter, coarena, crowllm',
+          'preset must be one of the configured onboarding providers',
         );
       }
       const preset = onboardingProvider(input.preset)!;
@@ -117,14 +122,21 @@ export async function PUT(request: NextRequest, { params }: Params) {
         typeof input.model === 'string' && input.model.trim()
           ? input.model.trim()
           : preset.defaultModel;
-      const catalogue = getProvider(preset.preset as ProviderId)?.models ?? [];
+      // `openai-compatible` is a preset, not a registry id: its chat calls go
+      // through the OpenAI adapter at the provider's own endpoint, and its
+      // catalogue is the one carried by the onboarding entry.
+      const registryId =
+        getProviderPreset(preset.preset)?.capabilities.chat?.registryId ?? preset.preset;
+      const catalogue = preset.models
+        ? preset.models.map((id) => ({ id }))
+        : (getProvider(registryId as ProviderId)?.models ?? []);
       if (!catalogue.some((entry) => entry.id === modelId)) {
         return apiError('INVALID_REQUEST', 400, 'model is not in the provider’s catalogue');
       }
 
       // 1. Prove the key works before persisting anything.
       try {
-        await probeOnboardingKey(preset.preset, modelId, apiKey);
+        await probeOnboardingKey(registryId, modelId, apiKey, preset.baseUrl);
       } catch (error) {
         const status = upstreamHttpStatus(error);
         log.warn(
@@ -158,6 +170,8 @@ export async function PUT(request: NextRequest, { params }: Params) {
           id: preset.id,
           preset: preset.preset,
           apiKey,
+          ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}),
+          ...(preset.models ? { models: [...preset.models] } : {}),
         });
         const ref = `${preset.id}:${modelId}`;
         next = await applyModelSettingsChange(next, {

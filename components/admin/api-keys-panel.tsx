@@ -327,8 +327,11 @@ function SetKeyDialog({
   const [preset, setPreset] = useState(ONBOARDING_PROVIDERS[0]!.preset);
   const provider = onboardingProvider(preset)!;
   const models = useMemo(
-    () => PROVIDERS[provider.preset as keyof typeof PROVIDERS]?.models ?? [],
-    [provider.preset],
+    () =>
+      provider.models
+        ? provider.models.map((id) => ({ id, name: id }))
+        : (PROVIDERS[provider.preset as keyof typeof PROVIDERS]?.models ?? []),
+    [provider],
   );
   const [model, setModel] = useState(provider.defaultModel);
   const [apiKey, setApiKey] = useState('');

@@ -3983,6 +3983,7 @@
     "subtitle": "This deployment does not pay for API usage — every account brings its own key. Pick a provider, create a key (free), paste it, and we will check it for you.",
     "freeFirst": "Every provider below has a free tier.",
     "quota": {
+      "openai-compatible": "llm.riau.ai chat gateway — choose from 40 models (including GPT-6.2 Astra).",
       "google": "500 requests/day free (Flash-Lite) — plenty for a class.",
       "openrouter": "Hundreds of models, many free (:free).",
       "coarena": "Completely free, no credit card.",
@@ -3996,7 +3997,8 @@
       "google": "1. Open aistudio.google.com/apikey\n2. Sign in with your Google account\n3. Click “Create API key” → “Create API key in new project”\n4. Copy the key (starts with “AIza”) and paste it below",
       "openrouter": "1. Open openrouter.ai/keys\n2. Sign in or sign up (email, Google or GitHub)\n3. Click “Create Key” and give it any name\n4. Copy the key (starts with “sk-or-”) and paste it below\n5. Models with “:free” are free — no card needed",
       "coarena": "1. Open coarena.ai and sign up\n2. Go to your dashboard\n3. Open API Keys → Create\n4. Copy the key and paste it below — every Coarena model is free",
-      "crowllm": "1. Open crowllm.com and sign up\n2. Go to your dashboard\n3. Open API Keys → Create new key\n4. Copy the key and paste it below — pick a model with “:free”"
+      "crowllm": "1. Open crowllm.com and sign up\n2. Go to your dashboard\n3. Open API Keys → Create new key\n4. Copy the key and paste it below — pick a model with “:free”",
+      "openai-compatible": "1. Open llm.riau.ai and request a gateway API key\n2. Use the endpoint https://llm.riau.ai/v1\n3. Paste the key below, then pick a model (default: openai/gpt-6.2-astra)"
     },
     "keyLabel": "API key",
     "keyPlaceholder": "Paste your API key here",

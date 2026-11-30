@@ -34,6 +34,10 @@ export interface OnboardingProvider {
   readonly docsUrl: string;
   /** The chat model verified and assigned to `llm`/`agent` by default. */
   readonly defaultModel: string;
+  /** A custom chat endpoint; `openai-compatible` presets require one. */
+  readonly baseUrl?: string;
+  /** An explicit chat catalogue for presets with no pinned registry models. */
+  readonly models?: readonly string[];
 }
 
 export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] = [
@@ -74,6 +78,60 @@ export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] = [
     signupUrl: 'https://crowllm.com',
     docsUrl: 'https://crowllm.com/v1/models',
     defaultModel: 'gpt-5.6-sol:free',
+  },
+  {
+    id: 'onboarding-riau',
+    preset: 'openai-compatible',
+    name: 'Riau AI Gateway',
+    logo: '/logos/openai.svg',
+    signupUrl: 'https://llm.riau.ai',
+    docsUrl: 'https://llm.riau.ai/v1/models',
+    baseUrl: 'https://llm.riau.ai/v1',
+    defaultModel: 'openai/gpt-6.2-astra',
+    // GET https://llm.riau.ai/v1/models — the gateway's whole chat catalogue
+    // (kept in sync with deploy/kaggle/openmaic.kaggle.yml and deploy/spa).
+    models: [
+      'anthropic/claude-haiku-4-5@20251001',
+      'anthropic/claude-haiku-5-5',
+      'anthropic/claude-opus-4-5@20251101',
+      'anthropic/claude-opus-4-6@default',
+      'anthropic/claude-opus-4-7@default',
+      'anthropic/claude-opus-4-8@default',
+      'anthropic/claude-opus-5@default',
+      'anthropic/claude-opus-5-5@default',
+      'anthropic/claude-sonnet-4-6@default',
+      'anthropic/claude-sonnet-5@default',
+      'anthropic/claude-sonnet-5-5@default',
+      'google/gemini-3-flash-preview',
+      'google/gemini-3.1-flash-lite-preview',
+      'google/gemini-3.1-pro-preview',
+      'google/gemini-3.5-flash-lite',
+      'google/gemini-3.6-flash',
+      'google/gemini-3.8-flash',
+      'google/gemini-4-argon',
+      'google/gemini-4-hydrogen',
+      'google/gemini-4-neon',
+      'google/gemma-4-26b-a4b',
+      'google/gemma-4-31b',
+      'moonshotai/kimi-k3.1-pro',
+      'openai/gpt-5.4-2026-03-05',
+      'openai/gpt-5.4-mini-2026-03-17',
+      'openai/gpt-5.4-nano-2026-03-17',
+      'openai/gpt-5.5-2026-04-23',
+      'openai/gpt-5.6-luna',
+      'openai/gpt-5.6-sol',
+      'openai/gpt-5.6-terra',
+      'openai/gpt-6-astra',
+      'openai/gpt-6-luna',
+      'openai/gpt-6-sol',
+      'openai/gpt-6.1-sol',
+      'openai/gpt-6.2-astra',
+      'openai/gpt-6.2-sol',
+      'openai/gpt-oss-120b',
+      'xai/grok-4.5-0708',
+      'xai/grok-4.6',
+      'xai/grok-4.7',
+    ],
   },
 ];
 

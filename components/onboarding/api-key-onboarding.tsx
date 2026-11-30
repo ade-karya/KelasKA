@@ -30,13 +30,7 @@ import {
 
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -59,9 +53,7 @@ interface WizardProps {
   readonly next: string;
 }
 
-type ApplyResult =
-  | { ok: true }
-  | { ok: false; code?: string; message?: string };
+type ApplyResult = { ok: true } | { ok: false; code?: string; message?: string };
 
 async function putModelConfig(body: unknown): Promise<ApplyResult & { view?: ModelSettingsView }> {
   const response = await fetch('/api/model-config', {
@@ -117,6 +109,9 @@ export function ApiKeyOnboarding({ userName, next }: WizardProps) {
 
   const models = useMemo(() => {
     if (!provider) return [];
+    // An OpenAI-compatible gateway names its own catalogue; a built-in
+    // provider's models come from the registry.
+    if (provider.models) return provider.models.map((id) => ({ id, name: id }));
     return PROVIDERS[provider.preset as keyof typeof PROVIDERS]?.models ?? [];
   }, [provider]);
 
@@ -148,7 +143,14 @@ export function ApiKeyOnboarding({ userName, next }: WizardProps) {
       // 2. Save the provider (same call the settings panel makes).
       const saved = await putModelConfig({
         revision: view.revision ?? null,
-        change: { kind: 'provider', id: provider.id, preset: provider.preset, apiKey: trimmedKey },
+        change: {
+          kind: 'provider',
+          id: provider.id,
+          preset: provider.preset,
+          apiKey: trimmedKey,
+          ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
+          ...(provider.models ? { models: [...provider.models] } : {}),
+        },
       });
       if (!saved.ok) {
         if (saved.code === 'CONFLICT') setError(t('onboarding.errorConflict'));
@@ -233,7 +235,14 @@ export function ApiKeyOnboarding({ userName, next }: WizardProps) {
               <CardDescription>{t('onboarding.verifiedBody')}</CardDescription>
             </CardHeader>
             <CardContent className="flex justify-center">
-              <Button onClick={() => { router.push(next); router.refresh(); }}>{t('onboarding.continue')}</Button>
+              <Button
+                onClick={() => {
+                  router.push(next);
+                  router.refresh();
+                }}
+              >
+                {t('onboarding.continue')}
+              </Button>
             </CardContent>
           </Card>
         ) : step === 'choose' ? (
@@ -246,11 +255,7 @@ export function ApiKeyOnboarding({ userName, next }: WizardProps) {
                   onClick={() => pick(entry)}
                   className="group flex items-start gap-3 rounded-2xl border border-gray-200 bg-white/80 p-4 text-left shadow-sm transition hover:border-violet-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-violet-800"
                 >
-                  <img
-                    src={entry.logo}
-                    alt=""
-                    className="mt-0.5 h-9 w-9 shrink-0 object-contain"
-                  />
+                  <img src={entry.logo} alt="" className="mt-0.5 h-9 w-9 shrink-0 object-contain" />
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold text-gray-900 group-hover:text-violet-700 dark:text-gray-100 dark:group-hover:text-violet-300">
                       {entry.name}
@@ -262,19 +267,24 @@ export function ApiKeyOnboarding({ userName, next }: WizardProps) {
                 </button>
               ))}
             </div>
-            <p className="text-center text-[12px] text-muted-foreground">{t('onboarding.freeFirst')}</p>
+            <p className="text-center text-[12px] text-muted-foreground">
+              {t('onboarding.freeFirst')}
+            </p>
           </div>
         ) : provider ? (
           <Card>
             <CardHeader className="flex-row items-center gap-3 space-y-0">
-              <Button variant="ghost" size="icon-sm" onClick={() => setStep('choose')} aria-label={t('onboarding.back')}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setStep('choose')}
+                aria-label={t('onboarding.back')}
+              >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <img src={provider.logo} alt="" className="h-8 w-8 object-contain" />
               <div className="min-w-0">
-                <CardTitle className="text-base">
-                  {provider.name}
-                </CardTitle>
+                <CardTitle className="text-base">{provider.name}</CardTitle>
                 <CardDescription>{t(`onboarding.quota.${provider.preset}`)}</CardDescription>
               </div>
             </CardHeader>

@@ -3983,6 +3983,7 @@
     "subtitle": "Deployment ini tidak menanggung biaya API — setiap akun memakai API key miliknya. Pilih penyedia di bawah, buat key (gratis), tempel di sini, dan kami akan periksa.",
     "freeFirst": "Semua penyedia di bawah punya tier gratis.",
     "quota": {
+      "openai-compatible": "Gateway chat llm.riau.ai — pilih salah satu dari 40 model (termasuk GPT-6.2 Astra).",
       "google": "500 permintaan/hari gratis (Flash-Lite) — cukup untuk kelas.",
       "openrouter": "Ratusan model, banyak yang gratis (:free).",
       "coarena": "Gratis sepenuhnya, tanpa kartu kredit.",
@@ -3996,7 +3997,8 @@
       "google": "1. Buka aistudio.google.com/apikey\n2. Masuk dengan akun Google Anda\n3. Klik “Create API key” → “Create API key in new project”\n4. Salin key (diawali “AIza”) dan tempel di bawah",
       "openrouter": "1. Buka openrouter.ai/keys\n2. Masuk atau daftar (email, Google atau GitHub)\n3. Klik “Create Key”, beri nama bebas\n4. Salin key (diawali “sk-or-”) dan tempel di bawah\n5. Model berakhiran “:free” gratis — tidak perlu kartu",
       "coarena": "1. Buka coarena.ai dan daftar\n2. Masuk ke dashboard Anda\n3. Buka API Keys → Create\n4. Salin key dan tempel di bawah — semua model Coarena gratis",
-      "crowllm": "1. Buka crowllm.com dan daftar\n2. Masuk ke dashboard Anda\n3. Buka API Keys → Create new key\n4. Salin key dan tempel di bawah — pilih model berakhiran “:free”"
+      "crowllm": "1. Buka crowllm.com dan daftar\n2. Masuk ke dashboard Anda\n3. Buka API Keys → Create new key\n4. Salin key dan tempel di bawah — pilih model berakhiran “:free”",
+      "openai-compatible": "1. Buka llm.riau.ai dan minta API key gateway\n2. Gunakan endpoint https://llm.riau.ai/v1\n3. Tempel key di bawah, lalu pilih model (default: openai/gpt-6.2-astra)"
     },
     "keyLabel": "Kunci API",
     "keyPlaceholder": "Tempel API key Anda di sini",
