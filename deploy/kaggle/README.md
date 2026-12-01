@@ -174,8 +174,10 @@ DATA_DIR=~/.omniroute API_KEY_SECRET="$OMNIROUTE_API_KEY_SECRET" omniroute
 
 In the local dashboard (`http://localhost:20128`) connect the upstream
 providers, create an API key under **Endpoints** (keep `REQUIRE_API_KEY` on),
-and copy the key. Stop OmniRoute (so SQLite checkpoints its WAL), then package
-with `--data ~/.omniroute`. The data directory also contains `.env` with
+and copy the key. Set a strong dashboard password as well: headless still
+answers `/login` on the public hostname, and the password is stored in the data
+directory. Stop OmniRoute (so SQLite checkpoints its WAL), then package with
+`--data ~/.omniroute`. The data directory also contains `.env` with
 `STORAGE_ENCRYPTION_KEY`, which decrypts the stored provider credentials: the
 dataset must stay **private**, and a data artifact created with one
 `API_KEY_SECRET` cannot be reused with another.
