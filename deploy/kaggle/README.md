@@ -142,17 +142,18 @@ extracts it to `/kaggle/temp/omniroute` and starts it headless on
 ```bash
 # on the operator host, from the repo root (Linux x64 — the Kaggle arch)
 bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
-  --archive /kaggle/temp/omniroute-artifact.tar.gz
+  --archive /kaggle/temp/omniroute.bin
 # ship the configured providers/API keys with it
 bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
-  --data ~/.omniroute --archive /kaggle/temp/omniroute-artifact.tar.gz
+  --data ~/.omniroute --archive /kaggle/temp/omniroute.bin
 ```
 
-Upload the **archive** as `<model-dataset>/omniroute.tar.gz`. A directory named
-`<model-dataset>/omniroute` still works, but Kaggle's dataset processor fails
-on the ~150k-file `node_modules` tree (three versions stayed `Failed` on
-2026-12-01), while the single archive is processed normally and extracted at
-boot. If the artifact contains a `data/` folder it is used as the data
+Upload the archive as `<model-dataset>/omniroute.bin` (a gzipped tar, despite
+the name). A directory named `<model-dataset>/omniroute` still works, but
+Kaggle's dataset processor unpacks archives by extension and drops a version
+whose archive expands to the ~150k-file `node_modules` tree — a `.tar.gz` never
+persisted on 2026-12-01 while the same bytes named `.bin` did — and a single
+`.bin` is extracted at boot by magic. If the artifact contains a `data/` folder it is used as the data
 directory; a bare `<model-dataset>/omniroute-data/` is copied to
 `/kaggle/temp/omniroute-data` instead. The artifact embeds the Node runtime
 that built better-sqlite3, so the kernel's own Node version cannot break the

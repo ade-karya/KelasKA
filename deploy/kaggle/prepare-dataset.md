@@ -12,7 +12,7 @@ only into the kernel and linked into the writable model directory by
 kelaska-gpu-models/
 ├── app/                                        (prebuilt standalone Next.js app)
 ├── omniroute/                                  (prebuilt OmniRoute gateway, see below)
-├── omniroute.tar.gz                            (single-file alternative to omniroute/)
+├── omniroute.bin                               (single-file alternative to omniroute/)
 ├── omniroute-data/                             (optional preconfigured OmniRoute SQLite)
 │   └── storage.sqlite
 ├── comfyui/
@@ -69,18 +69,20 @@ Kaggle kernel only copies it, so no `npm install` happens at boot:
 
 ```bash
 bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" \
-  --archive "$STAGE/omniroute.tar.gz"
+  --archive "$STAGE/omniroute.bin"
 # or embed the configured provider connections and API keys in it:
 bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" \
-  --data ~/.omniroute --archive "$STAGE/omniroute.tar.gz"
+  --data ~/.omniroute --archive "$STAGE/omniroute.bin"
 ```
 
-Upload **one** form, not both. Kaggle's dataset processor marks a version
-`Failed` when it is given the ~150k-file `node_modules` tree (observed
-2026-12-01: versions 4-6 failed with `README.md`-only output), so
-`omniroute.tar.gz` is the reliable form. Keep the uncompressed directory out of
-the staging folder once the archive exists; the kernel extracts the archive
-into `/kaggle/temp/omniroute` and checks the package version there.
+Upload **one** form, not both. Kaggle's dataset processor unpacks archives by
+extension and drops a version whose archive expands to the ~150k-file
+`node_modules` tree (observed 2026-12-01: the directory, its auto-zip and a
+plain `omniroute.tar.gz` all failed; the identical tar.gz bytes named
+`omniroute.bin` stayed `Ready`). `omniroute.bin` is a gzipped tar with the tree
+contents at its root; the kernel detects the compression by magic and extracts
+it into `/kaggle/temp/omniroute`. Keep the uncompressed directory out of the
+staging folder once the archive exists.
 
 The version is pinned in `deploy/omniroute.version` (currently the latest
 stable release). Stop OmniRoute before copying `~/.omniroute` so SQLite

@@ -30,10 +30,12 @@ Usage: deploy/scripts/package-omniroute.sh --out DIR [--version X.Y.Z] [--data D
                    new Kaggle session. Create its API keys with the same
                    API_KEY_SECRET you set as the Kaggle Secret
                    KELASKA_OMNIROUTE_API_KEY_SECRET, or they are rejected.
-  --archive FILE   also write a single tar.gz of the tree (contents at the root).
-                   Upload it as <model-dataset>/omniroute.tar.gz: Kaggle's
-                   dataset processor rejects the ~150k-file node_modules tree,
-                   while the kernel extracts one archive in seconds.
+  --archive FILE   also write a single gzipped tar of the tree (contents at
+                   the root). Name it omniroute.bin and upload it as
+                   <model-dataset>/omniroute.bin: Kaggle's dataset processor
+                   unpacks archives by extension and drops a version that
+                   expands to the ~150k-file node_modules tree, so a .tar.gz
+                   never persists while the same bytes named .bin do.
 EOF
   exit 2
 }

@@ -63,7 +63,7 @@ Optional Kaggle Secrets / environment:
   KELASKA_GPU_DATASET_DIR    default: first /kaggle/input/* with model dirs
   KELASKA_OMNIROUTE_ENABLED  default on in APP_MODE; "0" disables it
   KELASKA_OMNIROUTE_ARTIFACT_DIR  default <model-dataset>/omniroute
-  KELASKA_OMNIROUTE_ARCHIVE  default <model-dataset>/omniroute.tar.gz (single-file artifact)
+  KELASKA_OMNIROUTE_ARCHIVE  default <model-dataset>/omniroute.bin (gzipped tar artifact)
   KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR  default <artifact>/data or <model-dataset>/omniroute-data
 """
 
@@ -248,6 +248,7 @@ def find_dataset_dir() -> Path | None:
     for name in (
         "omniroute",
         "omniroute-data",
+        "omniroute.bin",
         "omniroute.tar.gz",
         "omniroute.tar",
         "omniroute.tgz",
@@ -307,10 +308,12 @@ def omniroute_healthy() -> bool:
 def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
     """Extract a single-file OmniRoute artifact, rejecting paths outside it.
 
-    A ~150k-file node_modules tree makes Kaggle dataset processing fail
-    (`status: Failed`), so the documented artifact is one `omniroute.tar.gz`
-    file instead of a directory. The archive stores the tree contents at its
-    root (tar -C <artifact> .), which lets the kernel extract it directly.
+    The documented artifact is one `omniroute.bin` file instead of a
+    directory: Kaggle's dataset processor unpacks archives by extension and
+    drops a version that expands to the ~150k-file node_modules tree (a plain
+    `.tar.gz` of it never persisted; the identical bytes named `.bin` did).
+    The file is a gzipped tar with the tree contents at its root
+    (tar -C <artifact> .), which `r:*` detects by magic and extracts directly.
     """
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
@@ -337,7 +340,7 @@ def prepare_omniroute() -> bool:
     `npm install` would cost minutes on a cold 2 vCPU container for a ~3 GB
     tree plus a native better-sqlite3 build, so it runs once on the operator
     host (deploy/scripts/package-omniroute.sh) and ships as a dataset
-    subfolder, or as `<model-dataset>/omniroute.tar.gz` when the directory has
+    subfolder, or as `<model-dataset>/omniroute.bin` when the directory has
     too many files for Kaggle's dataset processor. The artifact includes the
     Node runtime that installed the native module, so the kernel's own Node
     version cannot break it.
@@ -352,7 +355,12 @@ def prepare_omniroute() -> bool:
 
     archive = Path(os.environ.get("KELASKA_OMNIROUTE_ARCHIVE", "") or "")
     if not archive.is_file() and dataset:
-        for name in ("omniroute.tar.gz", "omniroute.tar", "omniroute.tgz"):
+        for name in (
+            "omniroute.bin",
+            "omniroute.tar.gz",
+            "omniroute.tar",
+            "omniroute.tgz",
+        ):
             if (dataset / name).is_file():
                 archive = dataset / name
                 break
