@@ -10,6 +10,10 @@ only into the kernel and linked into the writable model directory by
 
 ```
 kelaska-gpu-models/
+├── app/                                        (prebuilt standalone Next.js app)
+├── omniroute/                                  (prebuilt OmniRoute gateway, see below)
+├── omniroute-data/                             (optional preconfigured OmniRoute SQLite)
+│   └── storage.sqlite
 ├── comfyui/
 │   └── models/
 │       └── checkpoints/
@@ -52,6 +56,27 @@ Without an existing GPU host, let one Kaggle run populate `/kaggle/temp/gpu-mode
 (the Worker's first start), then copy that directory into a new dataset version.
 Subsequent starts are fast.
 
+## OmniRoute gateway
+
+`omniroute/` is the prebuilt npm package tree (plus the Node runtime that built
+its native better-sqlite3 module). Build it once on a Linux x64 host; a cold
+Kaggle kernel only copies it, so no `npm install` happens at boot:
+
+```bash
+bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute"
+# or embed the configured provider connections and API keys in it:
+bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" --data ~/.omniroute
+```
+
+The version is pinned in `deploy/omniroute.version` (currently the latest
+stable release). Stop OmniRoute before copying `~/.omniroute` so SQLite
+checkpoints the WAL; the kernel warns when the packaged version differs from the
+pin. A data dir left outside the artifact goes in `omniroute-data/` (the kernel
+looks for `storage.sqlite` there). Create the API keys in that data dir with the
+same `API_KEY_SECRET` as the Kaggle Secret `KELASKA_OMNIROUTE_API_KEY_SECRET`, or
+they are rejected; its `.env` also carries `STORAGE_ENCRYPTION_KEY`, which
+decrypts the connected provider credentials, so keep the dataset private.
+
 ## Publishing
 
 ```bash
@@ -73,7 +98,8 @@ The dataset slug must match the Worker's `KAGGLE_DATASET` variable
 ## Size and quota notes
 
 - Kaggle private datasets have a size limit; check the current limit before
-  adding more checkpoints. SDXL alone is ~6.9 GB and VoxCPM2 a few GB.
+  adding more checkpoints. SDXL alone is ~6.9 GB and VoxCPM2 a few GB, and the
+  prebuilt OmniRoute tree is ~3 GB (its embedded `node` runtime included).
 - Do not copy the `.venv*`, ComfyUI source tree, logs or PID files into the
   dataset — those are installed or created on every run by the kernel.
 - Keep `hf/` and `modelscope/` caches in the dataset even if a model appears

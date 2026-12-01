@@ -56,6 +56,7 @@ secrets.
 | `kelaska.riau.ai` | proxied (orange cloud), Worker route `kelaska.riau.ai/*` | this repo's Worker |
 | `api.kelaska.riau.ai` | CNAME `<tunnel-id>.cfargotunnel.com`, proxied | Colab named tunnel |
 | `gpu.kelaska.riau.ai` | CNAME `<tunnel-id>.cfargotunnel.com`, proxied | Kaggle named tunnel |
+| `omniroute.riau.ai` | same named tunnel as `api.` (second public hostname) | Kaggle app-mode node |
 
 Create two **named tunnels** in Cloudflare → Zero Trust → Networks → Tunnels.
 Configure their public hostnames in the dashboard (token-based tunnels take
@@ -63,6 +64,9 @@ ingress rules from the dashboard, not from a local config file):
 
 - `api.kelaska.riau.ai` → HTTP `localhost:3000`
 - `gpu.kelaska.riau.ai` → HTTP `localhost:8790`
+- `omniroute.riau.ai` → HTTP `localhost:20128` — added to the **`api.` tunnel**,
+  not a third tunnel (see [kaggle/README.md](./kaggle/README.md#tunnel)). Its
+  connector must run on the host that runs the Kaggle app-mode kernel.
 
 Do **not** add `kelaska.riau.ai` to either tunnel. The Worker route owns that
 hostname and takes precedence over the tunnel, so an app published there is
@@ -84,6 +88,12 @@ environment). `deploy/colab/kelaska-colab.py` exports them from Colab Secrets
 to `start.sh`; putting them in `.env.local` works too. Without the pair the
 proxy sends no Access headers and `gpu.` answers 403 even though the tunnel is
 connected. The browser never receives these headers.
+
+Do **not** include `omniroute.riau.ai` in that Access application: the SPA sends
+the user's OmniRoute API key from the browser, which cannot carry a service
+token. OmniRoute enforces its own `REQUIRE_API_KEY=true`, its dashboard is
+disabled in headless mode, and the data artifact must stay in a private
+dataset.
 
 ## 3. Cloudflare KV + Durable Object
 
@@ -142,6 +152,17 @@ kernel exits itself on an idle lease or after 11h40m. The Worker's
 value below Kaggle's 12 h cap; the kernel's own `MAX_RUNTIME_SECONDS` uses the
 same number.
 
+APP_MODE also runs **OmniRoute** (`npm i omniroute`, pinned in
+`deploy/omniroute.version`) as the app's primary chat gateway. It is packaged
+once with `deploy/scripts/package-omniroute.sh`, uploaded as
+`<model-dataset>/omniroute` (never installed at boot), copied to
+`/kaggle/temp/omniroute`, and started headless on `127.0.0.1:20128`; the app
+boots `openmaic.kaggle.omniroute.yml` with `omniroute:auto` and Gemini as the
+fallback. `omniroute.riau.ai` is a **second public hostname on the `api.`
+tunnel**, not a new tunnel, and it has no Cloudflare Access application. See
+[kaggle/README.md](./kaggle/README.md#omniroute-gateway-omnirouteriaui) for the
+dataset layout, Kaggle Secrets and the one-time provider/API-key setup.
+
 A Worker code change is **not** part of `install.sh`: deploy it with
 `cd deploy/cloudflare-worker && npx wrangler deploy`. If `/__kelaska/status`
 reports `kaggle.status: "error"` with `lastError: "Invalid slug: ..."`, the
@@ -169,7 +190,9 @@ The static SPA cutover (`deploy/spa`, root directory switch in
 its BYOK onboarding: `deploy/spa/lib/api-key.ts` saves provider
 `onboarding-riau` (`preset: openai-compatible`,
 `baseUrl: https://llm.riau.ai/v1`) with the gateway's whole 40-model chat
-catalogue, then verifies and assigns `llm`/`agent` to the chosen model. No
+catalogue, then verifies and assigns `llm`/`agent` to the chosen model. The
+same picker offers the self-hosted OmniRoute at `onboarding-omniroute`
+(`https://omniroute.riau.ai/v1`, `auto` + the `auto/*` ids, default `auto`). No
 Vercel function or Worker secret is involved — the key is stored per account in
 the session app's database like every other onboarding provider.
 

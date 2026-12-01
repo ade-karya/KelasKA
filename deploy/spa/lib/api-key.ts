@@ -101,6 +101,32 @@ export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] = [
       'xai/grok-4.7',
     ],
   },
+  {
+    // Self-hosted OmniRoute on the Kaggle app node (`npm i omniroute`,
+    // packaged into the model dataset). Both the manifest provider block and
+    // this list carry the same stable `auto/*` ids; a provider-only model id
+    // (whatever the dashboard connected) is added to both when it should be
+    // selectable. `auto` is the balanced default: it routes across the
+    // connected providers and fails over inside the gateway.
+    id: 'onboarding-omniroute',
+    preset: 'openai-compatible',
+    name: 'OmniRoute',
+    signupUrl: 'https://omniroute.riau.ai',
+    baseUrl: 'https://omniroute.riau.ai/v1',
+    defaultModel: 'auto',
+    models: [
+      'auto',
+      'auto/chaos',
+      'auto/cheap',
+      'auto/coding',
+      'auto/fast',
+      'auto/lkgp',
+      'auto/offline',
+      'auto/smart',
+      'auto/subscription',
+      'auto/thrifty',
+    ],
+  },
 ];
 
 export interface ModelSettingsView {

@@ -45,6 +45,18 @@ catalogue and switches `llm`/`agent` to the chosen model. Because the SPA is
 static, the key and the catalogue live in the session app's
 `/api/model-config`, not in a Vercel environment variable.
 
+The same picker offers **OmniRoute**, the self-hosted router that runs next to
+the session app on the Kaggle node (`npm i omniroute`, packaged once with
+`deploy/scripts/package-omniroute.sh` and shipped in the model dataset). Its
+entry is `onboarding-omniroute`, `baseUrl: https://omniroute.riau.ai/v1`,
+default model `auto`. `auto` routes across the providers the operator connected
+in OmniRoute's dashboard (and is the `llm`/`agent` slot in
+`deploy/kaggle/openmaic.kaggle.omniroute.yml`); the other stable `auto/*` ids
+are offered too. A provider-specific model id from that dashboard is not in the
+shipped list — add it to `deploy/spa/lib/api-key.ts` and the manifest when it
+should be selectable. `omniroute.riau.ai` is a second public hostname on the
+`api.` tunnel, so the static page needs no Vercel function and no new secret.
+
 ## CLI notes
 
 ```bash

@@ -17,6 +17,20 @@ With KELASKA_APP_MODE=1 the kernel also runs the prebuilt standalone Next.js
 app (deployed from the model dataset) behind a second tunnel, so the browser's
 SPA has an API backend while the GPU services are on the same 2x T4 box.
 
+APP_MODE also starts OmniRoute (`npm i omniroute`, prebuilt into the model
+dataset by deploy/scripts/package-omniroute.sh) headless on 127.0.0.1:20128.
+Nothing is installed at boot: the package tree is copied out of the dataset,
+and its preconfigured SQLite data dir (provider connections, API keys) is
+copied too. The app then boots openmaic.kaggle.omniroute.yml with
+`omniroute:auto` in the chat slots and Gemini as the fallback.
+
+OmniRoute does not get a tunnel of its own: `omniroute.riau.ai` is a second
+public hostname on the SAME named Cloudflare Tunnel as api.kelaska.riau.ai
+(ingress `omniroute.riau.ai -> http://127.0.0.1:20128`). Token-based tunnels
+take their ingress from the dashboard, so reusing the tunnel needs no extra
+token or connector here; the connector that owns api. must run on the host
+that runs this kernel.
+
 Required Kaggle Secrets (Secrets -> Add new secret):
   KELASKA_GPU_TUNNEL_TOKEN   token of the named Cloudflare Tunnel for gpu.
   KELASKA_GPU_LEASE_KEY      same value as the Worker's GPU_LEASE_KEY.
@@ -31,12 +45,23 @@ Required Kaggle Secrets (Secrets -> Add new secret):
                               openmaic.kaggle.yml, so a deployment without
                               the key still boots.
     KELASKA_APP_MODE          "1" enables APP_MODE when no env var is set
+    KELASKA_OMNIROUTE_API_KEY          OmniRoute API key the app sends; also
+                                       accepted as OMNIROUTE_API_KEY or a line
+                                       in KELASKA_ENV_B64. Without it the app
+                                       keeps the riau/Gemini manifest.
+    KELASKA_OMNIROUTE_JWT_SECRET       server session signing key (>= 32 chars)
+    KELASKA_OMNIROUTE_API_KEY_SECRET   validates the API keys stored in the data
+                                       dir; must match the one the data artifact
+                                       was created with
 
 Optional Kaggle Secrets / environment:
   KELASKA_REPO_URL           default https://github.com/ade-karya/KelasKA.git
   KELASKA_REPO_REF           default Colab
   KELASKA_GPU_SERVICES       default comfyui,funasr,voxcpm,ollama
   KELASKA_GPU_DATASET_DIR    default: first /kaggle/input/* with model dirs
+  KELASKA_OMNIROUTE_ENABLED  default on in APP_MODE; "0" disables it
+  KELASKA_OMNIROUTE_ARTIFACT_DIR  default <model-dataset>/omniroute
+  KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR  default <artifact>/data or <model-dataset>/omniroute-data
 """
 
 from __future__ import annotations
@@ -46,6 +71,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -83,6 +109,23 @@ def parse_flag(value: str) -> bool:
 APP_MODE = parse_flag(os.environ.get("KELASKA_APP_MODE", ""))
 APP_PORT = 3000
 APP_DIR = Path(os.environ.get("KELASKA_APP_DIR", "/kaggle/temp/kelaska-app"))
+# OmniRoute is the app-mode chat gateway. It is on by default with APP_MODE and
+# can be turned off (KELASKA_OMNIROUTE_ENABLED=0) on a box that should only run
+# the llm.riau.ai manifest.
+OMNIROUTE_ENABLED = os.environ.get("KELASKA_OMNIROUTE_ENABLED", "").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
+OMNIROUTE_PORT = int(os.environ.get("KELASKA_OMNIROUTE_PORT", "20128"))
+OMNIROUTE_DIR = Path(os.environ.get("KELASKA_OMNIROUTE_DIR", "/kaggle/temp/omniroute"))
+OMNIROUTE_DATA_DIR = Path(
+    os.environ.get("KELASKA_OMNIROUTE_DATA", "/kaggle/temp/omniroute-data")
+)
+OMNIROUTE_HEALTH_TIMEOUT = int(os.environ.get("KELASKA_OMNIROUTE_HEALTH_TIMEOUT", "240"))
+OMNIROUTE_DATA_PATH = OMNIROUTE_DATA_DIR
+OMNIROUTE_ACTIVE = False
 SERVICES = [
     name.strip()
     for name in os.environ.get("KELASKA_GPU_SERVICES", "comfyui,funasr,voxcpm,ollama").split(",")
@@ -220,6 +263,181 @@ def prepare_models() -> None:
     os.environ["GPU_MODEL_CACHE"] = str(dataset)
 
 
+# ------------------------------------------------------------- omniroute
+def omniroute_expected_version() -> str:
+    """The stable version pinned in deploy/omniroute.version (bumped in git)."""
+    try:
+        return (SRC_DIR / "deploy/omniroute.version").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def omniroute_healthy() -> bool:
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{OMNIROUTE_PORT}/api/monitoring/health", timeout=3
+        ) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def prepare_omniroute() -> bool:
+    """Copy the prebuilt OmniRoute tree (and its data dir) out of the dataset.
+
+    `npm install` would cost minutes on a cold 2 vCPU container for a ~3 GB
+    tree plus a native better-sqlite3 build, so it runs once on the operator
+    host (deploy/scripts/package-omniroute.sh) and ships as a dataset subfolder.
+    The copy includes the Node runtime that installed the native module, so the
+    kernel's own Node version cannot break it.
+    """
+    global OMNIROUTE_DATA_PATH
+    artifact = Path(os.environ.get("KELASKA_OMNIROUTE_ARTIFACT_DIR", "") or "")
+    if not (artifact / "node_modules/omniroute/package.json").is_file():
+        dataset = find_dataset_dir()
+        candidate = dataset / "omniroute" if dataset else None
+        if candidate and (candidate / "node_modules/omniroute/package.json").is_file():
+            artifact = candidate
+    if not (artifact / "node_modules/omniroute/package.json").is_file():
+        log("no OmniRoute artifact in the model dataset; skipping the gateway")
+        return False
+
+    package = json.loads(
+        (artifact / "node_modules/omniroute/package.json").read_text(encoding="utf-8")
+    )
+    installed = str(package.get("version", "unknown"))
+    expected = omniroute_expected_version()
+    log(f"OmniRoute artifact: {artifact} (v{installed})")
+    if expected and installed != expected:
+        log(
+            f"OmniRoute v{installed} differs from the pinned v{expected} in "
+            "deploy/omniroute.version; refresh <model-dataset>/omniroute with "
+            "deploy/scripts/package-omniroute.sh"
+        )
+
+    if OMNIROUTE_DIR.exists():
+        shutil.rmtree(OMNIROUTE_DIR)
+    shutil.copytree(artifact, OMNIROUTE_DIR)
+    runtime = OMNIROUTE_DIR / "node"
+    if runtime.is_file():
+        runtime.chmod(0o755)
+
+    # Provider connections and API keys live in SQLite. A data dir shipped in
+    # the artifact or beside it in the dataset makes every session start with
+    # the same configuration instead of a blank dashboard.
+    bundled = OMNIROUTE_DIR / "data"
+    data_artifact = Path(os.environ.get("KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR", "") or "")
+    if not (data_artifact / "storage.sqlite").is_file():
+        dataset = find_dataset_dir()
+        candidate = dataset / "omniroute-data" if dataset else None
+        if candidate and (candidate / "storage.sqlite").is_file():
+            data_artifact = candidate
+    if bundled.is_dir():
+        OMNIROUTE_DATA_PATH = bundled
+    elif (data_artifact / "storage.sqlite").is_file():
+        if OMNIROUTE_DATA_DIR.exists():
+            shutil.rmtree(OMNIROUTE_DATA_DIR)
+        shutil.copytree(data_artifact, OMNIROUTE_DATA_DIR)
+        OMNIROUTE_DATA_PATH = OMNIROUTE_DATA_DIR
+    else:
+        OMNIROUTE_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        OMNIROUTE_DATA_PATH = OMNIROUTE_DATA_DIR
+        log("no OmniRoute data artifact; starting with an empty configuration")
+    log(f"OmniRoute data dir: {OMNIROUTE_DATA_PATH}")
+    return True
+
+
+def start_omniroute() -> bool:
+    """Start OmniRoute headless on loopback and wait for its health route."""
+    global OMNIROUTE_ACTIVE
+    cli = OMNIROUTE_DIR / "node_modules/omniroute/bin/omniroute.mjs"
+    if not cli.is_file():
+        log("OmniRoute CLI missing after copy; skipping the gateway")
+        return False
+
+    runtime = OMNIROUTE_DIR / "node"
+    if runtime.is_file():
+        runtime.chmod(0o755)
+    else:
+        system_node = shutil.which("node")
+        if not system_node:
+            log("no bundled node and no system node; skipping OmniRoute")
+            return False
+        runtime = Path(system_node)
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "DATA_DIR": str(OMNIROUTE_DATA_PATH),
+            "OMNIROUTE_HEADLESS": "1",
+            # The omniroute. hostname is public: the SPA sends the user's
+            # OmniRoute key from the browser, which cannot carry a Cloudflare
+            # Access service token, so API-key enforcement must stay on.
+            "REQUIRE_API_KEY": env.get("REQUIRE_API_KEY", "true"),
+            "OMNIROUTE_SERVER_HOST": "127.0.0.1",
+            "PORT": str(OMNIROUTE_PORT),
+            "NODE_ENV": "production",
+        }
+    )
+    jwt_secret = env.get("JWT_SECRET", "") or secret(
+        "KELASKA_OMNIROUTE_JWT_SECRET", retries=0
+    )
+    if not jwt_secret:
+        jwt_secret = secrets.token_urlsafe(48)
+        log("KELASKA_OMNIROUTE_JWT_SECRET is not set; generated an ephemeral JWT_SECRET")
+    env["JWT_SECRET"] = jwt_secret
+
+    # API_KEY_SECRET is what makes the keys stored in DATA_DIR verifiable: a
+    # data artifact created with a different value cannot be reused, so warn
+    # instead of silently generating a throwaway secret beside an existing
+    # database.
+    api_key_secret = env.get("API_KEY_SECRET", "") or secret(
+        "KELASKA_OMNIROUTE_API_KEY_SECRET", retries=0
+    )
+    if not api_key_secret:
+        api_key_secret = secrets.token_urlsafe(48)
+        log("KELASKA_OMNIROUTE_API_KEY_SECRET is not set; generated an ephemeral value")
+        if (OMNIROUTE_DATA_PATH / "storage.sqlite").is_file():
+            log(
+                "WARNING: a data artifact exists but KELASKA_OMNIROUTE_API_KEY_SECRET is "
+                "unset; its stored API keys were created with a different secret"
+            )
+    env["API_KEY_SECRET"] = api_key_secret
+
+    log(f"starting OmniRoute on 127.0.0.1:{OMNIROUTE_PORT}")
+    logfile = (GPU_DIR / "logs" / "omniroute.log").open("ab")
+    child = subprocess.Popen(
+        [
+            str(runtime),
+            str(cli),
+            "serve",
+            "--headless",
+            "--port",
+            str(OMNIROUTE_PORT),
+            "--no-open",
+        ],
+        cwd=str(OMNIROUTE_DIR),
+        env=env,
+        stdout=logfile,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    )
+    CHILDREN.append(child)
+    deadline = time.time() + OMNIROUTE_HEALTH_TIMEOUT
+    while time.time() < deadline:
+        if child.poll() is not None:
+            log("OmniRoute exited during startup; see logs/omniroute.log")
+            return False
+        if omniroute_healthy():
+            OMNIROUTE_ACTIVE = True
+            log(f"OmniRoute is healthy on :{OMNIROUTE_PORT}")
+            return True
+        time.sleep(2)
+    log(f"OmniRoute was not healthy in {OMNIROUTE_HEALTH_TIMEOUT}s; see logs/omniroute.log")
+    child.terminate()
+    return False
+
+
 def start_services() -> None:
     args = [
         "bash", "scripts/gpu-services.sh",
@@ -277,6 +495,20 @@ def prepare_app() -> None:
         if llm_key:
             env_text += f"\nLLMRIAU_API_KEY={llm_key}\n"
             log("injected LLMRIAU_API_KEY from Kaggle Secrets")
+    # Same for OmniRoute: the key the app sends to 127.0.0.1:20128 belongs to a
+    # dashboard-created API key, so an operator may keep it in the snapshot.
+    if OMNIROUTE_ACTIVE and not env_value(env_text, "OMNIROUTE_API_KEY"):
+        omniroute_key = secret("KELASKA_OMNIROUTE_API_KEY", retries=0) or secret(
+            "OMNIROUTE_API_KEY", retries=0
+        )
+        if omniroute_key:
+            env_text += f"\nOMNIROUTE_API_KEY={omniroute_key}\n"
+            log("injected OMNIROUTE_API_KEY from Kaggle Secrets")
+        else:
+            log(
+                "OmniRoute is running but no OMNIROUTE_API_KEY is configured; "
+                "the app keeps the riau/Gemini manifest"
+            )
     (APP_DIR / ".env.local").write_text(env_text, encoding="utf-8")
 
     yml_b64 = secret("KELASKA_OPENMAIC_YML_B64")
@@ -286,13 +518,14 @@ def prepare_app() -> None:
         )
         log("wrote openmaic.yml from KELASKA_OPENMAIC_YML_B64")
     else:
-        # ${VAR} interpolation is fatal at boot, so the gateway manifest is
-        # only safe when its key is present; otherwise ship the Gemini one.
-        name = (
-            "openmaic.kaggle.yml"
-            if env_value(env_text, "LLMRIAU_API_KEY")
-            else "openmaic.kaggle.google.yml"
-        )
+        # ${VAR} interpolation is fatal at boot, so a gateway manifest is only
+        # safe when its key is present; otherwise ship the Gemini one.
+        if OMNIROUTE_ACTIVE and env_value(env_text, "OMNIROUTE_API_KEY"):
+            name = "openmaic.kaggle.omniroute.yml"
+        elif env_value(env_text, "LLMRIAU_API_KEY"):
+            name = "openmaic.kaggle.yml"
+        else:
+            name = "openmaic.kaggle.google.yml"
         shipped = SRC_DIR / "deploy/kaggle" / name
         if shipped.is_file():
             shutil.copy(shipped, APP_DIR / "openmaic.yml")
@@ -351,9 +584,14 @@ def make_proxy_app():
 
     async def health(request):
         services = {name: port_open(port) for name, port in PORTS.items() if name in SERVICES}
+        if OMNIROUTE_ACTIVE:
+            services["omniroute"] = port_open(OMNIROUTE_PORT)
         app_ready = (not APP_MODE) or port_open(APP_PORT)
         # The Worker flips gpu:status from this response. In APP_MODE it must
         # also prove the app is up before API traffic is sent to the session.
+        # OmniRoute is reported but not gating: the app's slots fall back to
+        # Gemini if the gateway dies, so a gateway crash must not mark the
+        # whole session offline.
         ready = READY and app_ready
         response = {
             "ok": ready,
@@ -361,6 +599,7 @@ def make_proxy_app():
             "port": PROXY_PORT,
             "services": services,
             "app": app_ready if APP_MODE else None,
+            "omniroute": (port_open(OMNIROUTE_PORT) if OMNIROUTE_ACTIVE else None),
             "time": int(time.time()),
         }
         return web.json_response(response, status=200 if ready else 503)
@@ -476,7 +715,7 @@ def cleanup(signum=None, frame=None) -> None:
     if CLEANED:
         return
     CLEANED = True
-    log("shutting down GPU services and tunnel")
+    log("shutting down GPU services, OmniRoute and tunnels")
     for child in CHILDREN:
         if child.poll() is None:
             child.send_signal(signal.SIGTERM)
@@ -528,6 +767,8 @@ def main() -> None:
     prepare_repo()
     prepare_models()
     if APP_MODE:
+        if OMNIROUTE_ENABLED and prepare_omniroute():
+            start_omniroute()
         prepare_app()
         start_app()
     start_services()
@@ -549,6 +790,11 @@ def main() -> None:
     start_tunnel(tunnel_token, "gpu.kelaska.riau.ai", "cloudflared.log")
     if APP_MODE:
         start_tunnel(app_token, "app.kelaska.riau.ai", "cloudflared-app.log")
+    if OMNIROUTE_ACTIVE:
+        # No dedicated connector: omniroute.riau.ai is a public hostname on the
+        # api. tunnel (ingress -> 127.0.0.1:20128), so the connector that owns
+        # api. must be running on this host.
+        log("OmniRoute is served through the api. tunnel hostname omniroute.riau.ai")
 
     log(f"entering lease loop ({LEASE_SECONDS}s); lease endpoint {LEASE_URL}")
     while not STOP_REQUESTED:

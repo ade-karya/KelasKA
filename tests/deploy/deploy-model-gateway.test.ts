@@ -1,8 +1,9 @@
 /**
- * The split deployment ships four `openmaic.yml` templates: the Colab and
+ * The split deployment ships five `openmaic.yml` templates: the Colab and
  * Kaggle app nodes both have a gateway manifest (llm.riau.ai) and a keyless
- * Gemini fallback, and the static SPA carries the same gateway catalogue for
- * its bring-your-own-key onboarding.
+ * Gemini fallback, the Kaggle app node adds the OmniRoute manifest (pinned by
+ * deploy-omniroute.test.ts), and the static SPA carries the same gateway
+ * catalogue for its bring-your-own-key onboarding.
  *
  * The gateway's provider block is also its authorization list: only the model
  * ids named there are selectable in the classic home and the workspace agent

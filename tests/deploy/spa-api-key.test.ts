@@ -120,6 +120,53 @@ describe('SPA onboarding', () => {
     });
   });
 
+  it('saves the OmniRoute gateway endpoint and its auto catalogue in one change', async () => {
+    const gateway = ONBOARDING_PROVIDERS.find((entry) => entry.id === 'onboarding-omniroute');
+    expect(gateway).toBeDefined();
+
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      if (url === '/api/model-config' && !init?.method) {
+        return new Response(JSON.stringify({ revision: 1 }), { status: 200 });
+      }
+      if (url === '/api/model-config' && init?.method === 'PUT') {
+        const revision = calls.at(-1)?.body as { revision: number };
+        return new Response(JSON.stringify({ revision: revision.revision + 1 }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await onboardKey(gateway!, 'a-secret-key', gateway!.defaultModel);
+    expect(result.ok).toBe(true);
+    expect(calls[1]?.body).toMatchObject({
+      revision: 1,
+      change: {
+        kind: 'provider',
+        id: 'onboarding-omniroute',
+        preset: 'openai-compatible',
+        apiKey: 'a-secret-key',
+        baseUrl: 'https://omniroute.riau.ai/v1',
+      },
+    });
+    expect((calls[1]?.body as { change: { models: string[] } }).change.models).toHaveLength(10);
+    expect(calls[3]?.body).toEqual({
+      revision: 2,
+      change: {
+        kind: 'slots',
+        set: {
+          llm: 'onboarding-omniroute:auto',
+          agent: 'onboarding-omniroute:auto',
+        },
+      },
+    });
+  });
+
   it('stops when the provider save is refused', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (!init?.method) return new Response(JSON.stringify({ revision: 1 }), { status: 200 });
