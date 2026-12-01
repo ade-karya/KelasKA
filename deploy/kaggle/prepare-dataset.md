@@ -85,10 +85,14 @@ it into `/kaggle/temp/omniroute`. Keep the uncompressed directory out of the
 staging folder once the archive exists.
 
 The artifact can live in `kelaska-gpu-models`, in `kelaska-runtime`, or in a
-small dataset of its own (e.g. `akjdev/kelaska-omniroute`, added to Vercel's
-`KAGGLE_DATASETS`): the kernel looks for `omniroute/`, `omniroute.bin` and
+small dataset of its own: the kernel looks for `omniroute/`, `omniroute.bin` and
 `omniroute-data/` at every mount under `/kaggle/input`, so a gateway refresh
-never re-uploads the 8 GB weights.
+never re-uploads the 8 GB weights. `akjdev/kelaska-omniroute` is the dedicated
+private dataset created on 2026-12-01 with `omniroute.bin` 3.8.54
+(`kaggle datasets create -p <dir-with-omniroute.bin> -r skip`); a deployment
+that keeps the artifact there only has to add it to Vercel's `KAGGLE_DATASETS`
+next to `akjdev/kelaska-runtime`, because a dataset is not attached unless the
+kernel's `datasetDataSources` names it.
 
 The version is pinned in `deploy/omniroute.version` (currently the latest
 stable release). Stop OmniRoute before copying `~/.omniroute` so SQLite

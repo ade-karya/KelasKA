@@ -116,6 +116,9 @@ tunnel:
 3. Package the gateway once on a Linux x64 host and upload it into the private
    model dataset (see [`prepare-dataset.md`](./prepare-dataset.md#omniroute-gateway)).
    A cold kernel only copies it; it never runs `npm install`.
+   `akjdev/kelaska-omniroute` already carries `omniroute.bin` 3.8.54 — add it to
+   Vercel's `KAGGLE_DATASETS` (a dataset is only attached when that variable
+   names it) or upload the artifact into `kelaska-runtime`.
 4. Create the gateway key in the OmniRoute dashboard/management API, store it as
    `KELASKA_OMNIROUTE_API_KEY` (Vercel secret or Kaggle Secret), and set the same
    `API_KEY_SECRET` used when the data dir was packaged as
