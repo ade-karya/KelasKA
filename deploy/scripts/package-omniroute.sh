@@ -17,10 +17,11 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT=""
 VERSION=""
 DATA=""
+ARCHIVE=""
 
 usage() {
   cat >&2 <<'EOF'
-Usage: deploy/scripts/package-omniroute.sh --out DIR [--version X.Y.Z] [--data DIR]
+Usage: deploy/scripts/package-omniroute.sh --out DIR [--version X.Y.Z] [--data DIR] [--archive FILE]
 
   --out DIR        destination directory (uploaded as <model-dataset>/omniroute)
   --version X.Y.Z  override deploy/omniroute.version (stable releases only)
@@ -29,6 +30,10 @@ Usage: deploy/scripts/package-omniroute.sh --out DIR [--version X.Y.Z] [--data D
                    new Kaggle session. Create its API keys with the same
                    API_KEY_SECRET you set as the Kaggle Secret
                    KELASKA_OMNIROUTE_API_KEY_SECRET, or they are rejected.
+  --archive FILE   also write a single tar.gz of the tree (contents at the root).
+                   Upload it as <model-dataset>/omniroute.tar.gz: Kaggle's
+                   dataset processor rejects the ~150k-file node_modules tree,
+                   while the kernel extracts one archive in seconds.
 EOF
   exit 2
 }
@@ -45,6 +50,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --data)
       DATA="${2:-}"
+      shift 2
+      ;;
+    --archive)
+      ARCHIVE="${2:-}"
       shift 2
       ;;
     -h | --help)
@@ -129,6 +138,13 @@ printf 'packaged %s\n' "$OUT"
 printf 'omniroute version: %s\n' "$installed"
 printf 'node: %s (%s)\n' "$node_version" "$NODE_BIN"
 printf 'size: %s\n' "$(du -sh "$OUT" | cut -f1)"
+if [[ -n "$ARCHIVE" ]]; then
+  mkdir -p "$(dirname "$ARCHIVE")"
+  echo "writing single-file artifact $ARCHIVE"
+  # Contents at the root: the kernel extracts straight into /kaggle/temp/omniroute.
+  tar -czf "$ARCHIVE" -C "$OUT" .
+  printf 'archive: %s (%s)\n' "$ARCHIVE" "$(du -sh "$ARCHIVE" | cut -f1)"
+fi
 echo
 echo "Next: upload this directory as <model-dataset>/omniroute:"
 echo "  kaggle datasets version -p <dataset-root> -m 'refresh OmniRoute <version>' --dir-mode zip"

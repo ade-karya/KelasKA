@@ -98,7 +98,11 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     expect(kernel).toContain('"--headless"');
     // The dataset may contain only the gateway (kelaska-gpu-models started
     // with no weights), so a mount without comfyui/ollama must still be found.
-    expect(kernel).toContain('for name in ("omniroute", "omniroute-data", "app")');
+    expect(kernel).toContain('"omniroute.tar.gz"');
+    expect(kernel).toContain('extract_omniroute_archive');
+    // Kaggle's processor fails on the ~150k-file node_modules tree; the
+    // documented artifact is one tar.gz extracted by the kernel.
+    expect(read(PACKAGE_SCRIPT)).toContain('tar -czf "$ARCHIVE"');
   });
 
   it('never contains a literal key', () => {

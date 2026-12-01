@@ -135,27 +135,32 @@ offers the same endpoint as the `onboarding-omniroute` BYOK provider.
 
 A cold kernel must never `npm install` it (the production tree is ~3 GB plus a
 native better-sqlite3 build), so the package is installed **once** on a Linux
-x64 host and shipped as a subfolder of the private model dataset. The kernel
-only copies it to `/kaggle/temp/omniroute` and starts it headless on
+x64 host and shipped in the private model dataset. The kernel only copies or
+extracts it to `/kaggle/temp/omniroute` and starts it headless on
 `127.0.0.1:20128`:
 
 ```bash
 # on the operator host, from the repo root (Linux x64 — the Kaggle arch)
-bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact
+bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
+  --archive /kaggle/temp/omniroute-artifact.tar.gz
 # ship the configured providers/API keys with it
 bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
-  --data ~/.omniroute
+  --data ~/.omniroute --archive /kaggle/temp/omniroute-artifact.tar.gz
 ```
 
-Upload the directory as `<model-dataset>/omniroute` (or `<model-dataset>/omniroute-data`
-for a bare data dir). A bundled `data/` inside the artifact is used as the data
-directory; `omniroute-data/` beside it in the dataset is copied to
-`/kaggle/temp/omniroute-data` instead. The artifact embeds the Node runtime that
-built better-sqlite3, so the kernel's own Node version cannot break the native
-module. Refresh the dataset subfolder when bumping `deploy/omniroute.version`;
-the kernel logs a warning when the shipped version differs from the pin.
-`KELASKA_OMNIROUTE_ARTIFACT_DIR` and `KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR`
-override those mounted locations.
+Upload the **archive** as `<model-dataset>/omniroute.tar.gz`. A directory named
+`<model-dataset>/omniroute` still works, but Kaggle's dataset processor fails
+on the ~150k-file `node_modules` tree (three versions stayed `Failed` on
+2026-12-01), while the single archive is processed normally and extracted at
+boot. If the artifact contains a `data/` folder it is used as the data
+directory; a bare `<model-dataset>/omniroute-data/` is copied to
+`/kaggle/temp/omniroute-data` instead. The artifact embeds the Node runtime
+that built better-sqlite3, so the kernel's own Node version cannot break the
+native module. Refresh the dataset artifact when bumping
+`deploy/omniroute.version`; the kernel logs a warning when the shipped version
+differs from the pin. `KELASKA_OMNIROUTE_ARTIFACT_DIR`,
+`KELASKA_OMNIROUTE_ARCHIVE` and `KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR` override
+those mounted locations.
 
 ### Configure it once
 

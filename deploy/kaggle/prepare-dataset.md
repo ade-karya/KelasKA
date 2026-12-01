@@ -12,6 +12,7 @@ only into the kernel and linked into the writable model directory by
 kelaska-gpu-models/
 ├── app/                                        (prebuilt standalone Next.js app)
 ├── omniroute/                                  (prebuilt OmniRoute gateway, see below)
+├── omniroute.tar.gz                            (single-file alternative to omniroute/)
 ├── omniroute-data/                             (optional preconfigured OmniRoute SQLite)
 │   └── storage.sqlite
 ├── comfyui/
@@ -67,10 +68,19 @@ its native better-sqlite3 module). Build it once on a Linux x64 host; a cold
 Kaggle kernel only copies it, so no `npm install` happens at boot:
 
 ```bash
-bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute"
+bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" \
+  --archive "$STAGE/omniroute.tar.gz"
 # or embed the configured provider connections and API keys in it:
-bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" --data ~/.omniroute
+bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" \
+  --data ~/.omniroute --archive "$STAGE/omniroute.tar.gz"
 ```
+
+Upload **one** form, not both. Kaggle's dataset processor marks a version
+`Failed` when it is given the ~150k-file `node_modules` tree (observed
+2026-12-01: versions 4-6 failed with `README.md`-only output), so
+`omniroute.tar.gz` is the reliable form. Keep the uncompressed directory out of
+the staging folder once the archive exists; the kernel extracts the archive
+into `/kaggle/temp/omniroute` and checks the package version there.
 
 The version is pinned in `deploy/omniroute.version` (currently the latest
 stable release). Stop OmniRoute before copying `~/.omniroute` so SQLite

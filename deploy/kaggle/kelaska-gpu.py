@@ -63,6 +63,7 @@ Optional Kaggle Secrets / environment:
   KELASKA_GPU_DATASET_DIR    default: first /kaggle/input/* with model dirs
   KELASKA_OMNIROUTE_ENABLED  default on in APP_MODE; "0" disables it
   KELASKA_OMNIROUTE_ARTIFACT_DIR  default <model-dataset>/omniroute
+  KELASKA_OMNIROUTE_ARCHIVE  default <model-dataset>/omniroute.tar.gz (single-file artifact)
   KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR  default <artifact>/data or <model-dataset>/omniroute-data
 """
 
@@ -79,6 +80,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -243,9 +245,16 @@ def find_dataset_dir() -> Path | None:
     # kelaska-gpu-models started as a small dataset with no weights at all; a
     # mount carrying only the gateway (or the prebuilt app) must still be
     # found, otherwise OmniRoute silently falls back to Gemini.
-    for name in ("omniroute", "omniroute-data", "app"):
+    for name in (
+        "omniroute",
+        "omniroute-data",
+        "omniroute.tar.gz",
+        "omniroute.tar",
+        "omniroute.tgz",
+        "app",
+    ):
         for candidate in candidates:
-            if (candidate / name).is_dir():
+            if (candidate / name).exists():
                 return candidate
     return None
 
@@ -295,42 +304,89 @@ def omniroute_healthy() -> bool:
         return False
 
 
+def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
+    """Extract a single-file OmniRoute artifact, rejecting paths outside it.
+
+    A ~150k-file node_modules tree makes Kaggle dataset processing fail
+    (`status: Failed`), so the documented artifact is one `omniroute.tar.gz`
+    file instead of a directory. The archive stores the tree contents at its
+    root (tar -C <artifact> .), which lets the kernel extract it directly.
+    """
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve()
+    try:
+        with tarfile.open(archive, "r:*") as bundle:
+            for member in bundle.getmembers():
+                target = (root / member.name).resolve()
+                if target != root and root not in target.parents:
+                    log(f"OmniRoute archive contains an unsafe path: {member.name}")
+                    return False
+            try:
+                bundle.extractall(root, filter="data")
+            except TypeError:  # Python < 3.12 has no extraction filter.
+                bundle.extractall(root)
+    except (OSError, tarfile.TarError) as error:
+        log(f"could not extract OmniRoute archive {archive}: {error}")
+        return False
+    return True
+
+
 def prepare_omniroute() -> bool:
-    """Copy the prebuilt OmniRoute tree (and its data dir) out of the dataset.
+    """Copy or extract the prebuilt OmniRoute tree out of the dataset.
 
     `npm install` would cost minutes on a cold 2 vCPU container for a ~3 GB
     tree plus a native better-sqlite3 build, so it runs once on the operator
-    host (deploy/scripts/package-omniroute.sh) and ships as a dataset subfolder.
-    The copy includes the Node runtime that installed the native module, so the
-    kernel's own Node version cannot break it.
+    host (deploy/scripts/package-omniroute.sh) and ships as a dataset
+    subfolder, or as `<model-dataset>/omniroute.tar.gz` when the directory has
+    too many files for Kaggle's dataset processor. The artifact includes the
+    Node runtime that installed the native module, so the kernel's own Node
+    version cannot break it.
     """
     global OMNIROUTE_DATA_PATH
+    dataset = find_dataset_dir()
     artifact = Path(os.environ.get("KELASKA_OMNIROUTE_ARTIFACT_DIR", "") or "")
     if not (artifact / "node_modules/omniroute/package.json").is_file():
-        dataset = find_dataset_dir()
         candidate = dataset / "omniroute" if dataset else None
         if candidate and (candidate / "node_modules/omniroute/package.json").is_file():
             artifact = candidate
-    if not (artifact / "node_modules/omniroute/package.json").is_file():
+
+    archive = Path(os.environ.get("KELASKA_OMNIROUTE_ARCHIVE", "") or "")
+    if not archive.is_file() and dataset:
+        for name in ("omniroute.tar.gz", "omniroute.tar", "omniroute.tgz"):
+            if (dataset / name).is_file():
+                archive = dataset / name
+                break
+
+    if (artifact / "node_modules/omniroute/package.json").is_file():
+        log(f"OmniRoute artifact: {artifact}")
+        if OMNIROUTE_DIR.exists():
+            shutil.rmtree(OMNIROUTE_DIR)
+        shutil.copytree(artifact, OMNIROUTE_DIR)
+    elif archive.is_file():
+        log(f"OmniRoute archive: {archive}")
+        if OMNIROUTE_DIR.exists():
+            shutil.rmtree(OMNIROUTE_DIR)
+        if not extract_omniroute_archive(archive, OMNIROUTE_DIR):
+            return False
+    else:
         log("no OmniRoute artifact in the model dataset; skipping the gateway")
         return False
 
-    package = json.loads(
-        (artifact / "node_modules/omniroute/package.json").read_text(encoding="utf-8")
-    )
+    package_path = OMNIROUTE_DIR / "node_modules/omniroute/package.json"
+    if not package_path.is_file():
+        log(f"OmniRoute artifact has no {package_path.name}; skipping the gateway")
+        return False
+    package = json.loads(package_path.read_text(encoding="utf-8"))
     installed = str(package.get("version", "unknown"))
     expected = omniroute_expected_version()
-    log(f"OmniRoute artifact: {artifact} (v{installed})")
+    log(f"OmniRoute version: {installed}")
     if expected and installed != expected:
         log(
             f"OmniRoute v{installed} differs from the pinned v{expected} in "
-            "deploy/omniroute.version; refresh <model-dataset>/omniroute with "
+            "deploy/omniroute.version; refresh the dataset artifact with "
             "deploy/scripts/package-omniroute.sh"
         )
 
-    if OMNIROUTE_DIR.exists():
-        shutil.rmtree(OMNIROUTE_DIR)
-    shutil.copytree(artifact, OMNIROUTE_DIR)
     runtime = OMNIROUTE_DIR / "node"
     if runtime.is_file():
         runtime.chmod(0o755)
