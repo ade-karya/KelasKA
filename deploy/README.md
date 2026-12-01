@@ -94,7 +94,17 @@ the Kaggle notebook (`KelasKA-Kaggle-Deploy.ipynb`, generated from
                  │  /api/* → CDN rewrite → KAGGLE_ORIGIN + proxy token
                  ▼
               Kaggle 2× T4: Next.js app :3000 + ComfyUI/VoxCPM/FunASR
+                            OmniRoute :20128 ──▶ https://omniroute.riau.ai
 ```
+
+OmniRoute is the chat gateway of the Kaggle app session. It is a **second
+public hostname on the same `api.` tunnel** (`omniroute.riau.ai` →
+`127.0.0.1:20128`), so it needs no extra connector and no Cloudflare Access
+policy; the gateway enforces its own API key. The kernel starts it headless from
+the prebuilt artifact in the private model dataset (never `npm install` at boot)
+and selects `openmaic.*.omniroute.yml` for `llm`/`agent`/`classroom`, with
+Gemini as the fallback. See
+[`deploy/kaggle/README.md`](./kaggle/README.md#omniroute-at-httpsomnirouteriaai).
 
 The rest of this document describes the older Cloudflare-Worker topology
 (Worker at `kelaska.riau.ai`, full app on Colab, GPU started on demand). That

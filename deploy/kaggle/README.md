@@ -74,14 +74,57 @@ session it also starts ComfyUI / FunASR / VoxCPM2 through
 | `KELASKA_AUTH_PUBLIC_URL` | Vercel origin — the Google callback must land here |
 | `KELASKA_PROXY_TOKEN` | matches Vercel's `KAGGLE_PROXY_TOKEN`; closes the tunnel to direct traffic |
 | `KELASKA_APP_TUNNEL_TOKEN` | named tunnel token (optional; otherwise a quick `trycloudflare.com` URL is printed) |
+| `KELASKA_OMNIROUTE_API_KEY` | dashboard key the app sends to the loopback gateway; also enables the OmniRoute manifest |
+| `KELASKA_OMNIROUTE_API_KEY_SECRET` | verifies the gateway keys stored in the packaged data dir |
+| `KELASKA_OMNIROUTE_JWT_SECRET` | optional gateway session signing key (>= 32 chars) |
+| `KELASKA_OMNIROUTE_INITIAL_PASSWORD` | optional one-time `/login` bootstrap password |
 | `KELASKA_GITHUB_TOKEN` | only if `ade-karya/KelasKA` is private; it rides a one-shot git config, never a clone URL or log line |
-| `KELASKA_OPENMAIC_YML_B64` | optional override of `deploy/kaggle/openmaic.kaggle.yml` |
+| `KELASKA_OPENMAIC_YML_B64` | optional override of the shipped manifest |
 
 Set `KAGGLE_ORIGIN` (tunnel URL) and `KAGGLE_PROXY_TOKEN` in Vercel to finish the
 link. The fast path is a prebuilt app mounted as `<dataset>/app` (plus
 `<dataset>/repo`, both made by `deploy/scripts/package-kaggle-app.sh`); without
 it the kernel builds in-kernel (~5 min on 2 vCPU) and serves that build in
 place. Logs are in `/kaggle/temp/kelaska-logs/`.
+
+### OmniRoute at `https://omniroute.riau.ai`
+
+The app session also starts **OmniRoute** (`npm` package `omniroute`, pinned in
+[`../omniroute.version`](../omniroute.version)) headless on `127.0.0.1:20128`
+when `<dataset>/omniroute` or `<dataset>/omniroute.bin` is mounted. It is the
+chat gateway in the manifest: `llm`/`agent`/`classroom` use `omniroute:auto`
+with Gemini as the fallback, so a gateway outage degrades to Gemini instead of
+failing the class.
+
+The public URL is a **second hostname on the same `api.` tunnel**, not a new
+tunnel:
+
+1. Cloudflare → Zero Trust → Networks → Tunnels → the tunnel whose token is
+   `KELASKA_APP_TUNNEL_TOKEN` → add a public hostname
+   `omniroute.riau.ai` → `http://127.0.0.1:20128`.
+2. Do **not** put a Cloudflare Access policy on it. The app sends the
+   gateway's own API key from the server side, and a browser cannot carry an
+   Access service token; OmniRoute runs with `REQUIRE_API_KEY=true`.
+3. Package the gateway once on a Linux x64 host and upload it into the private
+   model dataset (see [`prepare-dataset.md`](./prepare-dataset.md#omniroute-gateway)).
+   A cold kernel only copies it; it never runs `npm install`.
+4. Create the gateway key in the OmniRoute dashboard/management API, store it as
+   `KELASKA_OMNIROUTE_API_KEY` (Vercel secret or Kaggle Secret), and set the same
+   `API_KEY_SECRET` used when the data dir was packaged as
+   `KELASKA_OMNIROUTE_API_KEY_SECRET`. Without that secret the stored keys are
+   rejected and the kernel logs a warning.
+
+Verify after a start:
+
+```bash
+curl -s https://omniroute.riau.ai/api/monitoring/health
+curl -s -o /dev/null -w '%{http_code}\n' https://omniroute.riau.ai/v1/models   # 401 without a key
+```
+
+A `502` here means the tunnel has no connector on the app node (the Kaggle
+session is stopped) or nothing listens on `:20128` (no artifact mounted). The
+kernel log prints `OmniRoute is healthy on :20128` and
+`OmniRoute: https://omniroute.riau.ai ...` when it worked.
 
 Everything below describes the **Worker-driven** kernel (`kelaska-gpu.py`) used
 by the older topology on the `Colab` branch; it also remains in this branch for
