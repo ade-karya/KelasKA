@@ -84,6 +84,12 @@ contents at its root; the kernel detects the compression by magic and extracts
 it into `/kaggle/temp/omniroute`. Keep the uncompressed directory out of the
 staging folder once the archive exists.
 
+The artifact can live in `kelaska-gpu-models`, in `kelaska-runtime`, or in a
+small dataset of its own (e.g. `akjdev/kelaska-omniroute`, added to Vercel's
+`KAGGLE_DATASETS`): the kernel looks for `omniroute/`, `omniroute.bin` and
+`omniroute-data/` at every mount under `/kaggle/input`, so a gateway refresh
+never re-uploads the 8 GB weights.
+
 The version is pinned in `deploy/omniroute.version` (currently the latest
 stable release). Stop OmniRoute before copying `~/.omniroute` so SQLite
 checkpoints the WAL; the kernel warns when the packaged version differs from the

@@ -91,10 +91,11 @@ place. Logs are in `/kaggle/temp/kelaska-logs/`.
 
 The app session also starts **OmniRoute** (`npm` package `omniroute`, pinned in
 [`../omniroute.version`](../omniroute.version)) headless on `127.0.0.1:20128`
-when `<dataset>/omniroute` or `<dataset>/omniroute.bin` is mounted. It is the
-chat gateway in the manifest: `llm`/`agent`/`classroom` use `omniroute:auto`
-with Gemini as the fallback, so a gateway outage degrades to Gemini instead of
-failing the class.
+when the prebuilt artifact (`omniroute/` or `omniroute.bin`) is mounted anywhere
+under `/kaggle/input` — in the weights model, the runtime dataset, or a small
+dataset of its own. It is the chat gateway in the manifest:
+`llm`/`agent`/`classroom` use `omniroute:auto` with Gemini as the fallback, so a
+gateway outage degrades to Gemini instead of failing the class.
 
 The public URL is a **second hostname on the same `api.` tunnel**, not a new
 tunnel:

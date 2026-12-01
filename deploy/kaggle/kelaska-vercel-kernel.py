@@ -247,36 +247,103 @@ def port_open(port: int) -> bool:
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+def input_roots() -> list[Path]:
+    """Dataset roots under /kaggle/input, up to a model variation's depth.
+
+    A dataset mounts at `/kaggle/input/<slug>` and a model variation at
+    `/kaggle/input/<slug>/<framework>/<instance>`. Scanning only those levels
+    keeps the walk away from a prebuilt app's `node_modules` (hundreds of
+    thousands of files) while still finding an artifact in its own dataset.
+    """
+    root = Path("/kaggle/input")
+    if not root.is_dir():
+        return []
+    roots: list[Path] = []
+    for first in sorted(root.iterdir()):
+        if not first.is_dir():
+            continue
+        roots.append(first)
+        for second in sorted(first.iterdir()):
+            if not second.is_dir():
+                continue
+            roots.append(second)
+            for third in sorted(second.iterdir()):
+                if third.is_dir():
+                    roots.append(third)
+    return roots
+
+
+def find_omniroute_artifact() -> tuple[Path | None, Path | None]:
+    """Locate the gateway tree or its single-file archive under /kaggle/input.
+
+    It may sit in the weights dataset, in the runtime dataset, or in a small
+    dataset of its own (the cheapest upload: ~3 GB instead of re-publishing
+    the 8 GB weights), so every mount is checked instead of one dataset dir.
+    """
+    roots = input_roots()
+    for base in roots:
+        candidate = base / "omniroute"
+        if (candidate / "node_modules/omniroute/package.json").is_file():
+            return candidate, None
+    for base in roots:
+        for name in ("omniroute.bin", "omniroute.tar.gz", "omniroute.tar", "omniroute.tgz"):
+            archive = base / name
+            if archive.is_file():
+                return None, archive
+    return None, None
+
+
+def find_omniroute_data() -> Path | None:
+    for base in input_roots():
+        candidate = base / "omniroute-data"
+        if (candidate / "storage.sqlite").is_file():
+            return candidate
+    return None
+
+
 def find_dataset_dir() -> Path | None:
-    """Locate the private model dataset mounted under /kaggle/input."""
+    """Locate the private model dataset mounted under /kaggle/input.
+
+    Kaggle mounts a dataset at `/kaggle/input/<slug>` but a model variation
+    (`modelDataSources`, e.g. `akjdev/kelaska-gpu-models/PyTorch/default`) one
+    or more levels deeper, so a weight cache is found by walking for a
+    directory that holds the service caches rather than assuming a flat
+    layout. A gateway-only or app-only mount has no weights; it is found by
+    its own marker so `omniroute.bin` in a separate dataset still resolves.
+    """
     configured = os.environ.get("KELASKA_GPU_DATASET_DIR")
     if configured:
         return Path(configured) if Path(configured).is_dir() else None
     root = Path("/kaggle/input")
     if not root.is_dir():
         return None
-    candidates = sorted(root.iterdir())
-    # Prefer a mount with model weights so a gateway/app-only dataset never
-    # shadows the weight cache on a box that has both.
-    for name in ("comfyui", "ollama"):
-        for candidate in candidates:
-            if (candidate / name).is_dir():
-                return candidate
+    # Weights take precedence over a gateway/app-only mount on a box that has
+    # both: gpu-services.sh links the caches from this directory.
+    weight_names = ("comfyui", "hf", "modelscope", "ollama")
+    for candidate in sorted(root.rglob("*")):
+        if not candidate.is_dir() or candidate.name in weight_names:
+            continue
+        if any((candidate / name).is_dir() for name in weight_names):
+            return candidate
     # kelaska-gpu-models started as a small dataset with no weights at all; a
     # mount carrying only the gateway (or the prebuilt app) must still be
     # found, otherwise OmniRoute silently falls back to Gemini.
-    for name in (
-        "omniroute",
-        "omniroute-data",
+    for marker in ("omniroute", "omniroute-data"):
+        for candidate in sorted(root.rglob(marker)):
+            if candidate.is_dir():
+                return candidate.parent
+    for marker in (
         "omniroute.bin",
         "omniroute.tar.gz",
         "omniroute.tar",
         "omniroute.tgz",
-        "app",
     ):
-        for candidate in candidates:
-            if (candidate / name).exists():
-                return candidate
+        for candidate in sorted(root.rglob(marker)):
+            if candidate.is_file():
+                return candidate.parent
+    for candidate in sorted(root.rglob("app/server.js")):
+        if candidate.is_file():
+            return candidate.parent.parent
     return None
 
 
@@ -840,24 +907,14 @@ def prepare_omniroute() -> bool:
     version cannot break it.
     """
     global OMNIROUTE_DATA_PATH
-    dataset = find_dataset_dir()
     artifact = Path(os.environ.get("KELASKA_OMNIROUTE_ARTIFACT_DIR", "") or "")
-    if not (artifact / "node_modules/omniroute/package.json").is_file():
-        candidate = dataset / "omniroute" if dataset else None
-        if candidate and (candidate / "node_modules/omniroute/package.json").is_file():
-            artifact = candidate
-
     archive = Path(os.environ.get("KELASKA_OMNIROUTE_ARCHIVE", "") or "")
-    if not archive.is_file() and dataset:
-        for name in (
-            "omniroute.bin",
-            "omniroute.tar.gz",
-            "omniroute.tar",
-            "omniroute.tgz",
-        ):
-            if (dataset / name).is_file():
-                archive = dataset / name
-                break
+    if not (artifact / "node_modules/omniroute/package.json").is_file():
+        found_artifact, found_archive = find_omniroute_artifact()
+        if found_artifact:
+            artifact = found_artifact
+        if not archive.is_file() and found_archive:
+            archive = found_archive
 
     if (artifact / "node_modules/omniroute/package.json").is_file():
         log(f"OmniRoute artifact: {artifact}")
@@ -871,7 +928,7 @@ def prepare_omniroute() -> bool:
         if not extract_omniroute_archive(archive, OMNIROUTE_DIR):
             return False
     else:
-        log("no OmniRoute artifact in the model dataset; skipping the gateway")
+        log("no OmniRoute artifact under /kaggle/input; skipping the gateway")
         return False
 
     package_path = OMNIROUTE_DIR / "node_modules/omniroute/package.json"
@@ -899,8 +956,8 @@ def prepare_omniroute() -> bool:
     bundled = OMNIROUTE_DIR / "data"
     data_artifact = Path(os.environ.get("KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR", "") or "")
     if not (data_artifact / "storage.sqlite").is_file():
-        candidate = dataset / "omniroute-data" if dataset else None
-        if candidate and (candidate / "storage.sqlite").is_file():
+        candidate = find_omniroute_data()
+        if candidate:
             data_artifact = candidate
     if bundled.is_dir():
         OMNIROUTE_DATA_PATH = bundled
