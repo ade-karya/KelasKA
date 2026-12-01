@@ -53,6 +53,8 @@ Required Kaggle Secrets (Secrets -> Add new secret):
     KELASKA_OMNIROUTE_API_KEY_SECRET   validates the API keys stored in the data
                                        dir; must match the one the data artifact
                                        was created with
+    KELASKA_OMNIROUTE_INITIAL_PASSWORD optional one-time dashboard password;
+                                       headless still serves /login and /api/*
 
 Optional Kaggle Secrets / environment:
   KELASKA_REPO_URL           default https://github.com/ade-karya/KelasKA.git
@@ -231,9 +233,20 @@ def find_dataset_dir() -> Path | None:
     root = Path("/kaggle/input")
     if not root.is_dir():
         return None
-    for candidate in sorted(root.iterdir()):
-        if (candidate / "comfyui").is_dir() or (candidate / "ollama").is_dir():
-            return candidate
+    candidates = sorted(root.iterdir())
+    # Prefer a mount with model weights so a gateway/app-only dataset never
+    # shadows the weight cache on a box that has both.
+    for name in ("comfyui", "ollama"):
+        for candidate in candidates:
+            if (candidate / name).is_dir():
+                return candidate
+    # kelaska-gpu-models started as a small dataset with no weights at all; a
+    # mount carrying only the gateway (or the prebuilt app) must still be
+    # found, otherwise OmniRoute silently falls back to Gemini.
+    for name in ("omniroute", "omniroute-data", "app"):
+        for candidate in candidates:
+            if (candidate / name).is_dir():
+                return candidate
     return None
 
 
@@ -403,6 +416,15 @@ def start_omniroute() -> bool:
                 "unset; its stored API keys were created with a different secret"
             )
     env["API_KEY_SECRET"] = api_key_secret
+
+    # Headless closes /dashboard, but /login and the management API stay up.
+    # Set the one-time bootstrap password when the operator supplied one; a
+    # password already saved in DATA_DIR always takes precedence.
+    initial_password = env.get("INITIAL_PASSWORD", "") or secret(
+        "KELASKA_OMNIROUTE_INITIAL_PASSWORD", retries=0
+    )
+    if initial_password:
+        env["INITIAL_PASSWORD"] = initial_password
 
     log(f"starting OmniRoute on 127.0.0.1:{OMNIROUTE_PORT}")
     logfile = (GPU_DIR / "logs" / "omniroute.log").open("ab")

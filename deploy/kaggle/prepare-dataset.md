@@ -34,7 +34,11 @@ kelaska-gpu-models/
 
 The container paths are read-only. `gpu-services.sh` only **links** files that
 already exist there; anything missing is still downloaded into
-`/kaggle/temp/gpu-models`, so a partial dataset degrades gracefully.
+`/kaggle/temp/gpu-models`, so a partial dataset degrades gracefully. The kernel
+detects a mount by any of `comfyui/`, `ollama/`, `omniroute/`, `omniroute-data/`
+or `app/` (weights take precedence), so publishing only `omniroute/` into the
+small `kelaska-gpu-models` dataset is enough to start the gateway before the
+weights are uploaded.
 
 ## Building it once on a machine with a GPU
 

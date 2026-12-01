@@ -96,6 +96,9 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     expect(kernel).not.toMatch(/"npm"/);
     expect(kernel).not.toContain('KELASKA_OMNIROUTE_TUNNEL_TOKEN');
     expect(kernel).toContain('"--headless"');
+    // The dataset may contain only the gateway (kelaska-gpu-models started
+    // with no weights), so a mount without comfyui/ollama must still be found.
+    expect(kernel).toContain('for name in ("omniroute", "omniroute-data", "app")');
   });
 
   it('never contains a literal key', () => {
