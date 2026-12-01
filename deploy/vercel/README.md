@@ -94,7 +94,10 @@ Set `KAGGLE_DATASETS=akjdev/kelaska-runtime,akjdev/kelaska-gpu-models` so every
 woken kernel attaches the prebuilt standalone app + source tree (no clone or
 `next build`) and the cached GPU weights from the private Kaggle datasets.
 The kernel picks `<dataset>/app/server.js` and `<dataset>/repo` automatically;
-still called through Vercel via `POST /api/wake`.
+still called through Vercel via `POST /api/wake`. The OmniRoute artifact may
+also live in a small dataset of its own (e.g. `akjdev/kelaska-omniroute`):
+append it to the same list, because the kernel looks for `omniroute/`,
+`omniroute.bin` and `omniroute-data/` under every mount.
 
 Configure `KAGGLE_USERNAME`, `KAGGLE_KEY`, `KAGGLE_KERNEL_REF` and (optionally)
 `KAGGLE_KERNEL_SOURCE_URL`/`KAGGLE_MACHINE_SHAPE` in Vercel. The woken kernel
@@ -115,7 +118,8 @@ environment variables too:
 | `KELASKA_GPU_SERVICES` | optional comma list (`comfyui,funasr,voxcpm` by default) |
 | `KELASKA_OPENMAIC_YML_B64` | optional override of the kernel's shipped `openmaic.yml` |
 | `KELASKA_OMNIROUTE_ENABLED` | `0` disables the gateway (it starts by default in app mode) |
-| `KELASKA_OMNIROUTE_API_KEY` | dashboard key the app sends to the gateway; also enables the OmniRoute manifest |
+| `KELASKA_OMNIROUTE_HEADLESS` | `1` serves the proxy only; the dashboard is on by default so the public root reaches its login page |
+| `KELASKA_OMNIROUTE_API_KEY` | client key the app sends to the gateway (create it in OmniRoute's dashboard with the same `API_KEY_SECRET`); also enables the OmniRoute manifest |
 | `KELASKA_OMNIROUTE_API_KEY_SECRET` | verifies the gateway keys stored in the packaged data dir |
 | `KELASKA_OMNIROUTE_JWT_SECRET` | optional gateway session signing key (>= 32 chars) |
 | `KELASKA_OMNIROUTE_INITIAL_PASSWORD` | optional one-time `/login` bootstrap password |
@@ -127,13 +131,18 @@ by hand instead of through `/api/wake`.
 ### OmniRoute at `https://omniroute.riau.ai`
 
 The app session also runs **OmniRoute** (the `omniroute` npm package, pinned in
-[`../omniroute.version`](../omniroute.version)) headless on
-`127.0.0.1:20128` when the private model dataset carries the prebuilt artifact
-(`<dataset>/omniroute` or `<dataset>/omniroute.bin`, built once with
+[`../omniroute.version`](../omniroute.version)) on `127.0.0.1:20128` when the
+private model dataset carries the prebuilt artifact (`<dataset>/omniroute` or
+`<dataset>/omniroute.bin`, built once with
 [`../scripts/package-omniroute.sh`](../scripts/package-omniroute.sh)). The
 woken app then selects `deploy/kaggle/openmaic.*.omniroute.yml`, so
 `llm`/`agent`/`classroom` use `omniroute:auto` with Gemini as the fallback; a
 gateway outage degrades to Gemini instead of failing a class.
+
+`https://omniroute.riau.ai/` opens the dashboard's login page. The dashboard
+stays enabled because the root path redirects through `/dashboard`; set
+`KELASKA_OMNIROUTE_HEADLESS=1` for a proxy-only gateway (smaller surface, but
+the public root then answers 404).
 
 The public URL is a **second hostname on the same `api.` tunnel**, not a new
 tunnel and not a Vercel route:

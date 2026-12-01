@@ -126,6 +126,7 @@ export function injectedKernelSource(source: string, env: Env = process.env): st
     // model dataset; these are the secrets its kernel reads before its first
     // Kaggle Secret lookup.
     'KELASKA_OMNIROUTE_ENABLED',
+    'KELASKA_OMNIROUTE_HEADLESS',
     'KELASKA_OMNIROUTE_API_KEY',
     'KELASKA_OMNIROUTE_API_KEY_SECRET',
     'KELASKA_OMNIROUTE_JWT_SECRET',

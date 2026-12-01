@@ -105,6 +105,7 @@ describe('Kaggle wake function', () => {
       KELASKA_GPU_SERVICES: 'comfyui,funasr,voxcpm',
       KELASKA_OPENMAIC_YML_B64: 'eW1sOiB0cnVlCg==',
       KELASKA_PROXY_TOKEN: 'proxy',
+      KELASKA_OMNIROUTE_HEADLESS: '0',
       KELASKA_OMNIROUTE_API_KEY: 'or-key',
       KELASKA_OMNIROUTE_API_KEY_SECRET: 'or-secret',
       KELASKA_OMNIROUTE_JWT_SECRET: 'or-jwt',
@@ -122,6 +123,7 @@ describe('Kaggle wake function', () => {
     expect(decoded.KELASKA_GPU_SERVICES).toBe('comfyui,funasr,voxcpm');
     expect(decoded.KELASKA_OPENMAIC_YML_B64).toBe('eW1sOiB0cnVlCg==');
     expect(decoded.KELASKA_PROXY_TOKEN).toBe('proxy');
+    expect(decoded.KELASKA_OMNIROUTE_HEADLESS).toBe('0');
     expect(decoded.KELASKA_OMNIROUTE_API_KEY).toBe('or-key');
     expect(decoded.KELASKA_OMNIROUTE_API_KEY_SECRET).toBe('or-secret');
     expect(decoded.KELASKA_OMNIROUTE_JWT_SECRET).toBe('or-jwt');
