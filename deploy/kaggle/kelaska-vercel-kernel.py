@@ -115,6 +115,16 @@ OMNIROUTE_ENABLED = os.environ.get("KELASKA_OMNIROUTE_ENABLED", "").strip().lowe
     "off",
 }
 OMNIROUTE_PORT = int(os.environ.get("KELASKA_OMNIROUTE_PORT", "20128"))
+# Headless serves the proxy and /login only, while `/` still redirects to
+# /dashboard — which headless answers with 404, so the public hostname would
+# look broken. The dashboard is therefore on by default; set
+# KELASKA_OMNIROUTE_HEADLESS=1 for the smaller proxy-only surface.
+OMNIROUTE_HEADLESS = os.environ.get("KELASKA_OMNIROUTE_HEADLESS", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 OMNIROUTE_DIR = Path(os.environ.get("KELASKA_OMNIROUTE_DIR", "/kaggle/temp/omniroute"))
 OMNIROUTE_DATA_DIR = Path(
     os.environ.get("KELASKA_OMNIROUTE_DATA", "/kaggle/temp/omniroute-data")
@@ -996,7 +1006,10 @@ def start_omniroute() -> bool:
     env.update(
         {
             "DATA_DIR": str(OMNIROUTE_DATA_PATH),
-            "OMNIROUTE_HEADLESS": "1",
+            # `/` redirects to /dashboard, and headless answers that with 404,
+            # so the public hostname would look broken. Keep the dashboard on
+            # unless the operator asks for the proxy-only surface.
+            "OMNIROUTE_HEADLESS": "1" if OMNIROUTE_HEADLESS else "0",
             # The omniroute. hostname is public: the app sends the gateway key
             # from the server side, and a browser cannot carry a Cloudflare
             # Access service token, so API-key enforcement must stay on.
@@ -1043,16 +1056,12 @@ def start_omniroute() -> bool:
     log(f"starting OmniRoute on 127.0.0.1:{OMNIROUTE_PORT}")
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     logfile = (LOG_DIR / "omniroute.log").open("ab")
+    args = [str(runtime), str(cli), "serve"]
+    if OMNIROUTE_HEADLESS:
+        args.append("--headless")
+    args += ["--port", str(OMNIROUTE_PORT), "--no-open"]
     child = subprocess.Popen(
-        [
-            str(runtime),
-            str(cli),
-            "serve",
-            "--headless",
-            "--port",
-            str(OMNIROUTE_PORT),
-            "--no-open",
-        ],
+        args,
         cwd=str(OMNIROUTE_DIR),
         env=env,
         stdout=logfile,

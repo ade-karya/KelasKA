@@ -90,12 +90,19 @@ place. Logs are in `/kaggle/temp/kelaska-logs/`.
 ### OmniRoute at `https://omniroute.riau.ai`
 
 The app session also starts **OmniRoute** (`npm` package `omniroute`, pinned in
-[`../omniroute.version`](../omniroute.version)) headless on `127.0.0.1:20128`
-when the prebuilt artifact (`omniroute/` or `omniroute.bin`) is mounted anywhere
-under `/kaggle/input` — in the weights model, the runtime dataset, or a small
-dataset of its own. It is the chat gateway in the manifest:
-`llm`/`agent`/`classroom` use `omniroute:auto` with Gemini as the fallback, so a
-gateway outage degrades to Gemini instead of failing the class.
+[`../omniroute.version`](../omniroute.version)) on `127.0.0.1:20128` when the
+prebuilt artifact (`omniroute/` or `omniroute.bin`) is mounted anywhere under
+`/kaggle/input` — in the weights model, the runtime dataset, or a small dataset
+of its own. It is the chat gateway in the manifest: `llm`/`agent`/`classroom`
+use `omniroute:auto` with Gemini as the fallback, so a gateway outage degrades
+to Gemini instead of failing the class.
+
+`https://omniroute.riau.ai/` opens the dashboard's login page; the root path
+redirects through `/dashboard`, so the dashboard is **not** started with
+`--headless` (headless answers `/dashboard` with 404 and the public root would
+look broken). `KELASKA_OMNIROUTE_HEADLESS=1` opts into the smaller proxy-only
+surface — the API still works, but the public root 404s and management is
+`/login` plus the API.
 
 The public URL is a **second hostname on the same `api.` tunnel**, not a new
 tunnel:

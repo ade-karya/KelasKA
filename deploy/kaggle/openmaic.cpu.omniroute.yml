@@ -27,8 +27,8 @@ providers:
     # providers connected in its dashboard, but that catalogue depends on the
     # operator's connections, so only these ids are shipped here. A deployment
     # is authorized only for the models its provider block names
-    # (lib/server/model-config/model-authorization.ts); add a connected id here
-    # (and in lib/config/api-key-onboarding.ts) when it should be selectable.
+    # (lib/server/model-config/model-authorization.ts), so add a connected id
+    # to this list when it should be selectable.
     models:
       - auto
       - auto/chaos
