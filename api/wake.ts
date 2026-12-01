@@ -121,6 +121,15 @@ export function injectedKernelSource(source: string, env: Env = process.env): st
     'KELASKA_OPENMAIC_YML_B64',
     'KELASKA_PROXY_TOKEN',
     'KELASKA_GITHUB_TOKEN',
+    // OmniRoute gateway (https://omniroute.riau.ai). The app session starts it
+    // headless on 127.0.0.1:20128 from the prebuilt artifact in the private
+    // model dataset; these are the secrets its kernel reads before its first
+    // Kaggle Secret lookup.
+    'KELASKA_OMNIROUTE_ENABLED',
+    'KELASKA_OMNIROUTE_API_KEY',
+    'KELASKA_OMNIROUTE_API_KEY_SECRET',
+    'KELASKA_OMNIROUTE_JWT_SECRET',
+    'KELASKA_OMNIROUTE_INITIAL_PASSWORD',
   ]) {
     const override = env[key]?.trim();
     if (override) values[key] = override;

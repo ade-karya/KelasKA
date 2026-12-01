@@ -114,10 +114,53 @@ environment variables too:
 | `KELASKA_GPU_TUNNEL_TOKEN` / `KELASKA_GPU_PUBLIC_URL` | the `gpu.` tunnel used by `{"gpu": true}` |
 | `KELASKA_GPU_SERVICES` | optional comma list (`comfyui,funasr,voxcpm` by default) |
 | `KELASKA_OPENMAIC_YML_B64` | optional override of the kernel's shipped `openmaic.yml` |
+| `KELASKA_OMNIROUTE_ENABLED` | `0` disables the gateway (it starts by default in app mode) |
+| `KELASKA_OMNIROUTE_API_KEY` | dashboard key the app sends to the gateway; also enables the OmniRoute manifest |
+| `KELASKA_OMNIROUTE_API_KEY_SECRET` | verifies the gateway keys stored in the packaged data dir |
+| `KELASKA_OMNIROUTE_JWT_SECRET` | optional gateway session signing key (>= 32 chars) |
+| `KELASKA_OMNIROUTE_INITIAL_PASSWORD` | optional one-time `/login` bootstrap password |
 
 Those values live inside the **private Kaggle kernel version** the function
 pushes, never in git. Kaggle Secrets are only needed when the notebook is run
 by hand instead of through `/api/wake`.
+
+### OmniRoute at `https://omniroute.riau.ai`
+
+The app session also runs **OmniRoute** (the `omniroute` npm package, pinned in
+[`../omniroute.version`](../omniroute.version)) headless on
+`127.0.0.1:20128` when the private model dataset carries the prebuilt artifact
+(`<dataset>/omniroute` or `<dataset>/omniroute.bin`, built once with
+[`../scripts/package-omniroute.sh`](../scripts/package-omniroute.sh)). The
+woken app then selects `deploy/kaggle/openmaic.*.omniroute.yml`, so
+`llm`/`agent`/`classroom` use `omniroute:auto` with Gemini as the fallback; a
+gateway outage degrades to Gemini instead of failing a class.
+
+The public URL is a **second hostname on the same `api.` tunnel**, not a new
+tunnel and not a Vercel route:
+
+1. Cloudflare → Zero Trust → Networks → Tunnels → the tunnel whose token is
+   `KELASKA_APP_TUNNEL_TOKEN` → add the public hostname
+   `omniroute.riau.ai` → `http://127.0.0.1:20128`.
+2. Do **not** put a Cloudflare Access policy on it. The app sends the gateway's
+   own API key from the server side, and a browser cannot carry an Access
+   service token; OmniRoute runs with `REQUIRE_API_KEY=true`.
+3. Set `KELASKA_OMNIROUTE_API_KEY` (and the matching
+   `KELASKA_OMNIROUTE_API_KEY_SECRET`) here in Vercel; the wake function
+   forwards them into the kernel. Without the key the kernel keeps the Gemini
+   manifest, so a missing secret never boots a dead provider.
+4. Redeploy after changing these values (they are read by the function, not
+   baked into the static bundle).
+
+Verify once the session is up:
+
+```bash
+curl -s https://omniroute.riau.ai/api/monitoring/health
+curl -s -o /dev/null -w '%{http_code}\n' https://omniroute.riau.ai/v1/models   # 401 without a key
+```
+
+A `502` means no connector is listening on the app node (the Kaggle session is
+stopped) or the dataset has no OmniRoute artifact; the kernel log prints
+`OmniRoute is healthy on :20128` when it started.
 
 Without the Kaggle credentials/secret setup the wake endpoint answers 502 with
 a clear message, and the browser falls back to the old signed-out behaviour.

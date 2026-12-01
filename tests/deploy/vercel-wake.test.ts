@@ -105,6 +105,10 @@ describe('Kaggle wake function', () => {
       KELASKA_GPU_SERVICES: 'comfyui,funasr,voxcpm',
       KELASKA_OPENMAIC_YML_B64: 'eW1sOiB0cnVlCg==',
       KELASKA_PROXY_TOKEN: 'proxy',
+      KELASKA_OMNIROUTE_API_KEY: 'or-key',
+      KELASKA_OMNIROUTE_API_KEY_SECRET: 'or-secret',
+      KELASKA_OMNIROUTE_JWT_SECRET: 'or-jwt',
+      KELASKA_OMNIROUTE_INITIAL_PASSWORD: 'or-password',
     });
     const match = source.match(/b64decode\('([^']+)'\)/);
     expect(match).not.toBeNull();
@@ -118,6 +122,10 @@ describe('Kaggle wake function', () => {
     expect(decoded.KELASKA_GPU_SERVICES).toBe('comfyui,funasr,voxcpm');
     expect(decoded.KELASKA_OPENMAIC_YML_B64).toBe('eW1sOiB0cnVlCg==');
     expect(decoded.KELASKA_PROXY_TOKEN).toBe('proxy');
+    expect(decoded.KELASKA_OMNIROUTE_API_KEY).toBe('or-key');
+    expect(decoded.KELASKA_OMNIROUTE_API_KEY_SECRET).toBe('or-secret');
+    expect(decoded.KELASKA_OMNIROUTE_JWT_SECRET).toBe('or-jwt');
+    expect(decoded.KELASKA_OMNIROUTE_INITIAL_PASSWORD).toBe('or-password');
     expect(source.startsWith('from __future__ import annotations')).toBe(true);
     expect(source.indexOf('b64decode')).toBeGreaterThan(source.indexOf('from __future__'));
     expect(source.endsWith('print("kernel")')).toBe(true);
