@@ -90,14 +90,15 @@ alongside the running app: `KAGGLE_GPU_KERNEL_REF` (default `akjdev/kelaska-gpu-
 serving `api.kelaska.riau.ai → :3000`; both sessions can run concurrently
 (Kaggle allows up to 10 CPU sessions and 1 interactive + 2 batch GPU sessions).
 
-Set `KAGGLE_DATASETS=akjdev/kelaska-runtime,akjdev/kelaska-gpu-models` so every
-woken kernel attaches the prebuilt standalone app + source tree (no clone or
-`next build`) and the cached GPU weights from the private Kaggle datasets.
-The kernel picks `<dataset>/app/server.js` and `<dataset>/repo` automatically;
-still called through Vercel via `POST /api/wake`. The OmniRoute artifact may
-also live in a small dataset of its own (e.g. `akjdev/kelaska-omniroute`):
-append it to the same list, because the kernel looks for `omniroute/`,
-`omniroute.bin` and `omniroute-data/` under every mount.
+Set
+`KAGGLE_DATASETS=akjdev/kelaska-runtime,akjdev/kelaska-gpu-models,akjdev/kelaska-omniroute`
+so every woken kernel attaches the prebuilt standalone app + source tree (no
+clone or `next build`), the cached GPU weights, and the OmniRoute gateway
+artifact. A dataset is only mounted when this variable names it;
+`akjdev/kelaska-omniroute` already carries `omniroute.bin` 3.8.54. The kernel
+picks `<dataset>/app/server.js` and `<dataset>/repo` automatically and finds
+`omniroute/`, `omniroute.bin` and `omniroute-data/` under every mount, so the
+gateway may also live inside `kelaska-runtime` or `kelaska-gpu-models` instead.
 
 Configure `KAGGLE_USERNAME`, `KAGGLE_KEY`, `KAGGLE_KERNEL_REF` and (optionally)
 `KAGGLE_KERNEL_SOURCE_URL`/`KAGGLE_MACHINE_SHAPE` in Vercel. The woken kernel
