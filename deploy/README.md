@@ -91,9 +91,8 @@ connected. The browser never receives these headers.
 
 Do **not** include `omniroute.riau.ai` in that Access application: the SPA sends
 the user's OmniRoute API key from the browser, which cannot carry a service
-token. OmniRoute enforces its own `REQUIRE_API_KEY=true`, its dashboard is
-disabled in headless mode, and the data artifact must stay in a private
-dataset.
+token. OmniRoute enforces its own `REQUIRE_API_KEY=true`; its dashboard stays
+enabled (`/` → `/login`), and the data artifact must stay in a private dataset.
 
 ## 3. Cloudflare KV + Durable Object
 
@@ -156,7 +155,8 @@ APP_MODE also runs **OmniRoute** (`npm i omniroute`, pinned in
 `deploy/omniroute.version`) as the app's primary chat gateway. It is packaged
 once with `deploy/scripts/package-omniroute.sh`, uploaded as
 `<model-dataset>/omniroute` (never installed at boot), copied to
-`/kaggle/temp/omniroute`, and started headless on `127.0.0.1:20128`; the app
+`/kaggle/temp/omniroute`, and started with its dashboard on
+`127.0.0.1:20128`; the app
 boots `openmaic.kaggle.omniroute.yml` with `omniroute:auto` and Gemini as the
 fallback. `omniroute.riau.ai` is a **second public hostname on the `api.`
 tunnel**, not a new tunnel, and it has no Cloudflare Access application. See

@@ -18,7 +18,8 @@ app (deployed from the model dataset) behind a second tunnel, so the browser's
 SPA has an API backend while the GPU services are on the same 2x T4 box.
 
 APP_MODE also starts OmniRoute (`npm i omniroute`, prebuilt into the model
-dataset by deploy/scripts/package-omniroute.sh) headless on 127.0.0.1:20128.
+dataset by deploy/scripts/package-omniroute.sh) with its dashboard on
+127.0.0.1:20128.
 Nothing is installed at boot: the package tree is copied out of the dataset,
 and its preconfigured SQLite data dir (provider connections, API keys) is
 copied too. The app then boots openmaic.kaggle.omniroute.yml with
@@ -53,8 +54,9 @@ Required Kaggle Secrets (Secrets -> Add new secret):
     KELASKA_OMNIROUTE_API_KEY_SECRET   validates the API keys stored in the data
                                        dir; must match the one the data artifact
                                        was created with
-    KELASKA_OMNIROUTE_INITIAL_PASSWORD optional one-time dashboard password;
-                                       headless still serves /login and /api/*
+    KELASKA_OMNIROUTE_INITIAL_PASSWORD optional dashboard password; when unset
+                                       a random one is generated and written to
+                                       <data-dir>/admin-password (600)
 
 Optional Kaggle Secrets / environment:
   KELASKA_REPO_URL           default https://github.com/ade-karya/KelasKA.git
@@ -78,6 +80,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -424,8 +427,31 @@ def prepare_omniroute() -> bool:
     return True
 
 
+def omniroute_has_password() -> bool:
+    """True when the data dir already stores a dashboard password hash."""
+    database = OMNIROUTE_DATA_PATH / "storage.sqlite"
+    if not database.is_file():
+        return False
+    connection = None
+    try:
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        row = connection.execute(
+            "SELECT value FROM key_value WHERE namespace='settings' AND key='password'"
+        ).fetchone()
+    except sqlite3.Error as error:
+        log(f"could not read the OmniRoute settings database: {error}")
+        return False
+    finally:
+        if connection is not None:
+            connection.close()
+    if not row or not isinstance(row[0], str):
+        return False
+    # Stored values are JSON-encoded by OmniRoute; a hash is a bcrypt string.
+    return "$2" in row[0]
+
+
 def start_omniroute() -> bool:
-    """Start OmniRoute headless on loopback and wait for its health route."""
+    """Start the OmniRoute dashboard on loopback and wait for its health route."""
     global OMNIROUTE_ACTIVE
     cli = OMNIROUTE_DIR / "node_modules/omniroute/bin/omniroute.mjs"
     if not cli.is_file():
@@ -446,7 +472,6 @@ def start_omniroute() -> bool:
     env.update(
         {
             "DATA_DIR": str(OMNIROUTE_DATA_PATH),
-            "OMNIROUTE_HEADLESS": "1",
             # The omniroute. hostname is public: the SPA sends the user's
             # OmniRoute key from the browser, which cannot carry a Cloudflare
             # Access service token, so API-key enforcement must stay on.
@@ -481,12 +506,24 @@ def start_omniroute() -> bool:
             )
     env["API_KEY_SECRET"] = api_key_secret
 
-    # Headless closes /dashboard, but /login and the management API stay up.
-    # Set the one-time bootstrap password when the operator supplied one; a
-    # password already saved in DATA_DIR always takes precedence.
+    # The dashboard is reachable on the public hostname, so a fresh data dir
+    # must never be left without a password: anyone could claim the first-run
+    # wizard. An operator-supplied secret wins; a password already stored in
+    # DATA_DIR always takes precedence over it, and the generated fallback is
+    # written beside the data so the operator can read it back.
     initial_password = env.get("INITIAL_PASSWORD", "") or secret(
         "KELASKA_OMNIROUTE_INITIAL_PASSWORD", retries=0
     )
+    if not initial_password and not omniroute_has_password():
+        password_file = OMNIROUTE_DATA_PATH / "admin-password"
+        if password_file.is_file() and password_file.read_text(encoding="utf-8").strip():
+            initial_password = password_file.read_text(encoding="utf-8").strip()
+        else:
+            initial_password = secrets.token_urlsafe(24)
+            password_file.parent.mkdir(parents=True, exist_ok=True)
+            password_file.write_text(initial_password + "\n", encoding="utf-8")
+            password_file.chmod(0o600)
+            log(f"generated the OmniRoute dashboard password: {password_file}")
     if initial_password:
         env["INITIAL_PASSWORD"] = initial_password
 
@@ -497,10 +534,10 @@ def start_omniroute() -> bool:
             str(runtime),
             str(cli),
             "serve",
-            "--headless",
             "--port",
             str(OMNIROUTE_PORT),
             "--no-open",
+            "--no-tray",
         ],
         cwd=str(OMNIROUTE_DIR),
         env=env,

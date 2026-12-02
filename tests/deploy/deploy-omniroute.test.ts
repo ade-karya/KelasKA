@@ -95,7 +95,12 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     // in the kernel, and no dedicated tunnel/token is created for it.
     expect(kernel).not.toMatch(/"npm"/);
     expect(kernel).not.toContain('KELASKA_OMNIROUTE_TUNNEL_TOKEN');
-    expect(kernel).toContain('"--headless"');
+    // The dashboard is part of the deployment: a new session must expose
+    // /dashboard -> /login on omniroute.riau.ai, not the headless 404.
+    expect(kernel).not.toContain('"--headless"');
+    expect(kernel).not.toContain('OMNIROUTE_HEADLESS');
+    expect(kernel).toContain('"--no-tray"');
+    expect(kernel).toContain('admin-password');
     // The dataset may contain only the gateway (kelaska-gpu-models started
     // with no weights), so a mount without comfyui/ollama must still be found.
     expect(kernel).toContain('"omniroute.bin"');

@@ -136,7 +136,7 @@ offers the same endpoint as the `onboarding-omniroute` BYOK provider.
 A cold kernel must never `npm install` it (the production tree is ~3 GB plus a
 native better-sqlite3 build), so the package is installed **once** on a Linux
 x64 host and shipped in the private model dataset. The kernel only copies or
-extracts it to `/kaggle/temp/omniroute` and starts it headless on
+extracts it to `/kaggle/temp/omniroute` and starts it with the dashboard on
 `127.0.0.1:20128`:
 
 ```bash
@@ -165,9 +165,11 @@ those mounted locations.
 
 ### Configure it once
 
-Headless mode disables the dashboard (`/` answers 404), so provider connections
-and the client API key are prepared on the operator machine, not over the
-public tunnel:
+The dashboard is live: `https://omniroute.riau.ai/` redirects to `/dashboard`
+and then `/login` while a session is up, so provider connections and the client
+API key can be created there. Packaging a configured data directory is still
+the recommended route, because a fresh session otherwise starts with an empty
+catalogue (and must be configured again):
 
 ```bash
 # same version as deploy/omniroute.version
@@ -180,9 +182,10 @@ DATA_DIR=~/.omniroute API_KEY_SECRET="$OMNIROUTE_API_KEY_SECRET" omniroute
 
 In the local dashboard (`http://localhost:20128`) connect the upstream
 providers, create an API key under **Endpoints** (keep `REQUIRE_API_KEY` on),
-and copy the key. Set a strong dashboard password as well: headless still
-answers `/login` on the public hostname, and the password is stored in the data
-directory. Stop OmniRoute (so SQLite checkpoints its WAL), then package with
+and copy the key. Set a strong dashboard password as well; it is stored in the
+data directory, and `KELASKA_OMNIROUTE_INITIAL_PASSWORD` (or the generated
+`<data-dir>/admin-password`) is the bootstrap for a fresh one. Stop OmniRoute
+(so SQLite checkpoints its WAL), then package with
 `--data ~/.omniroute`. The data directory also contains `.env` with
 `STORAGE_ENCRYPTION_KEY`, which decrypts the stored provider credentials: the
 dataset must stay **private**, and a data artifact created with one
@@ -192,8 +195,8 @@ Put the copied key in the Kaggle Secret `KELASKA_OMNIROUTE_API_KEY`; the kernel
 injects it as `OMNIROUTE_API_KEY` into the app's `.env.local`. Without it the
 app keeps the riau/Gemini manifest and OmniRoute stays unused.
 `KELASKA_OMNIROUTE_JWT_SECRET` is the server's session key (>= 32 chars; the
-kernel generates an ephemeral one when unset, which is enough for a headless
-proxy). `KELASKA_OMNIROUTE_ENABLED=0` skips the gateway entirely.
+kernel generates an ephemeral one when unset, so dashboard sessions do not
+survive a restart). `KELASKA_OMNIROUTE_ENABLED=0` skips the gateway entirely.
 
 ### Tunnel
 
@@ -213,8 +216,11 @@ Kaggle app-mode note in `deploy/README.md` §1); the tunnel token does not chang
 
 `GET https://omniroute.riau.ai/api/monitoring/health` is public and answers 200
 while a session is up; `/v1/chat/completions` answers 401 without
-`Authorization: Bearer <OMNIROUTE_API_KEY>`. Device logs live in the kernel at
-`logs/omniroute.log`.
+`Authorization: Bearer <OMNIROUTE_API_KEY>`, and `/` answers 307 to `/login`
+(200) instead of the headless 404. Device logs live in the kernel at
+`logs/omniroute.log`; the generated dashboard password (when no
+`KELASKA_OMNIROUTE_INITIAL_PASSWORD` secret is set) is at
+`<data-dir>/admin-password` (mode 600).
 
 ## Manual smoke test
 
