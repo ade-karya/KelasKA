@@ -130,6 +130,18 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     expect(read('scripts/session-watchdog.sh')).toContain('node_modules/ws/package.json');
   });
 
+  it('starts the general tunnel that owns the gateway hostname', () => {
+    // omniroute.riau.ai is an ingress on the operator's general tunnel, not on
+    // the api./gpu. connector the app-mode kernel already starts. A session
+    // without that connector answers 502 while the gateway itself is healthy.
+    const kernel = read(KERNEL);
+    expect(kernel).toContain('def start_general_tunnel');
+    expect(kernel).toContain('KELASKA_GENERAL_TUNNEL_TOKEN');
+    expect(kernel).toContain('start_general_tunnel()');
+    expect(kernel).toContain('cloudflared-general.log');
+    expect(kernel).not.toContain('SAME named Cloudflare Tunnel');
+  });
+
   it('never contains a literal key', () => {
     expect(read(MANIFEST)).not.toMatch(/\bsk-[A-Za-z0-9_-]{16,}/);
     expect(read(KERNEL)).not.toMatch(/\bsk-[A-Za-z0-9_-]{16,}/);

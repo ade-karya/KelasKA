@@ -25,18 +25,22 @@ and its preconfigured SQLite data dir (provider connections, API keys) is
 copied too. The app then boots openmaic.kaggle.omniroute.yml with
 `omniroute:auto` in the chat slots and Gemini as the fallback.
 
-OmniRoute does not get a tunnel of its own: `omniroute.riau.ai` is a second
-public hostname on the SAME named Cloudflare Tunnel as api.kelaska.riau.ai
-(ingress `omniroute.riau.ai -> http://127.0.0.1:20128`). Token-based tunnels
-take their ingress from the dashboard, so reusing the tunnel needs no extra
-token or connector here; the connector that owns api. must run on the host
-that runs this kernel.
+OmniRoute does not get a tunnel of its own: `omniroute.riau.ai` is an ingress
+rule on the operator's general Cloudflare Tunnel (`900afb81…` on the live
+deployment), together with webmin.riau.ai and the other dashboards. That is a
+separate connector from `api.`/`gpu.`, so APP_MODE starts it beside them when
+`KELASKA_GENERAL_TUNNEL_TOKEN` is present. Without that secret the hostname
+only answers while another host keeps the general tunnel alive, which looks
+like "OmniRoute is down" even though 127.0.0.1:20128 is healthy.
 
 Required Kaggle Secrets (Secrets -> Add new secret):
   KELASKA_GPU_TUNNEL_TOKEN   token of the named Cloudflare Tunnel for gpu.
   KELASKA_GPU_LEASE_KEY      same value as the Worker's GPU_LEASE_KEY.
   APP_MODE additionally:
     KELASKA_APP_TUNNEL_TOKEN  named tunnel for app.kelaska.riau.ai -> :3000
+    KELASKA_GENERAL_TUNNEL_TOKEN  optional; general tunnel that owns
+                              omniroute.riau.ai/webmin.riau.ai, started beside
+                              the app tunnel so the gateway URL stays reachable
     KELASKA_ENV_B64           base64 of the production .env.local
     KELASKA_OPENMAIC_YML_B64  optional; overrides both shipped manifests
     KELASKA_LLMRIAU_API_KEY   optional; key for the llm.riau.ai LLM gateway.
@@ -960,6 +964,34 @@ def start_proxy() -> None:
     )
 
 
+def start_general_tunnel() -> None:
+    """Publish the hostnames that live on the operator's general tunnel.
+
+    `omniroute.riau.ai` (and webmin.riau.ai) are ingress rules on the general
+    tunnel, not on the `api.`/`gpu.` connectors this kernel already starts.
+    Without this connector an app-mode session answers 502 on the gateway URL
+    even though OmniRoute is healthy on 127.0.0.1:20128.
+    """
+    if not APP_MODE:
+        return
+    token = secret("KELASKA_GENERAL_TUNNEL_TOKEN", retries=0)
+    if not token:
+        log("KELASKA_GENERAL_TUNNEL_TOKEN unset; omniroute.riau.ai needs another connector")
+        return
+    try:
+        start_tunnel(
+            token,
+            "omniroute.riau.ai/webmin.riau.ai (general)",
+            "cloudflared-general.log",
+        )
+    except Exception as error:
+        # The gateway itself is loopback-only; a failed optional connector must
+        # not take down the app and GPU services on this box.
+        log(f"general tunnel failed: {error} (omniroute.riau.ai needs another connector)")
+        return
+    log("general tunnel started (omniroute./webmin. hostnames)")
+
+
 def start_tunnel(token: str, label: str, logname: str) -> None:
     binary = Path("/usr/local/bin/cloudflared")
     if not binary.exists():
@@ -1078,11 +1110,9 @@ def main() -> None:
     start_tunnel(tunnel_token, "gpu.kelaska.riau.ai", "cloudflared.log")
     if APP_MODE:
         start_tunnel(app_token, "app.kelaska.riau.ai", "cloudflared-app.log")
-    if OMNIROUTE_ACTIVE:
-        # No dedicated connector: omniroute.riau.ai is a public hostname on the
-        # api. tunnel (ingress -> 127.0.0.1:20128), so the connector that owns
-        # api. must be running on this host.
-        log("OmniRoute is served through the api. tunnel hostname omniroute.riau.ai")
+        # omniroute.riau.ai/webmin.riau.ai are ingresses on the general tunnel,
+        # not on this kernel's api. connector.
+        start_general_tunnel()
 
     log(f"entering lease loop ({LEASE_SECONDS}s); lease endpoint {LEASE_URL}")
     while not STOP_REQUESTED:
