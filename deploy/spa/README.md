@@ -1,5 +1,10 @@
 # Static SPA shell (Vercel Hobby)
 
+> This directory is a standalone client-only shell, **not** the live
+> `https://kelaska-ui.vercel.app` static UI. That hostname serves the full app
+> built from the `deploy/vercel` branch (see `deploy/vercel/README.md`). The
+> shell has `/classes`; the live app has `/workspace` and no `/classes`.
+
 This is the **foundation** of the static UI, not the full app yet. It is a
 client-only Next.js static export (`output: 'export'`) that demonstrates the
 whole session seam end to end:
@@ -52,7 +57,8 @@ Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` at build
 time — Next bakes `NEXT_PUBLIC_*` into the static bundle. Register
 `https://kelaska.riau.ai/` (the SPA root) as a Supabase Redirect URL.
 
-Vercel project: root directory `deploy/spa`, framework Next.js, output `out/`.
+If this shell gets its own Vercel project: root directory `deploy/spa`,
+framework Next.js, output `out/`.
 `deploy/spa/vercel.json` pins `framework: nextjs` and resets
 `outputDirectory` to `null` (auto-detect). Do **not** set it to `out`: the
 Next.js builder then treats `out` as its distDir, looks for
