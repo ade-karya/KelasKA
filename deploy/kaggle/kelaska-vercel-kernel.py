@@ -30,6 +30,7 @@
 # | `KELASKA_PROXY_TOKEN` | strongly recommended | shared secret the Vercel rewrite injects; without it the tunnel is open |
 # | `KELASKA_APP_TUNNEL_TOKEN` | app mode | Cloudflare named tunnel token for `api.<domain>` -> :3000 |
 # | `KELASKA_GPU_TUNNEL_TOKEN` | gpu-worker mode | Cloudflare named tunnel token for `gpu.<domain>` -> :8790 |
+# | `KELASKA_GENERAL_TUNNEL_TOKEN` | optional, app mode | general tunnel that owns `omniroute.riau.ai`/`webmin.riau.ai`; started beside the `api.` tunnel when set |
 # | `KELASKA_OMNIROUTE_API_KEY` | app mode, recommended | dashboard key the app sends to the loopback gateway; also enables the OmniRoute manifest |
 # | `KELASKA_OMNIROUTE_API_KEY_SECRET` | app mode | verifies keys stored in the packaged data dir; must match the one used when it was packaged |
 # | `KELASKA_OMNIROUTE_JWT_SECRET` | optional | server session signing key (>= 32 chars); generated ephemerally when unset |
@@ -41,10 +42,13 @@
 #    `KAGGLE_ORIGIN=https://<tunnel-host>` and
 #    `KAGGLE_PROXY_TOKEN=<same value as KELASKA_PROXY_TOKEN>`.
 #
-# 4. Add `omniroute.riau.ai -> http://127.0.0.1:20128` to the **`api.` tunnel**
-#    in Cloudflare (Zero Trust → Networks → Tunnels → public hostnames). It is
-#    the same tunnel as `api.`, so no extra token is needed. Do not put a
-#    Cloudflare Access policy on it: the gateway enforces its own API key.
+# 4. Attach `omniroute.riau.ai -> http://127.0.0.1:20128` to the tunnel that
+#    owns the operator hostnames (the general tunnel, alongside
+#    `webmin.riau.ai`). With `KELASKA_GENERAL_TUNNEL_TOKEN` set, the kernel
+#    starts that connector itself; without it the hostname only works while
+#    another host keeps the general tunnel alive. It can alternatively live on
+#    the `api.` tunnel. Do not put a Cloudflare Access policy on it: the
+#    gateway enforces its own API key.
 #
 # A **named** tunnel keeps the hostname across restarts, so `KAGGLE_ORIGIN`
 # never changes. A quick tunnel prints a new URL on every start; update
@@ -101,13 +105,15 @@ BUN_VERSION = os.environ.get("KELASKA_BUN_VERSION", "1.4.4")
 MAX_RUNTIME_SECONDS = int(os.environ.get("KELASKA_MAX_RUNTIME", "42000"))  # 11h40m
 
 # OmniRoute (npm package `omniroute`) is the chat gateway in app mode. It runs
-# headless on loopback and is published as a second public hostname on the
-# api. tunnel (`omniroute.riau.ai` -> 127.0.0.1:20128), so it needs neither a
-# dedicated connector nor a Cloudflare Access policy. It is installed once on
-# the operator host and mounted from the private model dataset; a cold Kaggle
-# kernel only copies it (npm install of the ~3 GB tree is far too slow here).
-# Disable with KELASKA_OMNIROUTE_ENABLED=0. A gpu-worker never starts it: the
-# gateway belongs to the app session that also owns the api. tunnel.
+# with its dashboard on loopback and is published as `omniroute.riau.ai` on the
+# general tunnel (or the api. tunnel when configured there). The app session
+# starts the general connector too when `KELASKA_GENERAL_TUNNEL_TOKEN` is set,
+# so a Vercel-woken kernel serves the hostname instead of answering 502. It
+# needs no Cloudflare Access policy (the gateway enforces its own API key).
+# Installed once on the operator host and mounted from the private model
+# dataset; a cold Kaggle kernel only copies it (npm install of the ~3 GB tree
+# is far too slow here). Disable with KELASKA_OMNIROUTE_ENABLED=0. A gpu-worker
+# never starts it: the gateway belongs to the app session.
 OMNIROUTE_ENABLED = os.environ.get("KELASKA_OMNIROUTE_ENABLED", "").strip().lower() not in {
     "0",
     "false",
@@ -876,6 +882,35 @@ def omniroute_healthy() -> bool:
         return False
 
 
+OMNIROUTE_REQUIRED_FILES = (
+    "node_modules/omniroute/bin/omniroute.mjs",
+    "node_modules/ws/package.json",
+    "node_modules/tsx/package.json",
+    "node_modules/better-sqlite3/package.json",
+)
+
+
+def omniroute_tree_complete(root: Path) -> bool:
+    """True when the staged tree can actually serve requests.
+
+    An interrupted extraction/copy leaves `node_modules/omniroute/package.json`
+    behind long before the rest of the tree (e.g. `ws`) is written. Checking
+    only that file boots a gateway that crashes on its first request, which
+    looks like "omniroute.riau.ai is down" from the Vercel UI.
+    """
+    if not (root / "node").is_file():
+        return False
+    return all((root / name).exists() for name in OMNIROUTE_REQUIRED_FILES)
+
+
+def omniroute_secret_file(name: str, data_dir: Path) -> str:
+    """Read a secret persisted beside the SQLite store (install.sh layout)."""
+    try:
+        return (data_dir / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
     """Extract a single-file OmniRoute artifact, rejecting paths outside it.
 
@@ -899,7 +934,7 @@ def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
                 bundle.extractall(root, filter="data")
             except TypeError:  # Python < 3.12 has no extraction filter.
                 bundle.extractall(root)
-    except (OSError, tarfile.TarError) as error:
+    except (OSError, EOFError, tarfile.TarError) as error:
         log(f"could not extract OmniRoute archive {archive}: {error}")
         return False
     return True
@@ -928,15 +963,36 @@ def prepare_omniroute() -> bool:
 
     if (artifact / "node_modules/omniroute/package.json").is_file():
         log(f"OmniRoute artifact: {artifact}")
-        if OMNIROUTE_DIR.exists():
-            shutil.rmtree(OMNIROUTE_DIR)
-        copy_tree(artifact, OMNIROUTE_DIR)
+        staging = OMNIROUTE_DIR.with_name(OMNIROUTE_DIR.name + ".new")
+        try:
+            copy_tree(artifact, staging)
+            # Stage first, verify, then swap: a killed kernel must not leave a
+            # partial tree that the next `prepare_omniroute` call (or the
+            # watchdog) mistakes for a finished artifact.
+            if not omniroute_tree_complete(staging):
+                log("OmniRoute artifact is incomplete (runtime dependencies missing)")
+                return False
+            if OMNIROUTE_DIR.exists():
+                shutil.rmtree(OMNIROUTE_DIR)
+            staging.rename(OMNIROUTE_DIR)
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
     elif archive.is_file():
         log(f"OmniRoute archive: {archive}")
-        if OMNIROUTE_DIR.exists():
-            shutil.rmtree(OMNIROUTE_DIR)
-        if not extract_omniroute_archive(archive, OMNIROUTE_DIR):
-            return False
+        staging = OMNIROUTE_DIR.with_name(OMNIROUTE_DIR.name + ".new")
+        try:
+            if not extract_omniroute_archive(archive, staging):
+                return False
+            if not omniroute_tree_complete(staging):
+                log("OmniRoute archive is incomplete (runtime dependencies missing)")
+                return False
+            if OMNIROUTE_DIR.exists():
+                shutil.rmtree(OMNIROUTE_DIR)
+            staging.rename(OMNIROUTE_DIR)
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
     else:
         log("no OmniRoute artifact under /kaggle/input; skipping the gateway")
         return False
@@ -1019,8 +1075,12 @@ def start_omniroute() -> bool:
             "NODE_ENV": "production",
         }
     )
-    jwt_secret = env.get("JWT_SECRET", "") or secret(
-        "KELASKA_OMNIROUTE_JWT_SECRET", retries=0
+    jwt_secret = (
+        env.get("JWT_SECRET", "")
+        or secret("KELASKA_OMNIROUTE_JWT_SECRET", retries=0)
+        # A data artifact/dir seeded by install.sh keeps the secrets beside the
+        # SQLite store; reusing them keeps the gateway sessions stable.
+        or omniroute_secret_file("jwt.secret", OMNIROUTE_DATA_PATH)
     )
     if not jwt_secret:
         jwt_secret = secrets.token_urlsafe(48)
@@ -1031,8 +1091,10 @@ def start_omniroute() -> bool:
     # data artifact created with a different value cannot be reused, so warn
     # instead of silently generating a throwaway secret beside an existing
     # database.
-    api_key_secret = env.get("API_KEY_SECRET", "") or secret(
-        "KELASKA_OMNIROUTE_API_KEY_SECRET", retries=0
+    api_key_secret = (
+        env.get("API_KEY_SECRET", "")
+        or secret("KELASKA_OMNIROUTE_API_KEY_SECRET", retries=0)
+        or omniroute_secret_file("api_key.secret", OMNIROUTE_DATA_PATH)
     )
     if not api_key_secret:
         api_key_secret = secrets.token_urlsafe(48)
@@ -1047,8 +1109,10 @@ def start_omniroute() -> bool:
     # Headless closes /dashboard, but /login and the management API stay up.
     # Set the one-time bootstrap password when the operator supplied one; a
     # password already saved in DATA_DIR always takes precedence.
-    initial_password = env.get("INITIAL_PASSWORD", "") or secret(
-        "KELASKA_OMNIROUTE_INITIAL_PASSWORD", retries=0
+    initial_password = (
+        env.get("INITIAL_PASSWORD", "")
+        or secret("KELASKA_OMNIROUTE_INITIAL_PASSWORD", retries=0)
+        or omniroute_secret_file("admin-password", OMNIROUTE_DATA_PATH)
     )
     if initial_password:
         env["INITIAL_PASSWORD"] = initial_password
@@ -1122,9 +1186,13 @@ def download_cloudflared() -> Path:
     binary = Path("/usr/local/bin/cloudflared")
     if binary.is_file():
         return binary
+    target = Path("/kaggle/temp/cloudflared")
+    # A second connector (the general tunnel beside the api. one) must reuse
+    # the binary instead of downloading it again.
+    if target.is_file():
+        return target
     arch = "amd64" if os.uname().machine in {"x86_64", "amd64"} else "arm64"
     url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-{arch}"
-    target = Path("/kaggle/temp/cloudflared")
     for attempt in range(3):
         try:
             urllib.request.urlretrieve(url, target)
@@ -1192,6 +1260,41 @@ def start_tunnel() -> None:
             raise SystemExit("cloudflared exited immediately; see logs/cloudflared.log")
         time.sleep(3)
     log("tunnel URL not detected yet; watch logs/cloudflared.log")
+
+
+def start_general_tunnel() -> None:
+    """Publish the operator hostnames that live on the general tunnel.
+
+    The app session always starts the `api.` tunnel for the Next.js app, but
+    `omniroute.riau.ai` (and Webmin and the GPU dashboards) are ingress rules
+    on the separate general tunnel. Without that connector a woken session
+    answers 502 on the gateway hostname even though OmniRoute itself is
+    healthy, which is exactly what looked like "OmniRoute is down".
+    """
+    if IS_WORKER or not OMNIROUTE_ENABLED:
+        return
+    token = os.environ.get("KELASKA_GENERAL_TUNNEL_TOKEN", "") or secret(
+        "KELASKA_GENERAL_TUNNEL_TOKEN", retries=0
+    )
+    if not token:
+        log(
+            "KELASKA_GENERAL_TUNNEL_TOKEN is unset; omniroute.riau.ai stays on "
+            "the other connector"
+        )
+        return
+    binary = download_cloudflared()
+    child = subprocess.Popen(
+        [str(binary), "tunnel", "--no-autoupdate", "run", "--token", token],
+        stdout=open(LOG_DIR / "cloudflared-general.log", "ab"),
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    )
+    CHILDREN.append(child)
+    time.sleep(5)
+    if child.poll() is not None:
+        log("general cloudflared exited immediately; see logs/cloudflared-general.log")
+        return
+    log("general tunnel started (omniroute./webmin. hostnames)")
 
 
 # %% [markdown]
@@ -1358,6 +1461,7 @@ def main() -> None:
         start_app(app_dir, bun)
         wait_for_app()
     start_tunnel()
+    start_general_tunnel()
 
     log("")
     log("=" * 72)
@@ -1369,7 +1473,7 @@ def main() -> None:
         log(f"  public URL: {TUNNEL_URL}")
     if not IS_WORKER:
         if OMNIROUTE_ACTIVE:
-            log("  OmniRoute: https://omniroute.riau.ai (loopback :20128, api. tunnel)")
+            log("  OmniRoute: https://omniroute.riau.ai (loopback :20128, general tunnel)")
         log(f"  KAGGLE_PROXY_TOKEN=<same as KELASKA_PROXY_TOKEN>")
         log(f"  health: http://127.0.0.1:{APP_PORT}/api/health")
     log("=" * 72)

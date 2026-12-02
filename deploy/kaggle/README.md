@@ -74,6 +74,7 @@ session it also starts ComfyUI / FunASR / VoxCPM2 through
 | `KELASKA_AUTH_PUBLIC_URL` | Vercel origin — the Google callback must land here |
 | `KELASKA_PROXY_TOKEN` | matches Vercel's `KAGGLE_PROXY_TOKEN`; closes the tunnel to direct traffic |
 | `KELASKA_APP_TUNNEL_TOKEN` | named tunnel token (optional; otherwise a quick `trycloudflare.com` URL is printed) |
+| `KELASKA_GENERAL_TUNNEL_TOKEN` | tunnel that owns `omniroute.riau.ai`/`webmin.riau.ai`; started beside the app tunnel so a Vercel-woken session publishes them |
 | `KELASKA_OMNIROUTE_API_KEY` | dashboard key the app sends to the loopback gateway; also enables the OmniRoute manifest |
 | `KELASKA_OMNIROUTE_API_KEY_SECRET` | verifies the gateway keys stored in the packaged data dir |
 | `KELASKA_OMNIROUTE_JWT_SECRET` | optional gateway session signing key (>= 32 chars) |
@@ -104,12 +105,20 @@ look broken). `KELASKA_OMNIROUTE_HEADLESS=1` opts into the smaller proxy-only
 surface — the API still works, but the public root 404s and management is
 `/login` plus the API.
 
-The public URL is a **second hostname on the same `api.` tunnel**, not a new
-tunnel:
+The public URL is an ingress rule on the Cloudflare tunnel that already owns the
+operator hostnames (`omniroute.riau.ai`, `webmin.riau.ai`, …). On the live
+deployment that is the **general** tunnel, not the `api.` tunnel: the `api.`
+connector serves the Next.js app on :3000, while the gateway hostname only
+answers while a connector for the general tunnel is running. The immediate
+symptom is a `502` from Cloudflare with a healthy `127.0.0.1:20128` in the
+kernel log.
 
-1. Cloudflare → Zero Trust → Networks → Tunnels → the tunnel whose token is
-   `KELASKA_APP_TUNNEL_TOKEN` → add a public hostname
-   `omniroute.riau.ai` → `http://127.0.0.1:20128`.
+1. Set `KELASKA_GENERAL_TUNNEL_TOKEN` (Vercel secret; `/api/wake` forwards it)
+   and the app kernel starts that connector beside the `api.` tunnel. Without
+   it, the hostname only works while another host keeps the general tunnel
+   alive. Alternatively add `omniroute.riau.ai` → `http://127.0.0.1:20128` to
+   the tunnel whose token is `KELASKA_APP_TUNNEL_TOKEN` and drop the extra
+   connector.
 2. Do **not** put a Cloudflare Access policy on it. The app sends the
    gateway's own API key from the server side, and a browser cannot carry an
    Access service token; OmniRoute runs with `REQUIRE_API_KEY=true`.
@@ -132,10 +141,11 @@ curl -s https://omniroute.riau.ai/api/monitoring/health
 curl -s -o /dev/null -w '%{http_code}\n' https://omniroute.riau.ai/v1/models   # 401 without a key
 ```
 
-A `502` here means the tunnel has no connector on the app node (the Kaggle
-session is stopped) or nothing listens on `:20128` (no artifact mounted). The
-kernel log prints `OmniRoute is healthy on :20128` and
-`OmniRoute: https://omniroute.riau.ai ...` when it worked.
+A `502` here means neither tunnel has a connector for the hostname on the app
+node (the Kaggle session is stopped, or the general connector was never
+started), or nothing listens on `:20128` (no artifact mounted). The kernel log
+prints `OmniRoute is healthy on :20128` and `general tunnel started ...` when
+it worked.
 
 Everything below describes the **Worker-driven** kernel (`kelaska-gpu.py`) used
 by the older topology on the `Colab` branch; it also remains in this branch for
