@@ -53,11 +53,15 @@ time — Next bakes `NEXT_PUBLIC_*` into the static bundle. Register
 `https://kelaska.riau.ai/` (the SPA root) as a Supabase Redirect URL.
 
 Vercel project: root directory `deploy/spa`, framework Next.js, output `out/`.
-`deploy/spa/vercel.json` pins `framework: nextjs` and
-`outputDirectory: out` so a project left on the old "Other" status-page preset
-still finds the static export. There is no repo-root `vercel.json` build
-command; the Worker provides all security headers, so none are configured here
-(`headers()` is unsupported by static export anyway).
+`deploy/spa/vercel.json` pins `framework: nextjs` and resets
+`outputDirectory` to `null` (auto-detect). Do **not** set it to `out`: the
+Next.js builder then treats `out` as its distDir, looks for
+`out/routes-manifest.json` and fails every deploy with
+`[NEXT_NO_ROUTES_MANIFEST]` (the file only exists at
+`.next/routes-manifest.json`). A static export is deployed correctly when
+Vercel auto-detects `output: 'export'` itself. There is no repo-root
+`vercel.json` build command; the Worker provides all security headers, so none
+are configured here (`headers()` is unsupported by static export anyway).
 
 ## Worker prerequisites
 

@@ -70,6 +70,12 @@ is not), so it must be redeployed after `vercel login`.
 # status page (project root deploy/vercel-status, framework "other")
 cd deploy/vercel-status && vercel deploy --prod --yes
 
-# SPA (project root deploy/spa, framework Next.js, output out/)
+# SPA (project root deploy/spa, framework Next.js, output auto-detected)
 cd deploy/spa && vercel deploy --prod --yes
 ```
+
+For the SPA, `deploy/spa/vercel.json` pins `framework: nextjs` and
+`outputDirectory: null`. Setting the output directory to `out` breaks the
+build: Vercel's Next.js builder expects a routes manifest in that directory and
+fails with `[NEXT_NO_ROUTES_MANIFEST]` (Next writes it to
+`.next/routes-manifest.json`).
