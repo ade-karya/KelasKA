@@ -53,6 +53,21 @@ cooldown_ok() {
 }
 mark_restart() { LAST_RESTART[$1]="$(date +%s)"; }
 
+# The runtime files the server imports at startup. `package.json` alone is not
+# enough: an interrupted extraction leaves it behind with most of the tree
+# missing, and the gateway then crashes on its first request.
+omni_tree_complete() {
+  local dir="$1" required
+  [[ -x "$dir/node" ]] || return 1
+  for required in \
+    node_modules/omniroute/bin/omniroute.mjs \
+    node_modules/ws/package.json \
+    node_modules/tsx/package.json \
+    node_modules/better-sqlite3/package.json; do
+    [[ -e "$dir/$required" ]] || return 1
+  done
+}
+
 restart_omniroute() {
   cooldown_ok omniroute || return 0
   mark_restart omniroute
@@ -60,11 +75,10 @@ restart_omniroute() {
     log "omniroute: artifact tidak ada di $OMNI_DIR"
     return 1
   fi
-  # An interrupted extraction leaves package.json behind but most of the tree
-  # (e.g. `ws`) missing; the server boots and then dies on its first request.
-  # Do not restart that tree on every tick: install.sh has to re-stage it.
-  if [[ ! -f "$OMNI_DIR/node_modules/ws/package.json" ]]; then
-    log "omniroute: artifact tidak lengkap di $OMNI_DIR (node_modules/ws hilang); jalankan install.sh --kaggle/--colab"
+  # Do not restart a tree that install.sh still has to stage: it would crash on
+  # its first request and retry forever.
+  if ! omni_tree_complete "$OMNI_DIR"; then
+    log "omniroute: artifact tidak lengkap di $OMNI_DIR (dependency runtime hilang); jalankan install.sh --kaggle/--colab"
     return 1
   fi
   local jwt appsecret
@@ -160,7 +174,7 @@ restart_persist() {
 
 check_all() {
   if [[ -x "$OMNI_DIR/node" && -f "$OMNI_DIR/node_modules/omniroute/bin/omniroute.mjs" ]]; then
-    if [[ ! -f "$OMNI_DIR/node_modules/ws/package.json" ]]; then
+    if ! omni_tree_complete "$OMNI_DIR"; then
       # Warn at most every 30 minutes: the fix is a re-run of install.sh, not
       # another restart, and a 60 s log line would bury everything else.
       local now last
@@ -168,7 +182,7 @@ check_all() {
       last="${LAST_ARTIFACT_WARN:-0}"
       if ((now - last >= 1800)); then
         LAST_ARTIFACT_WARN="$now"
-        log "omniroute: artifact tidak lengkap di $OMNI_DIR (node_modules/ws hilang); jalankan install.sh --kaggle/--colab"
+        log "omniroute: artifact tidak lengkap di $OMNI_DIR (dependency runtime hilang); jalankan install.sh --kaggle/--colab"
       fi
     else
       http_ok "http://127.0.0.1:${OMNI_PORT}/api/monitoring/health" \
