@@ -552,6 +552,30 @@ def start_persistence_loop() -> None:
     log("session persistence loop started")
 
 
+def start_watchdog() -> None:
+    """Keep OmniRoute, the snapshot loop and the public connector alive.
+
+    PM2 is not used in app mode, so a crashed gateway would otherwise stay
+    down until Kaggle ends the session.
+    """
+    script = SRC_DIR / "scripts/session-watchdog.sh"
+    if not script.is_file():
+        return
+    env = os.environ.copy()
+    env["KELASKA_OMNIROUTE_DATA"] = str(OMNIROUTE_DATA_PATH)
+    env["KELASKA_WATCHDOG_LOG"] = str(GPU_DIR / "logs" / "session-watchdog.log")
+    logfile = (GPU_DIR / "logs" / "session-watchdog.log").open("ab")
+    child = subprocess.Popen(
+        ["bash", str(script)],
+        env=env,
+        stdout=logfile,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    )
+    CHILDREN.append(child)
+    log("session watchdog started")
+
+
 def start_omniroute() -> bool:
     """Start the OmniRoute dashboard on loopback and wait for its health route."""
     global OMNIROUTE_ACTIVE
@@ -999,6 +1023,7 @@ def main() -> None:
             start_persistence_loop()
         prepare_app()
         start_app()
+        start_watchdog()
     start_services()
 
     import threading

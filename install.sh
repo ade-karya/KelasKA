@@ -94,6 +94,9 @@
 #                         KELASKA_PERSIST_INTERVAL detik (default 300) dan
 #                         dipulihkan saat sesi baru dimulai.
 #   --no-webmin           Jangan pasang/jalankan Webmin.
+#   --no-watchdog         Jangan jalankan watchdog sesi (OmniRoute, Webmin,
+#                         cloudflared, loop snapshot). Default: ON; watchdog
+#                         menyalakan ulang layanan yang mati selama sesi.
 #   --no-docs             Jangan bangun situs dokumentasi /docs (packages/docs);
 #                         /docs lalu menjawab "belum dibangun". Default: bangun
 #                         paralel dengan build produksi.
@@ -454,6 +457,7 @@ for arg in "$@"; do
     --no-omniroute)      WITH_OMNIROUTE=0 ;;
     --with-webmin)       WITH_WEBMIN=1 ;;
     --no-webmin)         WITH_WEBMIN=0 ;;
+    --no-watchdog)       KELASKA_WATCHDOG=0 ;;
     --with-playwright)   WITH_PLAYWRIGHT=1 ;;
     --full|--with-dev-tools) WITH_BUILD=1; WITH_PLAYWRIGHT=1 ;;
     --fast)              FAST_BUILD=1 ;;
@@ -3485,6 +3489,27 @@ persist_start_loop() {
   info "Snapshot sesi aktif: OmniRoute + Webmin -> Supabase setiap ${interval}s (${log})."
 }
 
+# Watchdog: PM2 mengawasi app, tetapi OmniRoute, Webmin, konektor cloudflared,
+# dan loop snapshot adalah proses terpisah. Satu crash tidak boleh mematikan
+# omniroute.riau.ai/webmin.riau.ai sampai sesi berakhir.
+persist_start_watchdog() {
+  [[ "${KELASKA_WATCHDOG:-1}" == "0" ]] && { info "Watchdog sesi dimatikan (KELASKA_WATCHDOG=0)."; return 0; }
+  [[ "$WITH_SERVER_START" -eq 1 ]] || return 0
+  local script="$ROOT_DIR/scripts/session-watchdog.sh"
+  [[ -f "$script" ]] || return 0
+  local log="${KELASKA_WATCHDOG_LOG:-$ROOT_DIR/data/session-watchdog.log}"
+  mkdir -p "$(dirname "$log")" 2>/dev/null || log="/tmp/session-watchdog.log"
+  pkill -f 'session-watchdog[.]sh' 2>/dev/null || true
+  if command -v setsid >/dev/null 2>&1; then
+    setsid nohup bash "$script" >>"$log" 2>&1 </dev/null &
+  else
+    nohup bash "$script" >>"$log" 2>&1 </dev/null &
+  fi
+  sleep 1
+  pgrep -f 'session-watchdog[.]sh' | tail -1 >"$ROOT_DIR/data/session-watchdog.pid" 2>/dev/null || true
+  info "Watchdog sesi aktif: OmniRoute, Webmin, cloudflared, snapshot (${KELASKA_WATCHDOG_INTERVAL:-60}s)."
+}
+
 # Gateway dijalankan dari artifact dataset (bukan `npm install` di sesi dingin)
 # dengan dashboard aktif: `/` -> `/dashboard` -> `/login`. Data dir di
 # /kaggle/working bertahan antar sesi notebook, jadi provider dan client key
@@ -3771,6 +3796,7 @@ fi
 # Snapshot loop: satu proses untuk OmniRoute + Webmin. Aman dipanggil walau
 # salah satu layanan dimatikan (snapshot yang tidak ada dilewati).
 persist_start_loop
+persist_start_watchdog
 
 # ============================================================ 11. Dev server (opsional)
 DEV_PORT=""
@@ -3961,6 +3987,9 @@ if [[ "$WITH_WEBMIN" -eq 1 ]]; then
   else
     warn "Webmin tidak merespons — cek /var/webmin/miniserv.error."
   fi
+fi
+if pgrep -f 'session-watchdog[.]sh' >/dev/null 2>&1; then
+  info "  Watchdog: OK (OmniRoute/Webmin/cloudflared/snapshot; log: data/session-watchdog.log)"
 fi
 if [[ -f openmaic.yml ]]; then
   info "  Model config: openmaic.yml (secret tetap di .env.local, dirujuk \${VAR})"
