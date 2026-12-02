@@ -111,6 +111,25 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     expect(read(PACKAGE_SCRIPT)).toContain('tar -czf "$ARCHIVE"');
   });
 
+  it('stages the gateway tree and proves it complete before it goes live', () => {
+    // An interrupted extraction leaves node_modules/omniroute/package.json in
+    // place while most of the tree (e.g. `ws`) is still missing, which boots a
+    // gateway that dies on its first request. Every path that materialises the
+    // artifact must stage it, verify it, and only then replace the live tree.
+    const kernel = read(KERNEL);
+    expect(kernel).toContain('OMNIROUTE_REQUIRED_FILES');
+    expect(kernel).toContain('omniroute_tree_complete');
+    expect(kernel).toContain('staging.rename(OMNIROUTE_DIR)');
+
+    const installer = read('install.sh');
+    expect(installer).toContain('omni_tree_complete');
+    expect(installer).toContain('"${OMNI_DIR}.new"');
+    expect(installer).toContain('node_modules/ws/package.json');
+
+    // The watchdog must not restart a tree that install.sh still has to stage.
+    expect(read('scripts/session-watchdog.sh')).toContain('node_modules/ws/package.json');
+  });
+
   it('never contains a literal key', () => {
     expect(read(MANIFEST)).not.toMatch(/\bsk-[A-Za-z0-9_-]{16,}/);
     expect(read(KERNEL)).not.toMatch(/\bsk-[A-Za-z0-9_-]{16,}/);

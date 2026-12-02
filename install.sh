@@ -3544,13 +3544,75 @@ if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
       "http://127.0.0.1:${OMNI_PORT}/" 2>/dev/null || true)"
     [[ "$code" == 2?? || "$code" == 3?? ]]
   }
+  # The tree only counts as ready when the runtime and the dependencies the
+  # server imports at startup are present. `node_modules/omniroute/package.json`
+  # alone is not enough: an interrupted extraction leaves it in place while
+  # `ws` (and most of the tree) is still missing, and the gateway then crashes
+  # on its first request instead of failing loudly here.
+  omni_tree_complete() {
+    local dir="$1" required
+    [[ -f "$dir/node" ]] || return 1
+    for required in \
+      node_modules/omniroute/package.json \
+      node_modules/omniroute/bin/omniroute.mjs \
+      node_modules/ws/package.json \
+      node_modules/tsx/package.json \
+      node_modules/better-sqlite3/package.json; do
+      [[ -e "$dir/$required" ]] || return 1
+    done
+  }
   omni_artifact_ok() {
-    [[ -f "$OMNI_DIR/node_modules/omniroute/package.json" ]]
+    omni_tree_complete "$OMNI_DIR"
+  }
+  # Extract/copy into `<dir>.new`, prove the result complete, and only then
+  # swap it in. A killed installer (Kaggle stops the cell) must never leave a
+  # half-populated tree that the next run mistakes for a finished artifact.
+  omni_swap_tree() {
+    local staging="$1"
+    rm -rf "$OMNI_DIR"
+    mv "$staging" "$OMNI_DIR"
   }
   omni_extract_bin() {
-    local archive="$1"
+    local archive="$1" staging="${OMNI_DIR}.new" expected actual
+    # A truncated download must be rejected before it can replace a good tree;
+    # the pipeline below would otherwise hide tar's non-zero status behind wc.
     tar -tzf "$archive" >/dev/null 2>&1 || return 1
-    tar -xzf "$archive" -C "$OMNI_DIR"
+    expected="$(tar -tzf "$archive" | wc -l)"
+    # A gzipped ~3 GB tree has ~166k entries; anything tiny is not this archive.
+    [[ "$expected" -gt 1000 ]] || return 1
+    rm -rf "$staging"
+    mkdir -p "$staging" || return 1
+    if ! tar -xzf "$archive" -C "$staging"; then
+      rm -rf "$staging"
+      return 1
+    fi
+    actual="$(find "$staging" 2>/dev/null | wc -l)"
+    if [[ "$actual" -lt "$expected" ]]; then
+      rm -rf "$staging"
+      warn "Ekstraksi OmniRoute tidak lengkap (${actual}/${expected} entri)."
+      return 1
+    fi
+    if ! omni_tree_complete "$staging"; then
+      rm -rf "$staging"
+      warn "Artifact OmniRoute tidak lengkap (dependency runtime hilang)."
+      return 1
+    fi
+    omni_swap_tree "$staging"
+  }
+  omni_copy_tree() {
+    local source="$1" staging="${OMNI_DIR}.new"
+    rm -rf "$staging"
+    mkdir -p "$staging" || return 1
+    if ! cp -a "$source/." "$staging/"; then
+      rm -rf "$staging"
+      return 1
+    fi
+    if ! omni_tree_complete "$staging"; then
+      rm -rf "$staging"
+      warn "Artifact OmniRoute tidak lengkap (dependency runtime hilang)."
+      return 1
+    fi
+    omni_swap_tree "$staging"
   }
 
   if ! omni_artifact_ok; then
@@ -3573,7 +3635,7 @@ if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
     if [[ -n "$OMNI_ARCHIVE" ]]; then
       omni_extract_bin "$OMNI_ARCHIVE" || warn "Gagal mengekstrak ${OMNI_ARCHIVE}."
     elif [[ -n "$OMNI_TREE" ]]; then
-      cp -a "$OMNI_TREE/." "$OMNI_DIR/" || warn "Gagal menyalin artifact ${OMNI_TREE}."
+      omni_copy_tree "$OMNI_TREE" || warn "Gagal menyalin artifact ${OMNI_TREE}."
     elif command -v kaggle >/dev/null 2>&1; then
       OMNI_TMP="$(mktemp -d)"
       info "Mengunduh artifact OmniRoute dari dataset ${OMNI_DATASET} (~850 MB)..."
@@ -3592,7 +3654,7 @@ if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
         if [[ -n "$OMNI_ARCHIVE" ]]; then
           omni_extract_bin "$OMNI_ARCHIVE" || warn "Gagal mengekstrak artifact unduhan."
         elif [[ -n "$OMNI_TREE" ]]; then
-          cp -a "$OMNI_TREE/." "$OMNI_DIR/" || warn "Gagal menyalin artifact unduhan."
+          omni_copy_tree "$OMNI_TREE" || warn "Gagal menyalin artifact unduhan."
         fi
       else
         warn "Unduhan dataset OmniRoute gagal: $(tail -n 1 "$OMNI_TMP/download.log" 2>/dev/null || true)"

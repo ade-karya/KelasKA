@@ -60,6 +60,13 @@ restart_omniroute() {
     log "omniroute: artifact tidak ada di $OMNI_DIR"
     return 1
   fi
+  # An interrupted extraction leaves package.json behind but most of the tree
+  # (e.g. `ws`) missing; the server boots and then dies on its first request.
+  # Do not restart that tree on every tick: install.sh has to re-stage it.
+  if [[ ! -f "$OMNI_DIR/node_modules/ws/package.json" ]]; then
+    log "omniroute: artifact tidak lengkap di $OMNI_DIR (node_modules/ws hilang); jalankan install.sh --kaggle/--colab"
+    return 1
+  fi
   local jwt appsecret
   jwt="$(cat "$OMNI_DATA/jwt.secret" 2>/dev/null || true)"
   appsecret="$(cat "$OMNI_DATA/api_key.secret" 2>/dev/null || true)"
@@ -153,8 +160,20 @@ restart_persist() {
 
 check_all() {
   if [[ -x "$OMNI_DIR/node" && -f "$OMNI_DIR/node_modules/omniroute/bin/omniroute.mjs" ]]; then
-    http_ok "http://127.0.0.1:${OMNI_PORT}/api/monitoring/health" \
-      || restart_omniroute || true
+    if [[ ! -f "$OMNI_DIR/node_modules/ws/package.json" ]]; then
+      # Warn at most every 30 minutes: the fix is a re-run of install.sh, not
+      # another restart, and a 60 s log line would bury everything else.
+      local now last
+      now="$(date +%s)"
+      last="${LAST_ARTIFACT_WARN:-0}"
+      if ((now - last >= 1800)); then
+        LAST_ARTIFACT_WARN="$now"
+        log "omniroute: artifact tidak lengkap di $OMNI_DIR (node_modules/ws hilang); jalankan install.sh --kaggle/--colab"
+      fi
+    else
+      http_ok "http://127.0.0.1:${OMNI_PORT}/api/monitoring/health" \
+        || restart_omniroute || true
+    fi
   fi
   if [[ -f /usr/share/webmin/miniserv.pl ]]; then
     http_ok "https://127.0.0.1:${WEBMIN_PORT}/" \

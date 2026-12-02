@@ -308,6 +308,27 @@ def omniroute_healthy() -> bool:
         return False
 
 
+OMNIROUTE_REQUIRED_FILES = (
+    "node_modules/omniroute/bin/omniroute.mjs",
+    "node_modules/ws/package.json",
+    "node_modules/tsx/package.json",
+    "node_modules/better-sqlite3/package.json",
+)
+
+
+def omniroute_tree_complete(root: Path) -> bool:
+    """True when the copied tree can actually serve requests.
+
+    An interrupted extraction/copy leaves `node_modules/omniroute/package.json`
+    behind long before the rest of the tree (e.g. `ws`) is written. Checking
+    only that file boots a gateway that crashes on its first request, which
+    looks like "omniroute.riau.ai is down" from the dashboard.
+    """
+    if not (root / "node").is_file():
+        return False
+    return all((root / name).exists() for name in OMNIROUTE_REQUIRED_FILES)
+
+
 def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
     """Extract a single-file OmniRoute artifact, rejecting paths outside it.
 
@@ -331,7 +352,7 @@ def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
                 bundle.extractall(root, filter="data")
             except TypeError:  # Python < 3.12 has no extraction filter.
                 bundle.extractall(root)
-    except (OSError, tarfile.TarError) as error:
+    except (OSError, EOFError, tarfile.TarError) as error:
         log(f"could not extract OmniRoute archive {archive}: {error}")
         return False
     return True
@@ -368,20 +389,34 @@ def prepare_omniroute() -> bool:
                 archive = dataset / name
                 break
 
-    if (artifact / "node_modules/omniroute/package.json").is_file():
-        log(f"OmniRoute artifact: {artifact}")
-        if OMNIROUTE_DIR.exists():
-            shutil.rmtree(OMNIROUTE_DIR)
-        shutil.copytree(artifact, OMNIROUTE_DIR)
-    elif archive.is_file():
-        log(f"OmniRoute archive: {archive}")
-        if OMNIROUTE_DIR.exists():
-            shutil.rmtree(OMNIROUTE_DIR)
-        if not extract_omniroute_archive(archive, OMNIROUTE_DIR):
+    staging = OMNIROUTE_DIR.with_name(OMNIROUTE_DIR.name + ".new")
+    try:
+        if (artifact / "node_modules/omniroute/package.json").is_file():
+            log(f"OmniRoute artifact: {artifact}")
+            if staging.exists():
+                shutil.rmtree(staging)
+            shutil.copytree(artifact, staging)
+        elif archive.is_file():
+            log(f"OmniRoute archive: {archive}")
+            if staging.exists():
+                shutil.rmtree(staging)
+            if not extract_omniroute_archive(archive, staging):
+                return False
+        else:
+            log("no OmniRoute artifact in the model dataset; skipping the gateway")
             return False
-    else:
-        log("no OmniRoute artifact in the model dataset; skipping the gateway")
-        return False
+        # Stage first, verify, then swap: a killed kernel must not leave a
+        # partial tree that the next `prepare_omniroute` call mistakes for a
+        # finished artifact.
+        if not omniroute_tree_complete(staging):
+            log("OmniRoute artifact tidak lengkap (dependency runtime hilang); gateway dilewati")
+            return False
+        if OMNIROUTE_DIR.exists():
+            shutil.rmtree(OMNIROUTE_DIR)
+        staging.rename(OMNIROUTE_DIR)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
 
     package_path = OMNIROUTE_DIR / "node_modules/omniroute/package.json"
     if not package_path.is_file():
