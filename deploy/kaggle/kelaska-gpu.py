@@ -450,6 +450,108 @@ def omniroute_has_password() -> bool:
     return "$2" in row[0]
 
 
+def session_persist_script() -> Path | None:
+    candidate = SRC_DIR / "scripts/session-persist.py"
+    return candidate if candidate.is_file() else None
+
+
+def persist_configured() -> bool:
+    return bool(os.environ.get("SUPABASE_URL")) and bool(
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        or os.environ.get("SUPABASE_SECRET_KEY")
+    )
+
+
+def load_env_snapshot() -> None:
+    """Apply KELASKA_ENV_B64 to os.environ for a manually started kernel.
+
+    The Vercel wake function injects the same JSON before the first cell; a
+    kernel started by hand only gets the Kaggle Secret, so decode it here.
+    Existing variables win (Kaggle Secrets are the operator override).
+    """
+    encoded = os.environ.get("KELASKA_ENV_B64", "")
+    if not encoded:
+        encoded = secret("KELASKA_ENV_B64", retries=0)
+    if not encoded:
+        return
+    try:
+        text = base64.b64decode(encoded).decode("utf-8", "replace")
+    except Exception as error:  # noqa: BLE001
+        log(f"KELASKA_ENV_B64 could not be decoded: {type(error).__name__}")
+        return
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] in {'"', "'"} and value[-1] == value[0]:
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
+
+
+def restore_omniroute_snapshot() -> None:
+    """Restore the latest Supabase snapshot before OmniRoute reads its DB."""
+    script = session_persist_script()
+    if not script or not persist_configured():
+        return
+    env = os.environ.copy()
+    env["KELASKA_OMNIROUTE_DATA"] = str(OMNIROUTE_DATA_PATH)
+    log("restoring the OmniRoute data snapshot from Supabase")
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "restore",
+                "omniroute",
+                "--dest",
+                str(OMNIROUTE_DATA_PATH),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+        if result.returncode == 0:
+            log("OmniRoute data snapshot restored")
+        else:
+            log("no OmniRoute snapshot yet; using the local/artifact data")
+    except Exception as error:  # noqa: BLE001 - persistence must not block boot
+        log(f"OmniRoute snapshot restore skipped: {type(error).__name__}: {error}")
+
+
+def start_persistence_loop() -> None:
+    """Snapshot OmniRoute every KELASKA_PERSIST_INTERVAL seconds."""
+    script = session_persist_script()
+    if not script or not persist_configured():
+        return
+    env = os.environ.copy()
+    env["KELASKA_OMNIROUTE_DATA"] = str(OMNIROUTE_DATA_PATH)
+    logfile = (GPU_DIR / "logs" / "session-persist.log").open("ab")
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            str(script),
+            "loop",
+            "--interval",
+            os.environ.get("KELASKA_PERSIST_INTERVAL", "300"),
+        ],
+        env=env,
+        stdout=logfile,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    )
+    CHILDREN.append(child)
+    log("session persistence loop started")
+
+
 def start_omniroute() -> bool:
     """Start the OmniRoute dashboard on loopback and wait for its health route."""
     global OMNIROUTE_ACTIVE
@@ -868,6 +970,7 @@ def request_stop(signum=None, frame=None) -> None:
 
 def main() -> None:
     global APP_MODE, READY
+    load_env_snapshot()
     if not APP_MODE and parse_flag(secret("KELASKA_APP_MODE", retries=0)):
         APP_MODE = True
         log("APP_MODE enabled via Kaggle Secret")
@@ -891,7 +994,9 @@ def main() -> None:
     prepare_models()
     if APP_MODE:
         if OMNIROUTE_ENABLED and prepare_omniroute():
+            restore_omniroute_snapshot()
             start_omniroute()
+            start_persistence_loop()
         prepare_app()
         start_app()
     start_services()

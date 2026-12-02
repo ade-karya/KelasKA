@@ -87,6 +87,13 @@
 #                         tunnel sebagai https://omniroute.riau.ai. Default:
 #                         otomatis ON di Kaggle (host ingress omniroute.*).
 #   --no-omniroute        Jangan jalankan OmniRoute.
+#   --with-webmin         Pasang + jalankan Webmin (https://webmin.riau.ai) di
+#                         127.0.0.1:10000. Default: otomatis ON di Kaggle.
+#                         Snapshot OmniRoute + Webmin disimpan di Supabase
+#                         Storage (bucket KELASKA_PERSIST_BUCKET) setiap
+#                         KELASKA_PERSIST_INTERVAL detik (default 300) dan
+#                         dipulihkan saat sesi baru dimulai.
+#   --no-webmin           Jangan pasang/jalankan Webmin.
 #   --no-docs             Jangan bangun situs dokumentasi /docs (packages/docs);
 #                         /docs lalu menjawab "belum dibangun". Default: bangun
 #                         paralel dengan build produksi.
@@ -333,6 +340,10 @@ WITH_KAGGLE=0
 # Kaggle, karena omniroute.riau.ai adalah hostname pada tunnel host ini.
 # Host lain tetap opt-in lewat --with-omniroute.
 WITH_OMNIROUTE="auto"
+# Webmin (panel admin di 127.0.0.1:10000, webmin.riau.ai): "auto" = ON di
+# Kaggle. Konfigurasi + snapshot data OmniRoute/Webmin disimpan di Supabase
+# Storage agar sesi notebook berikutnya memulihkan keadaan terakhir.
+WITH_WEBMIN="auto"
 # KAGGLE_ENV = sedang berjalan di notebook Kaggle (dideteksi atau --kaggle).
 KAGGLE_ENV=0
 # Layanan model lokal GPU: "auto" = aktif hanya pada --colab/--kaggle + NVIDIA GPU.
@@ -441,6 +452,8 @@ for arg in "$@"; do
     --with-pm2)          WITH_PM2=1 ;;
     --with-omniroute)    WITH_OMNIROUTE=1 ;;
     --no-omniroute)      WITH_OMNIROUTE=0 ;;
+    --with-webmin)       WITH_WEBMIN=1 ;;
+    --no-webmin)         WITH_WEBMIN=0 ;;
     --with-playwright)   WITH_PLAYWRIGHT=1 ;;
     --full|--with-dev-tools) WITH_BUILD=1; WITH_PLAYWRIGHT=1 ;;
     --fast)              FAST_BUILD=1 ;;
@@ -504,6 +517,9 @@ fi
 # dashboard-nya. Host lain tetap opt-in (--with-omniroute).
 if [[ "$WITH_OMNIROUTE" == "auto" ]]; then
   if [[ "$KAGGLE_ENV" -eq 1 ]]; then WITH_OMNIROUTE=1; else WITH_OMNIROUTE=0; fi
+fi
+if [[ "$WITH_WEBMIN" == "auto" ]]; then
+  if [[ "$KAGGLE_ENV" -eq 1 ]]; then WITH_WEBMIN=1; else WITH_WEBMIN=0; fi
 fi
 # Bobot model di Kaggle: /kaggle/working adalah output notebook (kuota 20 GB),
 # jadi nilai itu hanya default — user bisa memilih /kaggle/temp lewat --gpu-dir.
@@ -3417,6 +3433,58 @@ else
 fi
 
 # ======================== 10b. OmniRoute (omniroute.riau.ai, non-headless)
+# ---------------------------------------------------------------------------
+# Persistensi sesi: OmniRoute (SQLite + secret) dan Webmin (/etc/webmin)
+# di-snapshot ke Supabase Storage. Kaggle menghapus /kaggle/working dan /etc
+# saat sesi berakhir, jadi tanpa snapshot provider/client key OmniRoute dan
+# konfigurasi Webmin hilang. `scripts/session-persist.py` juga bisa dipanggil
+# manual: `python3 scripts/session-persist.py status`.
+PERSIST_LOOP_STARTED=0
+persist_script_ok() {
+  [[ -f "$ROOT_DIR/scripts/session-persist.py" ]] && command -v python3 >/dev/null 2>&1
+}
+persist_supabase_ok() {
+  local url key
+  url="$(env_get .env.local SUPABASE_URL)"
+  [[ -n "$url" ]] || url="$(env_get .env.local NEXT_PUBLIC_SUPABASE_URL)"
+  [[ -n "$url" ]] || url="${SUPABASE_URL:-}"
+  key="$(env_get .env.local SUPABASE_SERVICE_ROLE_KEY)"
+  [[ -n "$key" ]] || key="$(env_get .env.local SUPABASE_SECRET_KEY)"
+  [[ -n "$key" ]] || key="$(env_get .env.local SUPABASE_SERVICE_KEY)"
+  [[ -n "$key" ]] || key="${SUPABASE_SERVICE_ROLE_KEY:-}"
+  [[ -n "$url" && -n "$key" ]]
+}
+persist_run() {
+  python3 "$ROOT_DIR/scripts/session-persist.py" "$@"
+}
+persist_start_loop() {
+  [[ "$PERSIST_LOOP_STARTED" -eq 1 ]] && return 0
+  [[ "$WITH_SERVER_START" -eq 1 ]] || return 0
+  persist_script_ok || return 0
+  persist_supabase_ok || {
+    info "Snapshot sesi dilewati: SUPABASE_URL + service-role key tidak diset."
+    return 0
+  }
+  local log="${KELASKA_PERSIST_LOG:-$ROOT_DIR/data/session-persist.log}"
+  local omni_dir="${OMNI_DATA:-${KELASKA_OMNIROUTE_DATA:-/kaggle/working/omniroute-data}}"
+  local interval="${KELASKA_PERSIST_INTERVAL:-300}"
+  mkdir -p "$(dirname "$log")" 2>/dev/null || log="/tmp/session-persist.log"
+  pkill -f 'session-persist[.]py loop' 2>/dev/null || true
+  if command -v setsid >/dev/null 2>&1; then
+    setsid nohup env KELASKA_OMNIROUTE_DATA="$omni_dir" \
+      python3 "$ROOT_DIR/scripts/session-persist.py" loop --interval "$interval" \
+      >>"$log" 2>&1 </dev/null &
+  else
+    nohup env KELASKA_OMNIROUTE_DATA="$omni_dir" \
+      python3 "$ROOT_DIR/scripts/session-persist.py" loop --interval "$interval" \
+      >>"$log" 2>&1 </dev/null &
+  fi
+  sleep 1
+  pgrep -f 'session-persist[.]py loop' | tail -1 >"$ROOT_DIR/data/session-persist.pid" 2>/dev/null || true
+  PERSIST_LOOP_STARTED=1
+  info "Snapshot sesi aktif: OmniRoute + Webmin -> Supabase setiap ${interval}s (${log})."
+}
+
 # Gateway dijalankan dari artifact dataset (bukan `npm install` di sesi dingin)
 # dengan dashboard aktif: `/` -> `/dashboard` -> `/login`. Data dir di
 # /kaggle/working bertahan antar sesi notebook, jadi provider dan client key
@@ -3527,6 +3595,16 @@ if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
     mkdir -p "$OMNI_DATA" "$(dirname "$OMNI_LOG")"
     chmod 700 "$OMNI_DATA" 2>/dev/null || true
 
+    # Sesi baru: pulihkan SQLite + secret terakhir dari Supabase sebelum
+    # OmniRoute dijalankan. Bila belum ada snapshot, artifact/local tetap dipakai.
+    if ! omni_health && persist_script_ok && persist_supabase_ok; then
+      if persist_run restore omniroute --dest "$OMNI_DATA"; then
+        info "Data OmniRoute dipulihkan dari snapshot Supabase."
+      else
+        info "Belum ada snapshot OmniRoute; memakai data artifact/lokal."
+      fi
+    fi
+
     omni_secret() {
       local file="$1" envname="$2" value=""
       if [[ -n "${!envname:-}" ]]; then
@@ -3612,6 +3690,87 @@ if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
     warn "Artifact OmniRoute tidak siap — gateway dilewati (omniroute.riau.ai tetap 502)."
   fi
 fi
+
+# ======================== 10c. Webmin (webmin.riau.ai, Kaggle default ON)
+# Webmin menyimpan konfigurasi di /etc/webmin dan autentikasi lewat
+# /etc/shadow. Snapshot /etc/webmin dipulihkan dari Supabase; password root
+# disimpan di .env.local dan diterapkan ulang setelah restore.
+if [[ "$WITH_WEBMIN" -eq 1 ]]; then
+  LANGKAH="webmin: panel admin"
+  WEBMIN_PORT="${KELASKA_WEBMIN_PORT:-10000}"
+  [[ "$WEBMIN_PORT" =~ ^[0-9]+$ ]] || WEBMIN_PORT=10000
+  WEBMIN_READY=0
+  WEBMIN_USER="$(env_get .env.local KELASKA_WEBMIN_ROOT_USER)"
+  [[ -n "$WEBMIN_USER" ]] || WEBMIN_USER="root"
+  WEBMIN_PASS="$(env_get .env.local KELASKA_WEBMIN_ROOT_PASSWORD)"
+  if [[ -z "$WEBMIN_PASS" ]]; then
+    WEBMIN_PASS="$(openssl rand -hex 16)"
+    set_env_value .env.local KELASKA_WEBMIN_ROOT_USER "$WEBMIN_USER"
+    set_env_value .env.local KELASKA_WEBMIN_ROOT_PASSWORD "$WEBMIN_PASS"
+    info "Password Webmin dibuat dan disimpan di .env.local (mode 600)."
+  fi
+
+  if [[ ! -f /usr/share/webmin/miniserv.pl ]]; then
+    info "Memasang Webmin (repo resmi, stable)..."
+    if command -v apt-get >/dev/null 2>&1; then
+      if curl -fsSL --max-time 120 \
+        https://raw.githubusercontent.com/webmin/webmin/master/webmin-setup-repo.sh \
+        -o /tmp/webmin-setup-repo.sh \
+        && bash /tmp/webmin-setup-repo.sh --stable -f >>/tmp/webmin-install.log 2>&1 \
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends webmin \
+          >>/tmp/webmin-install.log 2>&1; then
+        info "Webmin terpasang."
+      else
+        warn "Instalasi Webmin gagal; lihat /tmp/webmin-install.log."
+      fi
+    else
+      warn "apt-get tidak tersedia — Webmin tidak bisa dipasang di host ini."
+    fi
+  fi
+
+  if [[ -f /usr/share/webmin/miniserv.pl ]]; then
+    if persist_script_ok && persist_supabase_ok; then
+      if persist_run restore webmin; then
+        info "Konfigurasi Webmin dipulihkan dari snapshot Supabase."
+      else
+        info "Belum ada snapshot Webmin; memakai konfigurasi baru."
+      fi
+    fi
+    # Snapshot membawa port lama; samakan dengan port yang diminta.
+    if [[ "$WEBMIN_PORT" != "10000" && -f /etc/webmin/miniserv.conf ]]; then
+      sed -i -E "s|^(port|listen)=.*|\1=${WEBMIN_PORT}|" /etc/webmin/miniserv.conf 2>/dev/null || true
+    fi
+    if printf '%s:%s\n' "$WEBMIN_USER" "$WEBMIN_PASS" | chpasswd 2>/dev/null; then
+      info "Password Webmin diterapkan untuk ${WEBMIN_USER}."
+    else
+      warn "Gagal menerapkan password Webmin untuk ${WEBMIN_USER}."
+    fi
+    if [[ -x /etc/init.d/webmin ]]; then
+      /etc/init.d/webmin restart >>/tmp/webmin-service.log 2>&1 \
+        || warn "Webmin restart gagal; cek /tmp/webmin-service.log."
+    else
+      nohup /usr/share/webmin/miniserv.pl /etc/webmin/miniserv.conf \
+        >>/var/webmin/miniserv.log 2>&1 </dev/null &
+    fi
+    info "Menunggu Webmin siap di port ${WEBMIN_PORT}..."
+    for _ in {1..60}; do
+      if curl -ksS --max-time 2 "https://127.0.0.1:${WEBMIN_PORT}/" >/dev/null 2>&1; then
+        WEBMIN_READY=1
+        break
+      fi
+      sleep 1
+    done
+    if [[ "$WEBMIN_READY" -eq 1 ]]; then
+      info "Webmin siap: https://webmin.riau.ai/ (user: ${WEBMIN_USER}; password di .env.local)."
+    else
+      warn "Webmin belum merespons di port ${WEBMIN_PORT}; cek /var/webmin/miniserv.error."
+    fi
+  fi
+fi
+
+# Snapshot loop: satu proses untuk OmniRoute + Webmin. Aman dipanggil walau
+# salah satu layanan dimatikan (snapshot yang tidak ada dilewati).
+persist_start_loop
 
 # ============================================================ 11. Dev server (opsional)
 DEV_PORT=""
@@ -3794,6 +3953,13 @@ if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
     info "  OmniRoute: OK (non-headless; http://127.0.0.1:${OMNI_PORT}, password: ${OMNI_DATA}/admin-password)"
   else
     warn "OmniRoute tidak berjalan — cek ${OMNI_LOG:-log OmniRoute}."
+  fi
+fi
+if [[ "$WITH_WEBMIN" -eq 1 ]]; then
+  if [[ "${WEBMIN_READY:-0}" -eq 1 ]]; then
+    info "  Webmin: OK (https://webmin.riau.ai/, port ${WEBMIN_PORT:-10000})"
+  else
+    warn "Webmin tidak merespons — cek /var/webmin/miniserv.error."
   fi
 fi
 if [[ -f openmaic.yml ]]; then
