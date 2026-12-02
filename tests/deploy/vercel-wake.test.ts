@@ -110,6 +110,7 @@ describe('Kaggle wake function', () => {
       KELASKA_OMNIROUTE_API_KEY_SECRET: 'or-secret',
       KELASKA_OMNIROUTE_JWT_SECRET: 'or-jwt',
       KELASKA_OMNIROUTE_INITIAL_PASSWORD: 'or-password',
+      KELASKA_GENERAL_TUNNEL_TOKEN: 'general-tunnel',
     });
     const match = source.match(/b64decode\('([^']+)'\)/);
     expect(match).not.toBeNull();
@@ -128,6 +129,7 @@ describe('Kaggle wake function', () => {
     expect(decoded.KELASKA_OMNIROUTE_API_KEY_SECRET).toBe('or-secret');
     expect(decoded.KELASKA_OMNIROUTE_JWT_SECRET).toBe('or-jwt');
     expect(decoded.KELASKA_OMNIROUTE_INITIAL_PASSWORD).toBe('or-password');
+    expect(decoded.KELASKA_GENERAL_TUNNEL_TOKEN).toBe('general-tunnel');
     expect(source.startsWith('from __future__ import annotations')).toBe(true);
     expect(source.indexOf('b64decode')).toBeGreaterThan(source.indexOf('from __future__'));
     expect(source.endsWith('print("kernel")')).toBe(true);

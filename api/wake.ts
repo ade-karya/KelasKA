@@ -115,6 +115,10 @@ export function injectedKernelSource(source: string, env: Env = process.env): st
     'KELASKA_APP_TUNNEL_TOKEN',
     'KELASKA_APP_PUBLIC_URL',
     'KELASKA_GPU_TUNNEL_TOKEN',
+    // The general tunnel owns `omniroute.riau.ai` (and the Webmin/dashboard
+    // hostnames). The kernel starts it beside the `api.` connector when this
+    // is set; without it a woken session answers 502 on the gateway URL.
+    'KELASKA_GENERAL_TUNNEL_TOKEN',
     'KELASKA_GPU_PUBLIC_URL',
     'KELASKA_GPU_SERVICES',
     'KELASKA_MODE',
