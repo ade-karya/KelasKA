@@ -21,7 +21,9 @@ whole session seam end to end:
   `llm`/`agent` slots, matching the main wizard's sequence. The provider list
   includes the `llm.riau.ai` gateway (`openai-compatible`,
   `https://llm.riau.ai/v1`): the first save carries the base URL and the whole
-  40-model catalogue, and the model field becomes a picker.
+  40-model catalogue, and the model field becomes a picker. It also offers
+  `onboarding-omniroute` (`https://omniroute.riau.ai/v1`, default `auto` and
+  the stable `auto/*` ids) for the self-hosted gateway on the Kaggle node.
 - `/settings` — read-only model settings view (providers, key masks, slots).
 - `/login` and `/account` — Supabase Google sign-in and the app-cookie account
   view (`GET /api/auth/me`, `POST /api/auth/logout`), with pending-account and
@@ -42,7 +44,7 @@ top of the same `/api/*` seam.
 
 ```bash
 cd deploy/spa
-npm install
+npm ci                                                  # package-lock.json
 NODE_OPTIONS=--max-old-space-size=2048 npm run build   # → out/
 ```
 
@@ -51,9 +53,11 @@ time — Next bakes `NEXT_PUBLIC_*` into the static bundle. Register
 `https://kelaska.riau.ai/` (the SPA root) as a Supabase Redirect URL.
 
 Vercel project: root directory `deploy/spa`, framework Next.js, output `out/`.
-There is no root `vercel.json` build command; the Worker provides all security
-headers, so none are configured here (`headers()` is unsupported by static
-export anyway).
+`deploy/spa/vercel.json` pins `framework: nextjs` and
+`outputDirectory: out` so a project left on the old "Other" status-page preset
+still finds the static export. There is no repo-root `vercel.json` build
+command; the Worker provides all security headers, so none are configured here
+(`headers()` is unsupported by static export anyway).
 
 ## Worker prerequisites
 
