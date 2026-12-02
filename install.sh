@@ -82,6 +82,11 @@
 #                         sumber + NEXT_PUBLIC tidak berubah (default: build
 #                         yang tidak berubah dilewati; hanya PM2/aset disegarkan).
 #   --with-pm2            Instal PM2 (via Bun) + build + jalankan aplikasi.
+#   --with-omniroute      Jalankan OmniRoute (dashboard non-headless) di
+#                         127.0.0.1:20128 dari artifact dataset, lalu diteruskan
+#                         tunnel sebagai https://omniroute.riau.ai. Default:
+#                         otomatis ON di Kaggle (host ingress omniroute.*).
+#   --no-omniroute        Jangan jalankan OmniRoute.
 #   --no-docs             Jangan bangun situs dokumentasi /docs (packages/docs);
 #                         /docs lalu menjawab "belum dibangun". Default: bangun
 #                         paralel dengan build produksi.
@@ -324,6 +329,10 @@ WITH_DOCS=1
 WITH_PM2=0
 WITH_COLAB=0
 WITH_KAGGLE=0
+# OmniRoute (dashboard non-headless di 127.0.0.1:20128): "auto" = ON di
+# Kaggle, karena omniroute.riau.ai adalah hostname pada tunnel host ini.
+# Host lain tetap opt-in lewat --with-omniroute.
+WITH_OMNIROUTE="auto"
 # KAGGLE_ENV = sedang berjalan di notebook Kaggle (dideteksi atau --kaggle).
 KAGGLE_ENV=0
 # Layanan model lokal GPU: "auto" = aktif hanya pada --colab/--kaggle + NVIDIA GPU.
@@ -430,6 +439,8 @@ for arg in "$@"; do
     --with-docs)         WITH_DOCS=1 ;;
     --no-docs)           WITH_DOCS=0 ;;
     --with-pm2)          WITH_PM2=1 ;;
+    --with-omniroute)    WITH_OMNIROUTE=1 ;;
+    --no-omniroute)      WITH_OMNIROUTE=0 ;;
     --with-playwright)   WITH_PLAYWRIGHT=1 ;;
     --full|--with-dev-tools) WITH_BUILD=1; WITH_PLAYWRIGHT=1 ;;
     --fast)              FAST_BUILD=1 ;;
@@ -487,6 +498,12 @@ if [[ "$WITH_KAGGLE" -eq 1 || -d /kaggle || -n "${KAGGLE_KERNEL_RUN_TYPE:-}" ]];
 fi
 if [[ "$WITH_COLAB" -eq 1 && "$WITH_KAGGLE" -eq 1 ]]; then
   warn "--colab + --kaggle: feature flag fork ikut ON karena --colab; --kaggle hanya menambah perilaku Kaggle (port, systemd, --gpu-dir)."
+fi
+# OmniRoute default ON di Kaggle: ingress omniroute.riau.ai berada di tunnel
+# yang dimiliki host notebook ini, dan sesi baru harus langsung bisa membuka
+# dashboard-nya. Host lain tetap opt-in (--with-omniroute).
+if [[ "$WITH_OMNIROUTE" == "auto" ]]; then
+  if [[ "$KAGGLE_ENV" -eq 1 ]]; then WITH_OMNIROUTE=1; else WITH_OMNIROUTE=0; fi
 fi
 # Bobot model di Kaggle: /kaggle/working adalah output notebook (kuota 20 GB),
 # jadi nilai itu hanya default — user bisa memilih /kaggle/temp lewat --gpu-dir.
@@ -1069,6 +1086,9 @@ if [[ "$ASSUME_YES" -ne 1 ]]; then
   if [[ "$WITH_BUILD" -eq 1 ]]; then echo "  - jalankan build produksi Bun"; fi
   if [[ "$FAST_BUILD" -eq 1 ]]; then echo "  - mode cepat: typecheck Next.js + minifikasi UMD/CJS dilewati"; fi
   if [[ "$WITH_PM2" -eq 1 ]]; then echo "  - instal PM2 via Bun + jalankan aplikasi standalone"; fi
+  if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
+    echo "  - jalankan OmniRoute non-headless di 127.0.0.1:20128 (dashboard + login)"
+  fi
   if [[ "$WITH_COLAB" -eq 1 ]]; then
     if [[ "$WITH_GPU" -eq 1 ]]; then
       echo "  - preset Colab: produksi (build + PM2) + semua feature flag ON (workbench opt-in) + layanan GPU media lokal"
@@ -3396,6 +3416,203 @@ else
   info "Lewati PM2 (pakai --with-pm2 untuk produksi via PM2)."
 fi
 
+# ======================== 10b. OmniRoute (omniroute.riau.ai, non-headless)
+# Gateway dijalankan dari artifact dataset (bukan `npm install` di sesi dingin)
+# dengan dashboard aktif: `/` -> `/dashboard` -> `/login`. Data dir di
+# /kaggle/working bertahan antar sesi notebook, jadi provider dan client key
+# yang dibuat lewat dashboard tidak hilang saat sesi berikutnya dimulai.
+if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
+  LANGKAH="omniroute: gateway"
+  OMNI_PORT="${KELASKA_OMNIROUTE_PORT:-20128}"
+  [[ "$OMNI_PORT" =~ ^[0-9]+$ ]] || OMNI_PORT=20128
+  OMNI_DIR="${KELASKA_OMNIROUTE_DIR:-/kaggle/temp/omniroute}"
+  OMNI_DATASET="${KELASKA_OMNIROUTE_DATASET:-akjdev/kelaska-omniroute}"
+  OMNI_PIN="$(tr -d '[:space:]' < deploy/omniroute.version 2>/dev/null || true)"
+  if [[ -n "${KELASKA_OMNIROUTE_DATA:-}" ]]; then
+    OMNI_DATA="$KELASKA_OMNIROUTE_DATA"
+  elif [[ "$KAGGLE_ENV" -eq 1 && -d /kaggle/working && -w /kaggle/working ]]; then
+    OMNI_DATA="/kaggle/working/omniroute-data"
+  else
+    OMNI_DATA="${GPU_DIR}/omniroute-data"
+  fi
+  OMNI_LOG="${KELASKA_OMNIROUTE_LOG:-${GPU_DIR}/logs/omniroute.log}"
+  if ! mkdir -p "$(dirname "$OMNI_LOG")" 2>/dev/null; then
+    OMNI_LOG="${OMNI_DATA}/omniroute.log"
+  fi
+  OMNI_READY=0
+  OMNI_STARTED=0
+
+  omni_health() {
+    curl -fsS --max-time 5 "http://127.0.0.1:${OMNI_PORT}/api/monitoring/health" >/dev/null 2>&1
+  }
+  omni_dashboard() {
+    local code
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+      "http://127.0.0.1:${OMNI_PORT}/" 2>/dev/null || true)"
+    [[ "$code" == 2?? || "$code" == 3?? ]]
+  }
+  omni_artifact_ok() {
+    [[ -f "$OMNI_DIR/node_modules/omniroute/package.json" ]]
+  }
+  omni_extract_bin() {
+    local archive="$1"
+    tar -tzf "$archive" >/dev/null 2>&1 || return 1
+    tar -xzf "$archive" -C "$OMNI_DIR"
+  }
+
+  if ! omni_artifact_ok; then
+    info "Menyiapkan artifact OmniRoute (pin: ${OMNI_PIN:-?}) di ${OMNI_DIR}..."
+    mkdir -p "$OMNI_DIR"
+    OMNI_ARCHIVE=""
+    OMNI_TREE=""
+    for candidate in /kaggle/input/*/omniroute.bin /kaggle/input/*/omniroute.tar.gz \
+      /kaggle/input/*/omniroute.tgz /kaggle/input/*/omniroute.tar; do
+      [[ -f "$candidate" ]] && { OMNI_ARCHIVE="$candidate"; break; }
+    done
+    if [[ -z "$OMNI_ARCHIVE" ]]; then
+      for candidate in /kaggle/input/*/omniroute/node_modules/omniroute/package.json; do
+        if [[ -f "$candidate" ]]; then
+          OMNI_TREE="$(cd "$(dirname "$candidate")/../.." && pwd)"
+          break
+        fi
+      done
+    fi
+    if [[ -n "$OMNI_ARCHIVE" ]]; then
+      omni_extract_bin "$OMNI_ARCHIVE" || warn "Gagal mengekstrak ${OMNI_ARCHIVE}."
+    elif [[ -n "$OMNI_TREE" ]]; then
+      cp -a "$OMNI_TREE/." "$OMNI_DIR/" || warn "Gagal menyalin artifact ${OMNI_TREE}."
+    elif command -v kaggle >/dev/null 2>&1; then
+      OMNI_TMP="$(mktemp -d)"
+      info "Mengunduh artifact OmniRoute dari dataset ${OMNI_DATASET} (~850 MB)..."
+      if kaggle datasets download -d "$OMNI_DATASET" -p "$OMNI_TMP" >"$OMNI_TMP/download.log" 2>&1; then
+        for _zip in "$OMNI_TMP"/*.zip; do
+          [[ -f "$_zip" ]] || continue
+          unzip -q -o "$_zip" -d "$OMNI_TMP/unpacked" >>"$OMNI_TMP/download.log" 2>&1 || true
+        done
+        unset _zip
+        OMNI_ARCHIVE="$(find "$OMNI_TMP" -name 'omniroute.bin' -type f -print -quit 2>/dev/null || true)"
+        if [[ -z "$OMNI_ARCHIVE" ]]; then
+          _pkg="$(find "$OMNI_TMP" -path '*/omniroute/node_modules/omniroute/package.json' -type f -print -quit 2>/dev/null || true)"
+          if [[ -n "$_pkg" ]]; then OMNI_TREE="$(cd "$(dirname "$_pkg")/../.." && pwd)"; fi
+          unset _pkg
+        fi
+        if [[ -n "$OMNI_ARCHIVE" ]]; then
+          omni_extract_bin "$OMNI_ARCHIVE" || warn "Gagal mengekstrak artifact unduhan."
+        elif [[ -n "$OMNI_TREE" ]]; then
+          cp -a "$OMNI_TREE/." "$OMNI_DIR/" || warn "Gagal menyalin artifact unduhan."
+        fi
+      else
+        warn "Unduhan dataset OmniRoute gagal: $(tail -n 1 "$OMNI_TMP/download.log" 2>/dev/null || true)"
+      fi
+      rm -rf "$OMNI_TMP" || true
+    else
+      warn "Artifact OmniRoute tidak ditemukan dan CLI kaggle tidak tersedia."
+    fi
+  fi
+
+  if omni_artifact_ok; then
+    OMNI_READY=1
+    OMNI_TERPASANG="$(sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' \
+      "$OMNI_DIR/node_modules/omniroute/package.json" 2>/dev/null | head -1 || true)"
+    if [[ -n "$OMNI_PIN" && -n "$OMNI_TERPASANG" && "$OMNI_TERPASANG" != "$OMNI_PIN" ]]; then
+      warn "OmniRoute v${OMNI_TERPASANG} berbeda dari pin v${OMNI_PIN} di deploy/omniroute.version; segarkan dataset artifact."
+    fi
+
+    # Artifact lama bisa membawa data/ terkonfigurasi. Seed ke data dir
+    # persisten sekali, supaya provider/key tidak hilang di sesi berikutnya.
+    if [[ -f "$OMNI_DIR/data/storage.sqlite" && ! -f "$OMNI_DATA/storage.sqlite" ]]; then
+      mkdir -p "$OMNI_DATA"
+      cp -a "$OMNI_DIR/data/." "$OMNI_DATA/" || warn "Gagal menyalin data artifact OmniRoute."
+    fi
+    mkdir -p "$OMNI_DATA" "$(dirname "$OMNI_LOG")"
+    chmod 700 "$OMNI_DATA" 2>/dev/null || true
+
+    omni_secret() {
+      local file="$1" envname="$2" value=""
+      if [[ -n "${!envname:-}" ]]; then
+        value="${!envname}"
+      elif [[ -s "$file" ]]; then
+        value="$(cat "$file")"
+      else
+        value="$(openssl rand -base64 48)"
+        (umask 077; printf '%s' "$value" >"$file")
+      fi
+      chmod 600 "$file" 2>/dev/null || true
+      printf '%s' "$value"
+    }
+    OMNI_JWT="$(omni_secret "$OMNI_DATA/jwt.secret" KELASKA_OMNIROUTE_JWT_SECRET)"
+    OMNI_APPSECRET="$(omni_secret "$OMNI_DATA/api_key.secret" KELASKA_OMNIROUTE_API_KEY_SECRET)"
+    if [[ -n "${KELASKA_OMNIROUTE_INITIAL_PASSWORD:-}" ]]; then
+      OMNI_PW="$KELASKA_OMNIROUTE_INITIAL_PASSWORD"
+    elif [[ -s "$OMNI_DATA/admin-password" ]]; then
+      OMNI_PW="$(cat "$OMNI_DATA/admin-password")"
+    else
+      OMNI_PW="$(openssl rand -base64 24)"
+      (umask 077; printf '%s' "$OMNI_PW" >"$OMNI_DATA/admin-password")
+    fi
+    chmod 600 "$OMNI_DATA/admin-password" 2>/dev/null || true
+
+    if omni_health && omni_dashboard; then
+      OMNI_STARTED=1
+      info "OmniRoute sudah berjalan (non-headless) di 127.0.0.1:${OMNI_PORT}."
+    elif [[ "$WITH_SERVER_START" -ne 1 ]]; then
+      info "OmniRoute: artifact siap; start dilewati (--no-start)."
+    else
+      # Instance lama bisa headless (dari versi installer sebelumnya); matikan
+      # dulu supaya dashboard `/` hidup di port yang sama.
+      if omni_health; then
+        info "OmniRoute lama berjalan headless; me-restart ke mode dashboard..."
+        if [[ -s "$OMNI_DATA/omniroute.pid" ]]; then
+          kill "$(cat "$OMNI_DATA/omniroute.pid")" 2>/dev/null || true
+        fi
+        pkill -f "${OMNI_DIR}/node_modules/omniroute/bin/omniroute.mjs serve" 2>/dev/null || true
+        for _ in {1..30}; do
+          if ! omni_health; then break; fi
+          sleep 1
+        done
+      fi
+      if ! env DATA_DIR="$OMNI_DATA" JWT_SECRET="$OMNI_JWT" API_KEY_SECRET="$OMNI_APPSECRET" \
+        "$OMNI_DIR/node" "$OMNI_DIR/node_modules/omniroute/bin/omniroute.mjs" \
+        setup --password "$OMNI_PW" --non-interactive >>"$OMNI_LOG" 2>&1; then
+        warn "Gagal menyetel password admin OmniRoute; dashboard bisa menolak login."
+      fi
+      info "Menjalankan OmniRoute (non-headless) di 127.0.0.1:${OMNI_PORT}..."
+      (
+        umask 077
+        nohup env -u OMNIROUTE_HEADLESS \
+          DATA_DIR="$OMNI_DATA" \
+          REQUIRE_API_KEY=true \
+          OMNIROUTE_SERVER_HOST=127.0.0.1 \
+          PORT="$OMNI_PORT" \
+          NODE_ENV=production \
+          JWT_SECRET="$OMNI_JWT" \
+          API_KEY_SECRET="$OMNI_APPSECRET" \
+          "$OMNI_DIR/node" "$OMNI_DIR/node_modules/omniroute/bin/omniroute.mjs" \
+          serve --port "$OMNI_PORT" --no-open --no-tray \
+          >>"$OMNI_LOG" 2>&1 </dev/null &
+        echo $! >"$OMNI_DATA/omniroute.pid"
+      )
+      info "Menunggu OmniRoute siap di port ${OMNI_PORT} (maks 240 detik)..."
+      for _ in {1..240}; do
+        if omni_health; then OMNI_STARTED=1; break; fi
+        sleep 1
+      done
+      if [[ "$OMNI_STARTED" -eq 1 ]]; then
+        if omni_dashboard; then
+          info "OmniRoute siap: http://127.0.0.1:${OMNI_PORT}/ (login; password: ${OMNI_DATA}/admin-password)"
+        else
+          warn "OmniRoute sehat tetapi dashboard belum merespons di /; cek ${OMNI_LOG}."
+        fi
+      else
+        warn "OmniRoute belum merespons di port ${OMNI_PORT}. Log: ${OMNI_LOG}"
+        tail -n 20 "$OMNI_LOG" >&2 2>/dev/null || true
+      fi
+    fi
+  else
+    warn "Artifact OmniRoute tidak siap — gateway dilewati (omniroute.riau.ai tetap 502)."
+  fi
+fi
+
 # ============================================================ 11. Dev server (opsional)
 DEV_PORT=""
 DEV_STARTED=0
@@ -3570,6 +3787,13 @@ if [[ "$WITH_PM2" -eq 1 ]]; then
     info "  PM2: OK (proses kelaska; kelola: pm2 logs kelaska | pm2 reload kelaska)"
   else
     warn "PM2 tidak menjalankan kelaska — cek sebagai ${PM2_USER}: pm2 list && pm2 logs kelaska"
+  fi
+fi
+if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
+  if [[ "${OMNI_STARTED:-0}" -eq 1 ]] || { [[ -n "${OMNI_PORT:-}" ]] && omni_health; }; then
+    info "  OmniRoute: OK (non-headless; http://127.0.0.1:${OMNI_PORT}, password: ${OMNI_DATA}/admin-password)"
+  else
+    warn "OmniRoute tidak berjalan — cek ${OMNI_LOG:-log OmniRoute}."
   fi
 fi
 if [[ -f openmaic.yml ]]; then
