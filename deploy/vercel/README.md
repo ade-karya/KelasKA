@@ -112,6 +112,7 @@ environment variables too:
 | `KELASKA_ENV_B64_1` … `_8` | the same value split into chunks when it exceeds Vercel's per-variable limit (the chunks win over the single value) |
 | `KELASKA_AUTH_PUBLIC_URL` | the Vercel origin, so the Google callback lands on the static UI |
 | `KELASKA_APP_TUNNEL_TOKEN` | named tunnel token for `api.` (`KAGGLE_ORIGIN` stays stable across sessions) |
+| `KELASKA_GENERAL_TUNNEL_TOKEN` | general tunnel that owns `omniroute.riau.ai`/`webmin.riau.ai`; the kernel starts it beside the `api.` tunnel |
 | `KELASKA_APP_PUBLIC_URL` | optional public URL printed in the kernel log |
 | `KELASKA_PROXY_TOKEN` | must equal `KAGGLE_PROXY_TOKEN`; the woken app rejects requests without the proxy header |
 | `KELASKA_GITHUB_TOKEN` | only when the repo is private; the kernel passes it as a one-shot git config, never in a clone URL |
@@ -145,12 +146,18 @@ stays enabled because the root path redirects through `/dashboard`; set
 `KELASKA_OMNIROUTE_HEADLESS=1` for a proxy-only gateway (smaller surface, but
 the public root then answers 404).
 
-The public URL is a **second hostname on the same `api.` tunnel**, not a new
-tunnel and not a Vercel route:
+The public URL is an ingress rule on the Cloudflare tunnel that already owns the
+operator hostnames. On the live deployment that is the **general** tunnel, not
+the `api.` tunnel that serves the Next.js app:
 
-1. Cloudflare → Zero Trust → Networks → Tunnels → the tunnel whose token is
-   `KELASKA_APP_TUNNEL_TOKEN` → add the public hostname
-   `omniroute.riau.ai` → `http://127.0.0.1:20128`.
+1. Set `KELASKA_GENERAL_TUNNEL_TOKEN` here in Vercel; `/api/wake` forwards it
+   and the kernel starts that connector beside `api.`. Without it the hostname
+   only answers while another host keeps the general tunnel alive, which is why
+   a freshly woken session could return `502` with a healthy gateway on
+   `127.0.0.1:20128`.
+   Alternatively add the public hostname `omniroute.riau.ai` →
+   `http://127.0.0.1:20128` to the tunnel whose token is
+   `KELASKA_APP_TUNNEL_TOKEN` and skip the extra connector.
 2. Do **not** put a Cloudflare Access policy on it. The app sends the gateway's
    own API key from the server side, and a browser cannot carry an Access
    service token; OmniRoute runs with `REQUIRE_API_KEY=true`.
