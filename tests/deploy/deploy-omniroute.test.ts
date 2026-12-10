@@ -87,28 +87,21 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
   });
 
   it('copies the prebuilt gateway out of the dataset instead of installing at boot', () => {
+    // The Colab-branch kernel is GPU-only now (see the tunnel-ownership test
+    // below): gateway staging/extraction lives in the deploy/kaggle branch
+    // kernel. What stays pinned here is the artifact form and the manifest.
     const kernel = read(KERNEL);
-    expect(kernel).toContain('openmaic.kaggle.omniroute.yml');
-    expect(kernel).toContain('omniroute.riau.ai');
-    expect(kernel).toContain('storage.sqlite');
-    // The package tree comes from <model-dataset>/omniroute; only a copy runs
-    // in the kernel, and no dedicated tunnel/token is created for it.
     expect(kernel).not.toMatch(/"npm"/);
     expect(kernel).not.toContain('KELASKA_OMNIROUTE_TUNNEL_TOKEN');
-    // The dashboard is part of the deployment: a new session must expose
-    // /dashboard -> /login on omniroute.riau.ai, not the headless 404.
-    expect(kernel).not.toContain('"--headless"');
-    expect(kernel).not.toContain('OMNIROUTE_HEADLESS');
-    expect(kernel).toContain('"--no-tray"');
-    expect(kernel).toContain('admin-password');
-    // The dataset may contain only the gateway (kelaska-gpu-models started
-    // with no weights), so a mount without comfyui/ollama must still be found.
-    expect(kernel).toContain('"omniroute.bin"');
-    expect(kernel).toContain('extract_omniroute_archive');
     // Kaggle's processor unpacks archives by extension and drops a .tar.gz
     // that expands to the ~150k-file node_modules tree; the documented
-    // artifact is the same gzipped tar named .bin, extracted by the kernel.
+    // artifact is the same gzipped tar named .bin, extracted by the kernel
+    // that runs the gateway (deploy/kaggle branch).
     expect(read(PACKAGE_SCRIPT)).toContain('tar -czf "$ARCHIVE"');
+    // The prebuilt app ships the same way (app.bin) for that kernel.
+    expect(read('deploy/scripts/package-kaggle-app.sh')).toContain('--archive');
+    expect(read('deploy/scripts/package-kaggle-app.sh')).toContain('tar -C "$OUT" -czf "$ARCHIVE"');
+    expect(read('deploy/kaggle/prepare-dataset.md')).toContain('app.bin');
   });
 
   it('stages the gateway tree and proves it complete before it goes live', () => {
@@ -116,11 +109,9 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     // place while most of the tree (e.g. `ws`) is still missing, which boots a
     // gateway that dies on its first request. Every path that materialises the
     // artifact must stage it, verify it, and only then replace the live tree.
-    const kernel = read(KERNEL);
-    expect(kernel).toContain('OMNIROUTE_REQUIRED_FILES');
-    expect(kernel).toContain('omniroute_tree_complete');
-    expect(kernel).toContain('staging.rename(OMNIROUTE_DIR)');
-
+    // On this branch that path is install.sh (the GPU-only kernel no longer
+    // stages the gateway; the deploy/kaggle branch kernel keeps its own
+    // staging assertions).
     const installer = read('install.sh');
     expect(installer).toContain('omni_tree_complete');
     expect(installer).toContain('"${OMNI_DIR}.new"');
@@ -130,16 +121,22 @@ describe('OmniRoute deployment gateway (omniroute.riau.ai)', () => {
     expect(read('scripts/session-watchdog.sh')).toContain('node_modules/ws/package.json');
   });
 
-  it('starts the general tunnel that owns the gateway hostname', () => {
-    // omniroute.riau.ai is an ingress on the operator's general tunnel, not on
-    // the api./gpu. connector the app-mode kernel already starts. A session
-    // without that connector answers 502 while the gateway itself is healthy.
+  it('keeps tunnel-token ownership split by branch (GPU here, app/general/api on deploy/kaggle)', () => {
+    // Operator decision (2026-12-10): the GPU tunnel token is consumed only
+    // by this branch's kernel (the one the Worker pushes); the app, general
+    // and api tunnel tokens are consumed only by the deploy/vercel +
+    // deploy/kaggle wake path. App sessions therefore no longer run from
+    // this kernel — they wake through Vercel's /api/wake into the
+    // deploy/kaggle branch kernel.
     const kernel = read(KERNEL);
-    expect(kernel).toContain('def start_general_tunnel');
-    expect(kernel).toContain('KELASKA_GENERAL_TUNNEL_TOKEN');
-    expect(kernel).toContain('start_general_tunnel()');
-    expect(kernel).toContain('cloudflared-general.log');
-    expect(kernel).not.toContain('SAME named Cloudflare Tunnel');
+    expect(kernel).toContain('KELASKA_GPU_TUNNEL_TOKEN');
+    expect(kernel).not.toContain('KELASKA_APP_TUNNEL_TOKEN');
+    expect(kernel).not.toContain('KELASKA_GENERAL_TUNNEL_TOKEN');
+    expect(kernel).not.toContain('KELASKA_API_TUNNEL_TOKEN');
+    expect(kernel).not.toContain('KELASKA_APP_MODE');
+    // The host watchdog on this branch must not restart the general-tunnel
+    // connector either; that connector is published by the wake kernel.
+    expect(read('scripts/session-watchdog.sh')).not.toContain('KELASKA_GENERAL_TUNNEL_TOKEN');
   });
 
   it('never contains a literal key', () => {

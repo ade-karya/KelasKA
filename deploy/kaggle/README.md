@@ -57,8 +57,8 @@ stopping the GPU quota clock. A hard 11h40m backstop prevents an orphan.
 The proxy exposes:
 
 - `/health` — `{ok, ready, services, app, omniroute}`; the Worker's cron reads
-  this. `app` gates `ready` in APP_MODE; `omniroute` is informational (the app
-  falls back to Gemini if the gateway dies).
+  this. This branch's kernel is GPU-only, so `app`/`omniroute` are always
+  `null` here (app sessions run from the deploy/kaggle branch kernel).
 - `/comfyui/*` → `127.0.0.1:8188/*`
 - `/asr/*` → `127.0.0.1:8000/*`
 - `/tts/*` → `127.0.0.1:8001/*`
@@ -68,13 +68,14 @@ The Colab app reaches these through its own loopback proxy
 (`deploy/colab/gpu-proxy.mjs`), which adds the Cloudflare Access service-token
 headers, so `openmaic.yml` keeps plain `http://127.0.0.1:8787/...` base URLs.
 
-## App mode (SPA backend on the same kernel)
+## App mode (SPA backend) — deploy/kaggle branch kernel
 
-Set `KELASKA_APP_MODE=1` on the kernel to also run the **standalone Next.js app**
-on `:3000` behind a second tunnel (`app.kelaska.riau.ai` → `127.0.0.1:3000`).
-That is the backend the static SPA calls through `SESSION_APP_ORIGIN`; GPU
-services remain on the same 2× T4 box and are reached over loopback
-(`deploy/kaggle/openmaic.kaggle.yml`).
+**Since 2026-12-10 this branch's `kelaska-gpu.py` is GPU-only** and owns just
+the GPU tunnel token. The app mode described below (standalone Next.js app on
+`:3000` behind the app tunnel, plus OmniRoute and the general tunnel) lives in
+the deploy/kaggle branch kernel (`kelaska-vercel-kernel.py`, woken by Vercel's
+`/api/wake`), which owns the app/general/api tunnel tokens. The details below
+describe that kernel; file names and secrets are the same there.
 
 Extra Kaggle Secrets:
 
@@ -118,15 +119,15 @@ kaggle datasets version -p /kaggle/temp/kelaska-app-artifact -m 'app artifact v1
 kernel copies it to `/kaggle/temp/kelaska-app`, writes `.env.local` from the
 secret (adding `AUTH_PUBLIC_URL` if absent) and starts it with the bundled
 `bun` (falls back to `node`). `logs/app.log` and `logs/cloudflared-app.log`
-hold its output. `/health` on `gpu.` stays 503 until **both** the app and every
-configured GPU service answer, so the Worker never sends the first API call to
-a half-started session.
+hold its output. On that kernel `/health` stays 503 until **both** the app and
+every configured GPU service answer, so no API call lands on a half-started
+session.
 
 Only flip `STATIC_UI_ENABLED=1` on the Worker after this mode is verified.
 
 ## OmniRoute gateway (`omniroute.riau.ai`)
 
-APP_MODE also runs **OmniRoute** — the self-hosted, OpenAI-compatible AI router
+The app-mode kernel also runs **OmniRoute** — the self-hosted, OpenAI-compatible AI router
 (`npm i omniroute`, currently pinned to the stable **3.8.54** in
 `deploy/omniroute.version`). It is the app's primary chat gateway: the kernel
 boots `openmaic.kaggle.omniroute.yml`, whose `llm`, `agent` and `classroom`
