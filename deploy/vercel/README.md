@@ -1,68 +1,74 @@
-# Deploy ke Vercel (Hobby) — SPA statis + satu function
+# Vercel (Hobby) — static UI, SPA shell and offline fallback
 
-Vercel **tidak bisa** menjalankan aplikasi Next.js penuh di paket Hobby:
-deployment ditolak dengan `exceeded_serverless_functions_per_deployment` karena
-app punya ~126 route, sementara Hobby hanya mengizinkan **12 Serverless Function** per
-deployment. Build-nya berhasil, tapi tahap deploy gagal.
+This app has ~126 API routes, but Vercel's **Hobby** plan allows at most 12
+Serverless Functions per deployment. Building the full Next.js app with its
+server routes on Hobby fails at deploy time. Vercel therefore only serves
+static output:
 
-Jadi Vercel menjalankan:
+- **Live static UI** — `https://kelaska-ui.vercel.app`, built from the
+  `deploy/vercel` branch. That branch's root `vercel.json` parks the pieces a
+  static export cannot contain (`deploy/scripts/build-vercel-static.sh`), runs
+  `next build` into `out/`, and routes `/api/*` (plus `/api/wake`) to the
+  Kaggle app through the `KAGGLE_ORIGIN`/`KAGGLE_PROXY_TOKEN` route config.
+  Project `kelaska-ui` (`prj_78npe7nu1GZiR8M56DqbCnBnO4VU`), production branch
+  `deploy/vercel`, root directory repo root, framework none, zero functions.
+  Preview deployments are disabled: a Colab push would build the repo root
+  with Bun/pnpm and fail with `This project is configured to use bun`. Commit
+  to `deploy/vercel` (not `Colab`) to update the live static UI.
+- `deploy/vercel-status` — the plain HTML page the Worker proxies to when the
+  Colab app is offline (zero functions, separate project).
+- `deploy/spa` — a separate client-only Next static-export shell, **not** the
+  live `kelaska-ui` app (it has `/classes`; the live app has `/workspace` and
+  no `/classes`). It is deployed only if a future project points at that
+  directory; its `vercel.json` pins `framework: nextjs` and resets
+  `outputDirectory` to `null`.
 
-- `deploy/spa` — static export (0 function) untuk seluruh halaman UI, dan
-- **satu** function catch-all `deploy/spa/api/[[...path]].ts` yang:
-  - `POST /api/kaggle/wake` memanggil Kaggle API untuk menjalankan kernel
-    `deploy/kaggle` (pemicu worker on-demand),
-  - semua `/api/*` lain diteruskan (streaming, termasuk SSE) ke
-    `SPLIT_BACKEND_ORIGIN` — deployments Cloudflare Worker yang sudah ada —
-    dengan cookie diteruskan dan `Domain=` pada `Set-Cookie` dihapus supaya
-    cookie tetap host-only di `kelas.riau.ai`.
+`https://kelaska.vercel.app` (the old status-page project) answers 404.
 
-Halaman "Buat Kelas dari Materi" memanggil `/api/kaggle/wake` sebelum
-mengantre run. Kernel Kaggleboot dalam beberapa menit, mengklaim run dari
-PostgreSQL yang sama, lalu berhenti sendiri saat antrean kosong.
+## Static UI branch
 
-## Konfigurasi project
+`deploy/vercel` is a deployment branch, not a feature branch: it carries the
+root `vercel.json` that builds `out/` from the full app with
+`deploy/scripts/build-vercel-static.sh`. With `STATIC_UI_ENABLED=1` in the
+Worker, pages go to `VERCEL_ORIGIN` and `/api/*` to the live session; the
+Worker also owns `POST /api/session/start` and the security headers, so Vercel
+stays at zero functions. See `deploy/README.md` §7.
 
+## SPA shell
+
+`deploy/spa` is the standalone client-only shell (see its README). Its
+`/onboarding/api-key` offers `llm.riau.ai` and `onboarding-omniroute`, but
+those entries affect only the shell. The live full app's BYOK onboarding uses
+the main app's provider catalogue (`lib/ai/providers.ts`,
+`lib/server/provider-config.ts`, locale keys); adding a gateway there is a
+separate change.
+
+Never set `outputDirectory: out` on a project that uses the Next.js framework
+preset: Vercel's Next builder looks for `out/routes-manifest.json` and fails
+with `[NEXT_NO_ROUTES_MANIFEST]`. The file exists only at
+`.next/routes-manifest.json`. For the SPA shell the correct setting is
+`framework: nextjs` + `outputDirectory: null`; the full static UI uses
+`framework: null` + the branch's own `build-vercel-static.sh`, so its
+`outputDirectory: out` is correct (no Next framework preset is applied).
+
+## CLI notes
+
+```bash
+# offline status page (project root deploy/vercel-status, framework "other")
+cd deploy/vercel-status && vercel deploy --prod --yes
+
+# standalone SPA shell (its own project, project root deploy/spa)
+cd deploy/spa && npm ci && npm run build && vercel deploy --prod --yes
 ```
-Root Directory   : deploy/spa
-Framework        : Other
-Install Command  : npm install
-Build Command    : npm run build
-Output Directory : out
-Production Branch: deploy/vercel
-Domain           : kelas.riau.ai (CNAME -> cname.vercel-dns.com di Cloudflare)
-```
 
-Env production yang dipakai function:
+## deploy/spa single function (deploy/kaggle branch)
 
-```
-SPLIT_BACKEND_ORIGIN=https://kelaska.riau.ai
-KAGGLE_USERNAME=<username kaggle>
-KAGGLE_KEY=<kaggle.json key atau KGAT_...>
-KAGGLE_KERNEL_REF=akjdev/kelaska-worker
-KAGGLE_SESSION_TIMEOUT_SECONDS=14400
-```
-
-Sekali lagi: `api/` harus tetap satu file. Menambah route handler di
-`deploy/spa/app/api` tidak akan ikut ke static export dan akan menambah
-function — keduanya merusak deployment Hobby.
-
-## Urutan kerja
-
-1. Pastikan worker Kaggle sudah disiapkan (baca [`../kaggle/README.md`](../kaggle/README.md)):
-   secret `KELASKA_ENV_B64` terpasang di Kaggle Secrets.
-2. Deploy branch `deploy/vercel`; tambahkan domain `kelas.riau.ai` di project
-   Vercel, lalu CNAME di Cloudflare.
-3. Buka `https://kelas.riau.ai/api/health` — harus diteruskan ke backend dan
-   mengembalikan `{ "success": true, "status": "ok" }`.
-4. Buat satu kelas. `POST /api/kaggle/wake` harus mengembalikan
-   `{ "success": true, "started": true, ... }` (atau `started: false` bila
-   kernel sudah berjalan), lalu run muncul sebagai `preparing` dan diambil
-   worker Kaggle.
-
-## Kenapa tidak memakai aplikasi penuh di Vercel
-
-Selain batas function, Vercel tidak punya filesystem awet, runner latar
-belakang, dan GPU. Itu semua sudah ada di [`../kaggle/README.md`](../kaggle/README.md).
-Kode seam `lib/config/deploy-target.ts` dan trigger untuk aplikasi penuh tetap
-dipertahankan di branch ini untuk deployment self-hosted / Cloudflare
-Containers; keduanya tidak dipakai oleh build `deploy/spa`.
+This branch also keeps `deploy/spa/api/[...path].ts`, its one Vercel function:
+`POST /api/kaggle/wake` starts the `deploy/kaggle` worker kernel through the
+Kaggle API, and every other `/api/*` streams to `SPLIT_BACKEND_ORIGIN` with
+`Domain=` stripped from `Set-Cookie` so the session cookie stays host-only on
+`kelas.riau.ai`. Required env: `KAGGLE_USERNAME`, `KAGGLE_KEY`,
+`KAGGLE_KERNEL_REF=akjdev/kelaska-worker`. Keep it to that one file — extra
+route handlers would add functions and break the Hobby cap. Note
+`deploy/spa/vercel.json` follows the framework-`nextjs` /
+`outputDirectory: null` pin above (see `tests/deploy/spa-vercel-config.test.ts`).

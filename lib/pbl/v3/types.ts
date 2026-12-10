@@ -1,4 +1,5 @@
-import type { PblSessionState } from './domain/orchestration/types';
+import type { AgentVoiceConfig } from '@openmaic/dsl';
+import type { EvaluationResult, PblSessionState } from './domain/orchestration/types';
 import type { AgentRole, StageDefinition } from './domain/project/project-schema';
 
 export { isPBLV3Reference } from '@openmaic/dsl';
@@ -20,7 +21,14 @@ export interface ArchiveDiscard {
   checkpointAt: string | null;
   reason: ArchiveFailure['reason'];
 }
+export interface TeachingTurnReference {
+  sessionId: string;
+  inputSeq: number;
+}
+
 export interface LearningView {
+  /** Exact saved PLAN presented for a learner's approval. */
+  planApprovalHash?: string;
   /** Server-owned learner-wide V3 guide receipt, including prior V3 learning progress. */
   onboardingCompleted?: boolean;
   id: string;
@@ -57,6 +65,7 @@ export interface LearningView {
     stages: string[];
   }[];
   role: AgentRole | null;
+  roleVoices?: Partial<Record<AgentRole, AgentVoiceConfig>>;
   /** The deployment lets the learner start this project over (a testing aid). */
   canReset?: boolean;
   /**
@@ -78,6 +87,19 @@ export interface LearningView {
   actions: string[];
   files: string[];
   busy: boolean;
+  /** Only the current learning and decision turn may run alongside a submitted decision. */
+  canSubmitDecisionDuringReply?: boolean;
+  /** The active coder turn was queued for the current saved test failure. */
+  repairingTest?: boolean;
+  /** Observation of the saved files against this milestone's last formal receipt. */
+  testedVersion?: 'current' | 'changed' | 'unavailable';
+  /** Last formal receipt for display when the current version cannot be verified. */
+  lastTestResult?: Pick<
+    EvaluationResult,
+    'id' | 'status' | 'failureKind' | 'publicFeedback' | 'publicDiagnostics'
+  >;
+  /** First dispatch or retry of the existing host input, bound to its failed evaluation. */
+  repairAction?: { type: 'repair' | 'retry'; evaluationId: string };
   conversation?: import('./conversation').LearningConversationEntry[];
   conversationHistory?: {
     sessionId: string;
@@ -85,21 +107,36 @@ export interface LearningView {
     role: AgentRole;
     milestoneId?: string;
   }[];
+  /** Current four-stage input whose optional chat suggestions still match the learner's progress. */
+  suggestionTurn?: { kind: 'guided-start' | 'follow-up'; inputId: number };
   activitySequence?: number;
   task?: { title: string; goal: string };
   messages: { role: 'user' | 'assistant'; text: string }[];
   needsOpening?: boolean;
+  /** The opening is still owed and teaching is idle, so its continuation can be requested now. */
+  canResumeOpening?: boolean;
+  canReconnectOpening?: boolean;
+  /** Identifies the specific input or retry that a Stop control was shown for. */
+  activeTeachingTurn?: TeachingTurnReference;
   roleRun: {
     status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'missing';
     failure: import('./conversation').LearningRunFailure | null;
     failureCode?: import('@/lib/agent/runtime/request-failure').ExecutionFailureCode | null;
     canRetry: boolean;
+    /** A cancelled current input with a matching, host-accepted learner stop. */
+    pausedByLearner?: true;
+    pausedTurn?: TeachingTurnReference;
+    /** Current stage input/attempt at this snapshot, including after generation finishes.
+     * A follow-up from its paused display may supersede only this exact turn. */
+    turn?: TeachingTurnReference;
   } | null;
   decisions: {
     id: string;
     prompt: string;
     responseType?: 'choice' | 'text';
+    responseLabel?: string;
     requiresRationale?: boolean;
+    rationaleLabel?: string;
     options: { id: string; label: string }[];
   }[];
   decisionSummary?: { id: string; prompt: string; choice: string; rationale?: string }[];

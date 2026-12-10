@@ -36,26 +36,43 @@ export function runApiErrorText(
   return error.serverMessage ?? t(error.fallbackKey, error.fallbackValues);
 }
 
+interface ErrorBody {
+  error?: unknown;
+  message?: unknown;
+  errorCode?: unknown;
+}
+
+/** Build a refusal from an already-parsed body; a Response body can be read only once. */
+function failureFromBody(
+  status: number,
+  body: unknown,
+  fallbackKey: string,
+  fallbackValues: Record<string, string | number> = {},
+): RunApiError {
+  const parsed = (body ?? {}) as ErrorBody;
+  const message =
+    typeof parsed.error === 'string'
+      ? parsed.error
+      : typeof parsed.message === 'string'
+        ? parsed.message
+        : undefined;
+  return new RunApiError(
+    status,
+    typeof parsed.errorCode === 'string' ? parsed.errorCode : undefined,
+    message,
+    fallbackKey,
+    fallbackValues,
+  );
+}
+
 async function failure(
   response: Response,
   fallbackKey: string,
   fallbackValues: Record<string, string | number> = {},
 ): Promise<RunApiError> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    message?: unknown;
-    errorCode?: unknown;
-  } | null;
-  const message =
-    typeof body?.error === 'string'
-      ? body.error
-      : typeof body?.message === 'string'
-        ? body.message
-        : undefined;
-  return new RunApiError(
+  return failureFromBody(
     response.status,
-    typeof body?.errorCode === 'string' ? body.errorCode : undefined,
-    message,
+    await response.json().catch(() => null),
     fallbackKey,
     fallbackValues,
   );
@@ -189,26 +206,34 @@ export async function startGenerationRun(
     body: JSON.stringify(input),
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  if (response.status === 202) {
-    const queued = (await response.json().catch(() => null)) as {
-      queued?: boolean;
-      jobId?: string;
-      secret?: string;
-      position?: number;
-      etaSeconds?: number;
-    } | null;
-    if (queued?.jobId && queued.secret) {
-      options.onQueued?.({
-        position: queued.position ?? 1,
-        etaSeconds: queued.etaSeconds ?? 300,
-      });
-      return waitForQueuedRun({ jobId: queued.jobId, secret: queued.secret }, options);
-    }
+  // Read once: 202 is both the app's successful start (it carries `run`) and
+  // the edge queue's parked answer (it carries `jobId`/`secret`). Reading the
+  // body here and again below consumed the stream, which Firefox reports as
+  // "Response.json: Body has already been consumed".
+  const body = (await response.json().catch(() => null)) as
+    | (ErrorBody & {
+        run?: RunSnapshot;
+        queued?: boolean;
+        jobId?: string;
+        secret?: string;
+        position?: number;
+        etaSeconds?: number;
+      })
+    | null;
+  if (response.status === 202 && body?.jobId && body.secret) {
+    options.onQueued?.({
+      position: body.position ?? 1,
+      etaSeconds: body.etaSeconds ?? 300,
+    });
+    return waitForQueuedRun({ jobId: body.jobId, secret: body.secret }, options);
   }
-  if (!response.ok) throw await failure(response, 'upload.generateFailed');
-  const body = (await response.json()) as { run: RunSnapshot };
+  if (!response.ok) throw failureFromBody(response.status, body, 'upload.generateFailed');
+  const run = body?.run;
+  if (!run || typeof run.id !== 'string') {
+    throw failureFromBody(response.status, body, 'upload.generateFailed');
+  }
   announceRunsChanged();
-  return body.run;
+  return run;
 }
 
 /** The run's snapshot, or null when the owner has no such run. */
@@ -308,10 +333,24 @@ export function materialMime(file: File): string {
   );
 }
 
-/** A byte count as the upload limits are written (MB, rounded down; KB below 1 MB). */
-export function formatBytes(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1 ? `${Math.floor(mb)}MB` : `${Math.max(1, Math.floor(bytes / 1024))}KB`;
+/** Show at most one decimal, rounded down so the hint never overstates the upload limit. */
+export function formatBytes(bytes: number, locale: string): string {
+  const options = {
+    style: 'unit',
+    maximumFractionDigits: 1,
+    useGrouping: false,
+    numberingSystem: 'latn',
+  } as const;
+  for (const [unit, divisor] of [
+    ['megabyte', 1024 * 1024],
+    ['kilobyte', 1024],
+  ] as const) {
+    if (bytes >= divisor) {
+      const value = Math.floor((bytes / divisor) * 10) / 10;
+      return value.toLocaleString(locale, { ...options, unit });
+    }
+  }
+  return bytes.toLocaleString(locale, { ...options, unit: 'byte', unitDisplay: 'long' });
 }
 
 function uploadFailureKey(status: number): string {
@@ -326,6 +365,7 @@ export interface MaterialExtractionView {
   status: 'idle' | 'extracting' | 'ready' | 'failed';
   error?: string;
   errorCode?: string;
+  reasonCode?: import('@/lib/types/material-extraction-failure').MaterialExtractionReasonCode;
   textChars?: number;
   pageCount?: number;
   imageCount?: number;
@@ -353,7 +393,15 @@ export interface OwnerMaterialView {
  */
 export function uploadMaterial(
   file: File,
-  { onProgress, signal }: { onProgress?: (sent: number) => void; signal?: AbortSignal } = {},
+  {
+    onProgress,
+    signal,
+    locale,
+  }: {
+    onProgress?: (sent: number) => void;
+    signal?: AbortSignal;
+    locale: string;
+  },
 ): Promise<OwnerMaterialView> {
   return new Promise((resolve, reject) => {
     const failed = (status: number, body: { errorCode?: unknown; maxBytes?: unknown } | null) => {
@@ -369,7 +417,10 @@ export function uploadMaterial(
           status === 413 && maxBytes !== null
             ? 'upload.materialTooLarge'
             : uploadFailureKey(status),
-          { name: file.name, ...(maxBytes !== null ? { size: formatBytes(maxBytes) } : {}) },
+          {
+            name: file.name,
+            ...(maxBytes !== null ? { size: formatBytes(maxBytes, locale) } : {}),
+          },
         ),
       );
     };

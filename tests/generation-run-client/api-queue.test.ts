@@ -62,6 +62,33 @@ describe('queued generation starts', () => {
     });
   }, 15_000);
 
+  it('accepts the app own 202 start (a run, not a queued job) with one body read', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, run: { id: 'run-2' } }), {
+        status: 202,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const run = await startGenerationRun(input);
+    expect(run.id).toBe('run-2');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('raises a caller-facing error when a 202 has neither a run nor queue credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true }), {
+        status: 202,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(startGenerationRun(input)).rejects.toBeInstanceOf(RunApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('raises a caller-facing error when the queued job expired', async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

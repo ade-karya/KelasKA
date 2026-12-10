@@ -187,6 +187,17 @@ def prepare_files() -> str:
     if ":6543/" in dsn:
         env["DATABASE_URL"] = dsn.replace(":6543/", ":5432/", 1)
 
+    # openmaic.yml (the GPU template) references ${LLMRIAU_API_KEY}; an unset
+    # ${VAR} is fatal at boot, so inject it from Kaggle Secrets when the env
+    # snapshot lacks it and fall back to the Gemini manifest below.
+    if not env.get("LLMRIAU_API_KEY"):
+        llm_key = secret("KELASKA_LLMRIAU_API_KEY", retries=0) or secret(
+            "LLMRIAU_API_KEY", retries=0
+        )
+        if llm_key:
+            env["LLMRIAU_API_KEY"] = llm_key
+            log("injected LLMRIAU_API_KEY from Kaggle Secrets")
+
     env["OPENMAIC_DEPLOY_TARGET"] = "kaggle"
     env["OPENMAIC_AGENT_RUNTIME_ENABLED"] = "true"
     env["HOSTNAME"] = "0.0.0.0"
@@ -200,7 +211,11 @@ def prepare_files() -> str:
         (REPO_DIR / "openmaic.yml").write_text(content, encoding="utf-8")
         log("openmaic.yml written from KELASKA_OPENMAIC_YML_B64")
     else:
-        template = "openmaic.yml" if has_gpu() else "openmaic.cpu.yml"
+        # openmaic.yml is the llm.riau.ai gateway manifest (it ${VAR}-references
+        # LLMRIAU_API_KEY); without that key ship the Gemini one instead.
+        template = (
+            "openmaic.yml" if env.get("LLMRIAU_API_KEY") else "openmaic.kaggle.google.yml"
+        ) if has_gpu() else "openmaic.cpu.yml"
         shutil.copyfile(REPO_DIR / "deploy" / "kaggle" / template, REPO_DIR / "openmaic.yml")
         log(f"openmaic.yml selected: {template}")
 

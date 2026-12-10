@@ -82,6 +82,21 @@
 #                         sumber + NEXT_PUBLIC tidak berubah (default: build
 #                         yang tidak berubah dilewati; hanya PM2/aset disegarkan).
 #   --with-pm2            Instal PM2 (via Bun) + build + jalankan aplikasi.
+#   --with-omniroute      Jalankan OmniRoute (dashboard non-headless) di
+#                         127.0.0.1:20128 dari artifact dataset, lalu diteruskan
+#                         tunnel sebagai https://omniroute.riau.ai. Default:
+#                         otomatis ON di Kaggle (host ingress omniroute.*).
+#   --no-omniroute        Jangan jalankan OmniRoute.
+#   --with-webmin         Pasang + jalankan Webmin (https://webmin.riau.ai) di
+#                         127.0.0.1:10000. Default: otomatis ON di Kaggle.
+#                         Snapshot OmniRoute + Webmin disimpan di Supabase
+#                         Storage (bucket KELASKA_PERSIST_BUCKET) setiap
+#                         KELASKA_PERSIST_INTERVAL detik (default 300) dan
+#                         dipulihkan saat sesi baru dimulai.
+#   --no-webmin           Jangan pasang/jalankan Webmin.
+#   --no-watchdog         Jangan jalankan watchdog sesi (OmniRoute, Webmin,
+#                         cloudflared, loop snapshot). Default: ON; watchdog
+#                         menyalakan ulang layanan yang mati selama sesi.
 #   --no-docs             Jangan bangun situs dokumentasi /docs (packages/docs);
 #                         /docs lalu menjawab "belum dibangun". Default: bangun
 #                         paralel dengan build produksi.
@@ -324,6 +339,14 @@ WITH_DOCS=1
 WITH_PM2=0
 WITH_COLAB=0
 WITH_KAGGLE=0
+# OmniRoute (dashboard non-headless di 127.0.0.1:20128): "auto" = ON di
+# Kaggle, karena omniroute.riau.ai adalah hostname pada tunnel host ini.
+# Host lain tetap opt-in lewat --with-omniroute.
+WITH_OMNIROUTE="auto"
+# Webmin (panel admin di 127.0.0.1:10000, webmin.riau.ai): "auto" = ON di
+# Kaggle. Konfigurasi + snapshot data OmniRoute/Webmin disimpan di Supabase
+# Storage agar sesi notebook berikutnya memulihkan keadaan terakhir.
+WITH_WEBMIN="auto"
 # KAGGLE_ENV = sedang berjalan di notebook Kaggle (dideteksi atau --kaggle).
 KAGGLE_ENV=0
 # Layanan model lokal GPU: "auto" = aktif hanya pada --colab/--kaggle + NVIDIA GPU.
@@ -430,6 +453,11 @@ for arg in "$@"; do
     --with-docs)         WITH_DOCS=1 ;;
     --no-docs)           WITH_DOCS=0 ;;
     --with-pm2)          WITH_PM2=1 ;;
+    --with-omniroute)    WITH_OMNIROUTE=1 ;;
+    --no-omniroute)      WITH_OMNIROUTE=0 ;;
+    --with-webmin)       WITH_WEBMIN=1 ;;
+    --no-webmin)         WITH_WEBMIN=0 ;;
+    --no-watchdog)       KELASKA_WATCHDOG=0 ;;
     --with-playwright)   WITH_PLAYWRIGHT=1 ;;
     --full|--with-dev-tools) WITH_BUILD=1; WITH_PLAYWRIGHT=1 ;;
     --fast)              FAST_BUILD=1 ;;
@@ -487,6 +515,15 @@ if [[ "$WITH_KAGGLE" -eq 1 || -d /kaggle || -n "${KAGGLE_KERNEL_RUN_TYPE:-}" ]];
 fi
 if [[ "$WITH_COLAB" -eq 1 && "$WITH_KAGGLE" -eq 1 ]]; then
   warn "--colab + --kaggle: feature flag fork ikut ON karena --colab; --kaggle hanya menambah perilaku Kaggle (port, systemd, --gpu-dir)."
+fi
+# OmniRoute default ON di Kaggle: ingress omniroute.riau.ai berada di tunnel
+# yang dimiliki host notebook ini, dan sesi baru harus langsung bisa membuka
+# dashboard-nya. Host lain tetap opt-in (--with-omniroute).
+if [[ "$WITH_OMNIROUTE" == "auto" ]]; then
+  if [[ "$KAGGLE_ENV" -eq 1 ]]; then WITH_OMNIROUTE=1; else WITH_OMNIROUTE=0; fi
+fi
+if [[ "$WITH_WEBMIN" == "auto" ]]; then
+  if [[ "$KAGGLE_ENV" -eq 1 ]]; then WITH_WEBMIN=1; else WITH_WEBMIN=0; fi
 fi
 # Bobot model di Kaggle: /kaggle/working adalah output notebook (kuota 20 GB),
 # jadi nilai itu hanya default — user bisa memilih /kaggle/temp lewat --gpu-dir.
@@ -1069,6 +1106,9 @@ if [[ "$ASSUME_YES" -ne 1 ]]; then
   if [[ "$WITH_BUILD" -eq 1 ]]; then echo "  - jalankan build produksi Bun"; fi
   if [[ "$FAST_BUILD" -eq 1 ]]; then echo "  - mode cepat: typecheck Next.js + minifikasi UMD/CJS dilewati"; fi
   if [[ "$WITH_PM2" -eq 1 ]]; then echo "  - instal PM2 via Bun + jalankan aplikasi standalone"; fi
+  if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
+    echo "  - jalankan OmniRoute non-headless di 127.0.0.1:20128 (dashboard + login)"
+  fi
   if [[ "$WITH_COLAB" -eq 1 ]]; then
     if [[ "$WITH_GPU" -eq 1 ]]; then
       echo "  - preset Colab: produksi (build + PM2) + semua feature flag ON (workbench opt-in) + layanan GPU media lokal"
@@ -1779,20 +1819,9 @@ if (changed) {
   fi
 
   LANGKAH="verifikasi dependensi"
-  # Dua verifikasi ini independen (vendor bundle vs kontrak engine): jalankan
-  # bersamaan supaya tidak saling menunggu.
-  info "Verifikasi vendor bundle PPTX + kontrak engine (paralel)..."
-  _vendor_rc=0
-  _engine_rc=0
-  as_owner "$BUN_BIN" scripts/assert-vendor-maic-importer.mjs &
-  _vendor_pid=$!
-  as_owner "$BUN_BIN" scripts/check-node-engine-contract.mjs &
-  _engine_pid=$!
-  wait "$_vendor_pid" || _vendor_rc=$?
-  wait "$_engine_pid" || _engine_rc=$?
-  [[ "$_vendor_rc" -eq 0 ]] || fail "Vendor bundle PPTX tidak valid (lihat pesan di atas)."
-  [[ "$_engine_rc" -eq 0 ]] || fail "Kontrak engine Node tidak terpenuhi (lihat pesan di atas)."
-  unset _vendor_pid _engine_pid _vendor_rc _engine_rc
+  info "Verifikasi kontrak engine..."
+  as_owner "$BUN_BIN" scripts/check-node-engine-contract.mjs ||
+    fail "Kontrak engine Node tidak terpenuhi (lihat pesan di atas)."
   preset_mark "bun install selesai"
 
   LANGKAH="bootstrap skema database"
@@ -3396,6 +3425,430 @@ else
   info "Lewati PM2 (pakai --with-pm2 untuk produksi via PM2)."
 fi
 
+# ======================== 10b. OmniRoute (omniroute.riau.ai, non-headless)
+# ---------------------------------------------------------------------------
+# Persistensi sesi: OmniRoute (SQLite + secret) dan Webmin (/etc/webmin)
+# di-snapshot ke Supabase Storage. Kaggle menghapus /kaggle/working dan /etc
+# saat sesi berakhir, jadi tanpa snapshot provider/client key OmniRoute dan
+# konfigurasi Webmin hilang. `scripts/session-persist.py` juga bisa dipanggil
+# manual: `python3 scripts/session-persist.py status`.
+PERSIST_LOOP_STARTED=0
+persist_script_ok() {
+  [[ -f "$ROOT_DIR/scripts/session-persist.py" ]] && command -v python3 >/dev/null 2>&1
+}
+persist_supabase_ok() {
+  local url key
+  url="$(env_get .env.local SUPABASE_URL)"
+  [[ -n "$url" ]] || url="$(env_get .env.local NEXT_PUBLIC_SUPABASE_URL)"
+  [[ -n "$url" ]] || url="${SUPABASE_URL:-}"
+  key="$(env_get .env.local SUPABASE_SERVICE_ROLE_KEY)"
+  [[ -n "$key" ]] || key="$(env_get .env.local SUPABASE_SECRET_KEY)"
+  [[ -n "$key" ]] || key="$(env_get .env.local SUPABASE_SERVICE_KEY)"
+  [[ -n "$key" ]] || key="${SUPABASE_SERVICE_ROLE_KEY:-}"
+  [[ -n "$url" && -n "$key" ]]
+}
+persist_run() {
+  python3 "$ROOT_DIR/scripts/session-persist.py" "$@"
+}
+persist_start_loop() {
+  [[ "$PERSIST_LOOP_STARTED" -eq 1 ]] && return 0
+  [[ "$WITH_SERVER_START" -eq 1 ]] || return 0
+  persist_script_ok || return 0
+  persist_supabase_ok || {
+    info "Snapshot sesi dilewati: SUPABASE_URL + service-role key tidak diset."
+    return 0
+  }
+  local log="${KELASKA_PERSIST_LOG:-$ROOT_DIR/data/session-persist.log}"
+  local omni_dir="${OMNI_DATA:-${KELASKA_OMNIROUTE_DATA:-/kaggle/working/omniroute-data}}"
+  local interval="${KELASKA_PERSIST_INTERVAL:-300}"
+  mkdir -p "$(dirname "$log")" 2>/dev/null || log="/tmp/session-persist.log"
+  pkill -f 'session-persist[.]py loop' 2>/dev/null || true
+  if command -v setsid >/dev/null 2>&1; then
+    setsid nohup env KELASKA_OMNIROUTE_DATA="$omni_dir" \
+      python3 "$ROOT_DIR/scripts/session-persist.py" loop --interval "$interval" \
+      >>"$log" 2>&1 </dev/null &
+  else
+    nohup env KELASKA_OMNIROUTE_DATA="$omni_dir" \
+      python3 "$ROOT_DIR/scripts/session-persist.py" loop --interval "$interval" \
+      >>"$log" 2>&1 </dev/null &
+  fi
+  sleep 1
+  pgrep -f 'session-persist[.]py loop' | tail -1 >"$ROOT_DIR/data/session-persist.pid" 2>/dev/null || true
+  PERSIST_LOOP_STARTED=1
+  info "Snapshot sesi aktif: OmniRoute + Webmin -> Supabase setiap ${interval}s (${log})."
+}
+
+# Watchdog: PM2 mengawasi app, tetapi OmniRoute, Webmin, konektor cloudflared,
+# dan loop snapshot adalah proses terpisah. Satu crash tidak boleh mematikan
+# omniroute.riau.ai/webmin.riau.ai sampai sesi berakhir.
+persist_start_watchdog() {
+  [[ "${KELASKA_WATCHDOG:-1}" == "0" ]] && { info "Watchdog sesi dimatikan (KELASKA_WATCHDOG=0)."; return 0; }
+  [[ "$WITH_SERVER_START" -eq 1 ]] || return 0
+  local script="$ROOT_DIR/scripts/session-watchdog.sh"
+  [[ -f "$script" ]] || return 0
+  local log="${KELASKA_WATCHDOG_LOG:-$ROOT_DIR/data/session-watchdog.log}"
+  mkdir -p "$(dirname "$log")" 2>/dev/null || log="/tmp/session-watchdog.log"
+  pkill -f 'session-watchdog[.]sh' 2>/dev/null || true
+  if command -v setsid >/dev/null 2>&1; then
+    setsid nohup bash "$script" >>"$log" 2>&1 </dev/null &
+  else
+    nohup bash "$script" >>"$log" 2>&1 </dev/null &
+  fi
+  sleep 1
+  pgrep -f 'session-watchdog[.]sh' | tail -1 >"$ROOT_DIR/data/session-watchdog.pid" 2>/dev/null || true
+  info "Watchdog sesi aktif: OmniRoute, Webmin, cloudflared, snapshot (${KELASKA_WATCHDOG_INTERVAL:-60}s)."
+}
+
+# Gateway dijalankan dari artifact dataset (bukan `npm install` di sesi dingin)
+# dengan dashboard aktif: `/` -> `/dashboard` -> `/login`. Data dir di
+# /kaggle/working bertahan antar sesi notebook, jadi provider dan client key
+# yang dibuat lewat dashboard tidak hilang saat sesi berikutnya dimulai.
+if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
+  LANGKAH="omniroute: gateway"
+  OMNI_PORT="${KELASKA_OMNIROUTE_PORT:-20128}"
+  [[ "$OMNI_PORT" =~ ^[0-9]+$ ]] || OMNI_PORT=20128
+  OMNI_DIR="${KELASKA_OMNIROUTE_DIR:-/kaggle/temp/omniroute}"
+  OMNI_DATASET="${KELASKA_OMNIROUTE_DATASET:-akjdev/kelaska-omniroute}"
+  OMNI_PIN="$(tr -d '[:space:]' < deploy/omniroute.version 2>/dev/null || true)"
+  if [[ -n "${KELASKA_OMNIROUTE_DATA:-}" ]]; then
+    OMNI_DATA="$KELASKA_OMNIROUTE_DATA"
+  elif [[ "$KAGGLE_ENV" -eq 1 && -d /kaggle/working && -w /kaggle/working ]]; then
+    OMNI_DATA="/kaggle/working/omniroute-data"
+  else
+    OMNI_DATA="${GPU_DIR}/omniroute-data"
+  fi
+  OMNI_LOG="${KELASKA_OMNIROUTE_LOG:-${GPU_DIR}/logs/omniroute.log}"
+  if ! mkdir -p "$(dirname "$OMNI_LOG")" 2>/dev/null; then
+    OMNI_LOG="${OMNI_DATA}/omniroute.log"
+  fi
+  OMNI_READY=0
+  OMNI_STARTED=0
+
+  omni_health() {
+    curl -fsS --max-time 5 "http://127.0.0.1:${OMNI_PORT}/api/monitoring/health" >/dev/null 2>&1
+  }
+  omni_dashboard() {
+    local code
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+      "http://127.0.0.1:${OMNI_PORT}/" 2>/dev/null || true)"
+    [[ "$code" == 2?? || "$code" == 3?? ]]
+  }
+  # The tree only counts as ready when the runtime and the dependencies the
+  # server imports at startup are present. `node_modules/omniroute/package.json`
+  # alone is not enough: an interrupted extraction leaves it in place while
+  # `ws` (and most of the tree) is still missing, and the gateway then crashes
+  # on its first request instead of failing loudly here.
+  omni_tree_complete() {
+    local dir="$1" required
+    [[ -f "$dir/node" ]] || return 1
+    for required in \
+      node_modules/omniroute/package.json \
+      node_modules/omniroute/bin/omniroute.mjs \
+      node_modules/ws/package.json \
+      node_modules/tsx/package.json \
+      node_modules/better-sqlite3/package.json; do
+      [[ -e "$dir/$required" ]] || return 1
+    done
+  }
+  omni_artifact_ok() {
+    omni_tree_complete "$OMNI_DIR"
+  }
+  # Extract/copy into `<dir>.new`, prove the result complete, and only then
+  # swap it in. A killed installer (Kaggle stops the cell) must never leave a
+  # half-populated tree that the next run mistakes for a finished artifact.
+  omni_swap_tree() {
+    local staging="$1"
+    rm -rf "$OMNI_DIR"
+    mv "$staging" "$OMNI_DIR"
+  }
+  omni_extract_bin() {
+    local archive="$1" staging="${OMNI_DIR}.new" expected actual
+    # A truncated download must be rejected before it can replace a good tree;
+    # the pipeline below would otherwise hide tar's non-zero status behind wc.
+    tar -tzf "$archive" >/dev/null 2>&1 || return 1
+    expected="$(tar -tzf "$archive" | wc -l)"
+    # A gzipped ~3 GB tree has ~166k entries; anything tiny is not this archive.
+    [[ "$expected" -gt 1000 ]] || return 1
+    rm -rf "$staging"
+    mkdir -p "$staging" || return 1
+    if ! tar -xzf "$archive" -C "$staging"; then
+      rm -rf "$staging"
+      return 1
+    fi
+    actual="$(find "$staging" 2>/dev/null | wc -l)"
+    if [[ "$actual" -lt "$expected" ]]; then
+      rm -rf "$staging"
+      warn "Ekstraksi OmniRoute tidak lengkap (${actual}/${expected} entri)."
+      return 1
+    fi
+    if ! omni_tree_complete "$staging"; then
+      rm -rf "$staging"
+      warn "Artifact OmniRoute tidak lengkap (dependency runtime hilang)."
+      return 1
+    fi
+    omni_swap_tree "$staging"
+  }
+  omni_copy_tree() {
+    local source="$1" staging="${OMNI_DIR}.new"
+    rm -rf "$staging"
+    mkdir -p "$staging" || return 1
+    if ! cp -a "$source/." "$staging/"; then
+      rm -rf "$staging"
+      return 1
+    fi
+    if ! omni_tree_complete "$staging"; then
+      rm -rf "$staging"
+      warn "Artifact OmniRoute tidak lengkap (dependency runtime hilang)."
+      return 1
+    fi
+    omni_swap_tree "$staging"
+  }
+
+  if ! omni_artifact_ok; then
+    info "Menyiapkan artifact OmniRoute (pin: ${OMNI_PIN:-?}) di ${OMNI_DIR}..."
+    mkdir -p "$OMNI_DIR"
+    OMNI_ARCHIVE=""
+    OMNI_TREE=""
+    for candidate in /kaggle/input/*/omniroute.bin /kaggle/input/*/omniroute.tar.gz \
+      /kaggle/input/*/omniroute.tgz /kaggle/input/*/omniroute.tar; do
+      [[ -f "$candidate" ]] && { OMNI_ARCHIVE="$candidate"; break; }
+    done
+    if [[ -z "$OMNI_ARCHIVE" ]]; then
+      for candidate in /kaggle/input/*/omniroute/node_modules/omniroute/package.json; do
+        if [[ -f "$candidate" ]]; then
+          OMNI_TREE="$(cd "$(dirname "$candidate")/../.." && pwd)"
+          break
+        fi
+      done
+    fi
+    if [[ -n "$OMNI_ARCHIVE" ]]; then
+      omni_extract_bin "$OMNI_ARCHIVE" || warn "Gagal mengekstrak ${OMNI_ARCHIVE}."
+    elif [[ -n "$OMNI_TREE" ]]; then
+      omni_copy_tree "$OMNI_TREE" || warn "Gagal menyalin artifact ${OMNI_TREE}."
+    elif command -v kaggle >/dev/null 2>&1; then
+      OMNI_TMP="$(mktemp -d)"
+      info "Mengunduh artifact OmniRoute dari dataset ${OMNI_DATASET} (~850 MB)..."
+      if kaggle datasets download -d "$OMNI_DATASET" -p "$OMNI_TMP" >"$OMNI_TMP/download.log" 2>&1; then
+        for _zip in "$OMNI_TMP"/*.zip; do
+          [[ -f "$_zip" ]] || continue
+          unzip -q -o "$_zip" -d "$OMNI_TMP/unpacked" >>"$OMNI_TMP/download.log" 2>&1 || true
+        done
+        unset _zip
+        OMNI_ARCHIVE="$(find "$OMNI_TMP" -name 'omniroute.bin' -type f -print -quit 2>/dev/null || true)"
+        if [[ -z "$OMNI_ARCHIVE" ]]; then
+          _pkg="$(find "$OMNI_TMP" -path '*/omniroute/node_modules/omniroute/package.json' -type f -print -quit 2>/dev/null || true)"
+          if [[ -n "$_pkg" ]]; then OMNI_TREE="$(cd "$(dirname "$_pkg")/../.." && pwd)"; fi
+          unset _pkg
+        fi
+        if [[ -n "$OMNI_ARCHIVE" ]]; then
+          omni_extract_bin "$OMNI_ARCHIVE" || warn "Gagal mengekstrak artifact unduhan."
+        elif [[ -n "$OMNI_TREE" ]]; then
+          omni_copy_tree "$OMNI_TREE" || warn "Gagal menyalin artifact unduhan."
+        fi
+      else
+        warn "Unduhan dataset OmniRoute gagal: $(tail -n 1 "$OMNI_TMP/download.log" 2>/dev/null || true)"
+      fi
+      rm -rf "$OMNI_TMP" || true
+    else
+      warn "Artifact OmniRoute tidak ditemukan dan CLI kaggle tidak tersedia."
+    fi
+  fi
+
+  if omni_artifact_ok; then
+    OMNI_READY=1
+    OMNI_TERPASANG="$(sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' \
+      "$OMNI_DIR/node_modules/omniroute/package.json" 2>/dev/null | head -1 || true)"
+    if [[ -n "$OMNI_PIN" && -n "$OMNI_TERPASANG" && "$OMNI_TERPASANG" != "$OMNI_PIN" ]]; then
+      warn "OmniRoute v${OMNI_TERPASANG} berbeda dari pin v${OMNI_PIN} di deploy/omniroute.version; segarkan dataset artifact."
+    fi
+
+    # Artifact lama bisa membawa data/ terkonfigurasi. Seed ke data dir
+    # persisten sekali, supaya provider/key tidak hilang di sesi berikutnya.
+    if [[ -f "$OMNI_DIR/data/storage.sqlite" && ! -f "$OMNI_DATA/storage.sqlite" ]]; then
+      mkdir -p "$OMNI_DATA"
+      cp -a "$OMNI_DIR/data/." "$OMNI_DATA/" || warn "Gagal menyalin data artifact OmniRoute."
+    fi
+    mkdir -p "$OMNI_DATA" "$(dirname "$OMNI_LOG")"
+    chmod 700 "$OMNI_DATA" 2>/dev/null || true
+
+    # Sesi baru: pulihkan SQLite + secret terakhir dari Supabase sebelum
+    # OmniRoute dijalankan. Bila belum ada snapshot, artifact/local tetap dipakai.
+    if ! omni_health && persist_script_ok && persist_supabase_ok; then
+      if persist_run restore omniroute --dest "$OMNI_DATA"; then
+        info "Data OmniRoute dipulihkan dari snapshot Supabase."
+      else
+        info "Belum ada snapshot OmniRoute; memakai data artifact/lokal."
+      fi
+    fi
+
+    omni_secret() {
+      local file="$1" envname="$2" value=""
+      if [[ -n "${!envname:-}" ]]; then
+        value="${!envname}"
+      elif [[ -s "$file" ]]; then
+        value="$(cat "$file")"
+      else
+        value="$(openssl rand -base64 48)"
+        (umask 077; printf '%s' "$value" >"$file")
+      fi
+      chmod 600 "$file" 2>/dev/null || true
+      printf '%s' "$value"
+    }
+    OMNI_JWT="$(omni_secret "$OMNI_DATA/jwt.secret" KELASKA_OMNIROUTE_JWT_SECRET)"
+    OMNI_APPSECRET="$(omni_secret "$OMNI_DATA/api_key.secret" KELASKA_OMNIROUTE_API_KEY_SECRET)"
+    if [[ -n "${KELASKA_OMNIROUTE_INITIAL_PASSWORD:-}" ]]; then
+      OMNI_PW="$KELASKA_OMNIROUTE_INITIAL_PASSWORD"
+    elif [[ -s "$OMNI_DATA/admin-password" ]]; then
+      OMNI_PW="$(cat "$OMNI_DATA/admin-password")"
+    else
+      OMNI_PW="$(openssl rand -base64 24)"
+      (umask 077; printf '%s' "$OMNI_PW" >"$OMNI_DATA/admin-password")
+    fi
+    chmod 600 "$OMNI_DATA/admin-password" 2>/dev/null || true
+
+    if omni_health && omni_dashboard; then
+      OMNI_STARTED=1
+      info "OmniRoute sudah berjalan (non-headless) di 127.0.0.1:${OMNI_PORT}."
+    elif [[ "$WITH_SERVER_START" -ne 1 ]]; then
+      info "OmniRoute: artifact siap; start dilewati (--no-start)."
+    else
+      # Instance lama bisa headless (dari versi installer sebelumnya); matikan
+      # dulu supaya dashboard `/` hidup di port yang sama.
+      if omni_health; then
+        info "OmniRoute lama berjalan headless; me-restart ke mode dashboard..."
+        if [[ -s "$OMNI_DATA/omniroute.pid" ]]; then
+          kill "$(cat "$OMNI_DATA/omniroute.pid")" 2>/dev/null || true
+        fi
+        pkill -f "${OMNI_DIR}/node_modules/omniroute/bin/omniroute.mjs serve" 2>/dev/null || true
+        for _ in {1..30}; do
+          if ! omni_health; then break; fi
+          sleep 1
+        done
+      fi
+      if ! env DATA_DIR="$OMNI_DATA" JWT_SECRET="$OMNI_JWT" API_KEY_SECRET="$OMNI_APPSECRET" \
+        "$OMNI_DIR/node" "$OMNI_DIR/node_modules/omniroute/bin/omniroute.mjs" \
+        setup --password "$OMNI_PW" --non-interactive >>"$OMNI_LOG" 2>&1; then
+        warn "Gagal menyetel password admin OmniRoute; dashboard bisa menolak login."
+      fi
+      info "Menjalankan OmniRoute (non-headless) di 127.0.0.1:${OMNI_PORT}..."
+      (
+        umask 077
+        nohup env -u OMNIROUTE_HEADLESS \
+          DATA_DIR="$OMNI_DATA" \
+          REQUIRE_API_KEY=true \
+          OMNIROUTE_SERVER_HOST=127.0.0.1 \
+          PORT="$OMNI_PORT" \
+          NODE_ENV=production \
+          JWT_SECRET="$OMNI_JWT" \
+          API_KEY_SECRET="$OMNI_APPSECRET" \
+          "$OMNI_DIR/node" "$OMNI_DIR/node_modules/omniroute/bin/omniroute.mjs" \
+          serve --port "$OMNI_PORT" --no-open --no-tray \
+          >>"$OMNI_LOG" 2>&1 </dev/null &
+        echo $! >"$OMNI_DATA/omniroute.pid"
+      )
+      info "Menunggu OmniRoute siap di port ${OMNI_PORT} (maks 240 detik)..."
+      for _ in {1..240}; do
+        if omni_health; then OMNI_STARTED=1; break; fi
+        sleep 1
+      done
+      if [[ "$OMNI_STARTED" -eq 1 ]]; then
+        if omni_dashboard; then
+          info "OmniRoute siap: http://127.0.0.1:${OMNI_PORT}/ (login; password: ${OMNI_DATA}/admin-password)"
+        else
+          warn "OmniRoute sehat tetapi dashboard belum merespons di /; cek ${OMNI_LOG}."
+        fi
+      else
+        warn "OmniRoute belum merespons di port ${OMNI_PORT}. Log: ${OMNI_LOG}"
+        tail -n 20 "$OMNI_LOG" >&2 2>/dev/null || true
+      fi
+    fi
+  else
+    warn "Artifact OmniRoute tidak siap — gateway dilewati (omniroute.riau.ai tetap 502)."
+  fi
+fi
+
+# ======================== 10c. Webmin (webmin.riau.ai, Kaggle default ON)
+# Webmin menyimpan konfigurasi di /etc/webmin dan autentikasi lewat
+# /etc/shadow. Snapshot /etc/webmin dipulihkan dari Supabase; password root
+# disimpan di .env.local dan diterapkan ulang setelah restore.
+if [[ "$WITH_WEBMIN" -eq 1 ]]; then
+  LANGKAH="webmin: panel admin"
+  WEBMIN_PORT="${KELASKA_WEBMIN_PORT:-10000}"
+  [[ "$WEBMIN_PORT" =~ ^[0-9]+$ ]] || WEBMIN_PORT=10000
+  WEBMIN_READY=0
+  WEBMIN_USER="$(env_get .env.local KELASKA_WEBMIN_ROOT_USER)"
+  [[ -n "$WEBMIN_USER" ]] || WEBMIN_USER="root"
+  WEBMIN_PASS="$(env_get .env.local KELASKA_WEBMIN_ROOT_PASSWORD)"
+  if [[ -z "$WEBMIN_PASS" ]]; then
+    WEBMIN_PASS="$(openssl rand -hex 16)"
+    set_env_value .env.local KELASKA_WEBMIN_ROOT_USER "$WEBMIN_USER"
+    set_env_value .env.local KELASKA_WEBMIN_ROOT_PASSWORD "$WEBMIN_PASS"
+    info "Password Webmin dibuat dan disimpan di .env.local (mode 600)."
+  fi
+
+  if [[ ! -f /usr/share/webmin/miniserv.pl ]]; then
+    info "Memasang Webmin (repo resmi, stable)..."
+    if command -v apt-get >/dev/null 2>&1; then
+      if curl -fsSL --max-time 120 \
+        https://raw.githubusercontent.com/webmin/webmin/master/webmin-setup-repo.sh \
+        -o /tmp/webmin-setup-repo.sh \
+        && bash /tmp/webmin-setup-repo.sh --stable -f >>/tmp/webmin-install.log 2>&1 \
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends webmin \
+          >>/tmp/webmin-install.log 2>&1; then
+        info "Webmin terpasang."
+      else
+        warn "Instalasi Webmin gagal; lihat /tmp/webmin-install.log."
+      fi
+    else
+      warn "apt-get tidak tersedia — Webmin tidak bisa dipasang di host ini."
+    fi
+  fi
+
+  if [[ -f /usr/share/webmin/miniserv.pl ]]; then
+    if persist_script_ok && persist_supabase_ok; then
+      if persist_run restore webmin; then
+        info "Konfigurasi Webmin dipulihkan dari snapshot Supabase."
+      else
+        info "Belum ada snapshot Webmin; memakai konfigurasi baru."
+      fi
+    fi
+    # Snapshot membawa port lama; samakan dengan port yang diminta.
+    if [[ "$WEBMIN_PORT" != "10000" && -f /etc/webmin/miniserv.conf ]]; then
+      sed -i -E "s|^(port|listen)=.*|\1=${WEBMIN_PORT}|" /etc/webmin/miniserv.conf 2>/dev/null || true
+    fi
+    if printf '%s:%s\n' "$WEBMIN_USER" "$WEBMIN_PASS" | chpasswd 2>/dev/null; then
+      info "Password Webmin diterapkan untuk ${WEBMIN_USER}."
+    else
+      warn "Gagal menerapkan password Webmin untuk ${WEBMIN_USER}."
+    fi
+    if [[ -x /etc/init.d/webmin ]]; then
+      /etc/init.d/webmin restart >>/tmp/webmin-service.log 2>&1 \
+        || warn "Webmin restart gagal; cek /tmp/webmin-service.log."
+    else
+      nohup /usr/share/webmin/miniserv.pl /etc/webmin/miniserv.conf \
+        >>/var/webmin/miniserv.log 2>&1 </dev/null &
+    fi
+    info "Menunggu Webmin siap di port ${WEBMIN_PORT}..."
+    for _ in {1..60}; do
+      if curl -ksS --max-time 2 "https://127.0.0.1:${WEBMIN_PORT}/" >/dev/null 2>&1; then
+        WEBMIN_READY=1
+        break
+      fi
+      sleep 1
+    done
+    if [[ "$WEBMIN_READY" -eq 1 ]]; then
+      info "Webmin siap: https://webmin.riau.ai/ (user: ${WEBMIN_USER}; password di .env.local)."
+    else
+      warn "Webmin belum merespons di port ${WEBMIN_PORT}; cek /var/webmin/miniserv.error."
+    fi
+  fi
+fi
+
+# Snapshot loop: satu proses untuk OmniRoute + Webmin. Aman dipanggil walau
+# salah satu layanan dimatikan (snapshot yang tidak ada dilewati).
+persist_start_loop
+persist_start_watchdog
+
 # ============================================================ 11. Dev server (opsional)
 DEV_PORT=""
 DEV_STARTED=0
@@ -3515,11 +3968,6 @@ if [[ "$WITH_POSTGRES" -eq 1 ]]; then
     warn "Postgres ${PG_MAJOR} tidak merespons — cek: sudo systemctl status postgresql"
   fi
 fi
-if [[ -f public/vendor/maic-importer/index.js ]]; then
-  info "  Vendor PPTX: OK"
-else
-  warn "Vendor PPTX hilang — jalankan: bun run build:packages"
-fi
 if command -v ffmpeg >/dev/null 2>&1; then
   info "  ffmpeg: OK"
 else
@@ -3571,6 +4019,23 @@ if [[ "$WITH_PM2" -eq 1 ]]; then
   else
     warn "PM2 tidak menjalankan kelaska — cek sebagai ${PM2_USER}: pm2 list && pm2 logs kelaska"
   fi
+fi
+if [[ "$WITH_OMNIROUTE" -eq 1 ]]; then
+  if [[ "${OMNI_STARTED:-0}" -eq 1 ]] || { [[ -n "${OMNI_PORT:-}" ]] && omni_health; }; then
+    info "  OmniRoute: OK (non-headless; http://127.0.0.1:${OMNI_PORT}, password: ${OMNI_DATA}/admin-password)"
+  else
+    warn "OmniRoute tidak berjalan — cek ${OMNI_LOG:-log OmniRoute}."
+  fi
+fi
+if [[ "$WITH_WEBMIN" -eq 1 ]]; then
+  if [[ "${WEBMIN_READY:-0}" -eq 1 ]]; then
+    info "  Webmin: OK (https://webmin.riau.ai/, port ${WEBMIN_PORT:-10000})"
+  else
+    warn "Webmin tidak merespons — cek /var/webmin/miniserv.error."
+  fi
+fi
+if pgrep -f 'session-watchdog[.]sh' >/dev/null 2>&1; then
+  info "  Watchdog: OK (OmniRoute/Webmin/cloudflared/snapshot; log: data/session-watchdog.log)"
 fi
 if [[ -f openmaic.yml ]]; then
   info "  Model config: openmaic.yml (secret tetap di .env.local, dirujuk \${VAR})"

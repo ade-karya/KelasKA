@@ -2,8 +2,10 @@
  * Bring-your-own-key onboarding calls. Kept pure so the static SPA can test
  * the compare-and-swap sequence without a browser or the session app.
  *
- * The provider list mirrors `lib/config/api-key-onboarding.ts` in the app; both
- * must stay in sync (id/preset/defaultModel are sent to /api/model-config).
+ * The core provider list mirrors `lib/config/api-key-onboarding.ts` in the app;
+ * both must stay in sync (id/preset/defaultModel are sent to /api/model-config).
+ * A deployment-specific entry may be added here only: the server accepts any
+ * preset it knows, and `openai-compatible` carries its own endpoint.
  */
 
 export interface OnboardingProvider {
@@ -12,6 +14,10 @@ export interface OnboardingProvider {
   name: string;
   signupUrl: string;
   defaultModel: string;
+  /** A custom endpoint (`openai-compatible` presets require one). */
+  baseUrl?: string;
+  /** Every chat model the endpoint serves, offered as a picker. */
+  models?: readonly string[];
 }
 
 export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] = [
@@ -42,6 +48,84 @@ export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] = [
     name: 'CrowLLM',
     signupUrl: 'https://crowllm.com',
     defaultModel: 'gpt-5.6-sol:free',
+  },
+  {
+    id: 'onboarding-riau',
+    preset: 'openai-compatible',
+    name: 'Riau AI Gateway',
+    signupUrl: 'https://llm.riau.ai',
+    baseUrl: 'https://llm.riau.ai/v1',
+    defaultModel: 'openai/gpt-6.2-astra',
+    // GET https://llm.riau.ai/v1/models — the gateway's whole chat catalogue,
+    // so every one of them can be assigned to llm/agent here.
+    models: [
+      'anthropic/claude-haiku-4-5@20251001',
+      'anthropic/claude-haiku-5-5',
+      'anthropic/claude-opus-4-5@20251101',
+      'anthropic/claude-opus-4-6@default',
+      'anthropic/claude-opus-4-7@default',
+      'anthropic/claude-opus-4-8@default',
+      'anthropic/claude-opus-5@default',
+      'anthropic/claude-opus-5-5@default',
+      'anthropic/claude-sonnet-4-6@default',
+      'anthropic/claude-sonnet-5@default',
+      'anthropic/claude-sonnet-5-5@default',
+      'google/gemini-3-flash-preview',
+      'google/gemini-3.1-flash-lite-preview',
+      'google/gemini-3.1-pro-preview',
+      'google/gemini-3.5-flash-lite',
+      'google/gemini-3.6-flash',
+      'google/gemini-3.8-flash',
+      'google/gemini-4-argon',
+      'google/gemini-4-hydrogen',
+      'google/gemini-4-neon',
+      'google/gemma-4-26b-a4b',
+      'google/gemma-4-31b',
+      'moonshotai/kimi-k3.1-pro',
+      'openai/gpt-5.4-2026-03-05',
+      'openai/gpt-5.4-mini-2026-03-17',
+      'openai/gpt-5.4-nano-2026-03-17',
+      'openai/gpt-5.5-2026-04-23',
+      'openai/gpt-5.6-luna',
+      'openai/gpt-5.6-sol',
+      'openai/gpt-5.6-terra',
+      'openai/gpt-6-astra',
+      'openai/gpt-6-luna',
+      'openai/gpt-6-sol',
+      'openai/gpt-6.1-sol',
+      'openai/gpt-6.2-astra',
+      'openai/gpt-6.2-sol',
+      'openai/gpt-oss-120b',
+      'xai/grok-4.5-0708',
+      'xai/grok-4.6',
+      'xai/grok-4.7',
+    ],
+  },
+  {
+    // Self-hosted OmniRoute on the Kaggle app node (`npm i omniroute`,
+    // packaged into the model dataset). Both the manifest provider block and
+    // this list carry the same stable `auto/*` ids; a provider-only model id
+    // (whatever the dashboard connected) is added to both when it should be
+    // selectable. `auto` is the balanced default: it routes across the
+    // connected providers and fails over inside the gateway.
+    id: 'onboarding-omniroute',
+    preset: 'openai-compatible',
+    name: 'OmniRoute',
+    signupUrl: 'https://omniroute.riau.ai',
+    baseUrl: 'https://omniroute.riau.ai/v1',
+    defaultModel: 'auto',
+    models: [
+      'auto',
+      'auto/chaos',
+      'auto/cheap',
+      'auto/coding',
+      'auto/fast',
+      'auto/lkgp',
+      'auto/offline',
+      'auto/smart',
+      'auto/subscription',
+      'auto/thrifty',
+    ],
   },
 ];
 
@@ -141,7 +225,16 @@ export async function onboardKey(
   const view = await fetchModelView(fetchImpl);
   const saved = await applyChange(
     view.revision,
-    { kind: 'provider', id: provider.id, preset: provider.preset, apiKey },
+    {
+      kind: 'provider',
+      id: provider.id,
+      preset: provider.preset,
+      apiKey,
+      // A custom endpoint and its catalogue travel with the first save: a
+      // `openai-compatible` provider without a base URL cannot be verified.
+      ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
+      ...(provider.models ? { models: [...provider.models] } : {}),
+    },
     fetchImpl,
   );
   if (!saved.ok) return { ok: false, message: saved.message };

@@ -7,7 +7,7 @@
 # runtime that built the native module, and produces a directory that is
 # uploaded as the `omniroute/` subfolder of the private Kaggle model dataset.
 # kelaska-gpu.py then only copies it to /kaggle/temp/omniroute and starts it
-# headless on 127.0.0.1:20128.
+# with its dashboard on 127.0.0.1:20128.
 #
 # Run this on a Linux x64 host; the runtime and native module must match the
 # Kaggle container (x86_64, glibc).

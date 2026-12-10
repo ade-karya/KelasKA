@@ -1,5 +1,10 @@
 # Static SPA shell (Vercel Hobby)
 
+> This directory is a standalone client-only shell, **not** the live
+> `https://kelaska-ui.vercel.app` static UI. That hostname serves the full app
+> built from the `deploy/vercel` branch (see `deploy/vercel/README.md`). The
+> shell has `/classes`; the live app has `/workspace` and no `/classes`.
+
 This is the **foundation** of the static UI, not the full app yet. It is a
 client-only Next.js static export (`output: 'export'`) that demonstrates the
 whole session seam end to end:
@@ -18,7 +23,12 @@ whole session seam end to end:
   prev/next, slide text and quiz questions from `GET /api/stages/:id`. Full
   narration/interactions still live in the main app.
 - `/onboarding/api-key` — the BYOK gate: CAS provider save → verify → assign
-  `llm`/`agent` slots, matching the main wizard's sequence.
+  `llm`/`agent` slots, matching the main wizard's sequence. The provider list
+  includes the `llm.riau.ai` gateway (`openai-compatible`,
+  `https://llm.riau.ai/v1`): the first save carries the base URL and the whole
+  40-model catalogue, and the model field becomes a picker. It also offers
+  `onboarding-omniroute` (`https://omniroute.riau.ai/v1`, default `auto` and
+  the stable `auto/*` ids) for the self-hosted gateway on the Kaggle node.
 - `/settings` — read-only model settings view (providers, key masks, slots).
 - `/login` and `/account` — Supabase Google sign-in and the app-cookie account
   view (`GET /api/auth/me`, `POST /api/auth/logout`), with pending-account and
@@ -39,7 +49,7 @@ top of the same `/api/*` seam.
 
 ```bash
 cd deploy/spa
-npm install
+npm ci                                                  # package-lock.json
 NODE_OPTIONS=--max-old-space-size=2048 npm run build   # → out/
 ```
 
@@ -47,10 +57,17 @@ Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` at build
 time — Next bakes `NEXT_PUBLIC_*` into the static bundle. Register
 `https://kelaska.riau.ai/` (the SPA root) as a Supabase Redirect URL.
 
-Vercel project: root directory `deploy/spa`, framework Next.js, output `out/`.
-There is no root `vercel.json` build command; the Worker provides all security
-headers, so none are configured here (`headers()` is unsupported by static
-export anyway).
+If this shell gets its own Vercel project: root directory `deploy/spa`,
+framework Next.js, output `out/`.
+`deploy/spa/vercel.json` pins `framework: nextjs` and resets
+`outputDirectory` to `null` (auto-detect). Do **not** set it to `out`: the
+Next.js builder then treats `out` as its distDir, looks for
+`out/routes-manifest.json` and fails every deploy with
+`[NEXT_NO_ROUTES_MANIFEST]` (the file only exists at
+`.next/routes-manifest.json`). A static export is deployed correctly when
+Vercel auto-detects `output: 'export'` itself. There is no repo-root
+`vercel.json` build command; the Worker provides all security headers, so none
+are configured here (`headers()` is unsupported by static export anyway).
 
 ## Worker prerequisites
 

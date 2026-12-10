@@ -1,0 +1,94 @@
+---
+title: Gambar ComfyUI
+description: Pembuatan gambar ComfyUI yang di-host sendiri. Penamaan workflow, node yang diperlukan, ekspor API, dan konfigurasi openmaic.yml.
+---
+
+[ComfyUI](https://github.com/comfyanonymous/ComfyUI) dapat dipakai sebagai penyedia pembuatan gambar mandiri di Kelas Kecerdasan Artifisial. Tidak diperlukan API key; Kelas Kecerdasan Artifisial memuat berkas JSON workflow dari `public/` dan mengirimkan prompt ke server ComfyUI Anda melalui REST API-nya.
+
+## 1. Deklarasikan ComfyUI di `openmaic.yml`
+
+ComfyUI berjalan di jaringan Anda sendiri, jadi ia dikonfigurasi oleh deployment alih-alih ditambahkan dari workspace browser. Deklarasikan di `openmaic.yml` dengan alamat server ComfyUI Anda dan tetapkan slot `image` padanya:
+
+```yaml title="openmaic.yml"
+providers:
+  comfyui:
+    preset: comfyui-image
+    baseUrl: http://host.docker.internal:8188
+
+slots:
+  image: comfyui
+```
+
+Karena penyedianya dideklarasikan oleh deployment, server ComfyUI di host atau di jaringan privat tidak memerlukan `ALLOW_LOCAL_NETWORKS`.
+
+## 2. Ekspor workflow Anda dalam format API
+
+Berkas JSON workflow harus memakai **format API ComfyUI** alih-alih format penyimpanan biasa:
+
+1. Di ComfyUI, buka **Settings** dan aktifkan **Dev Mode Options**.
+2. Klik **Save (API Format)** di bilah alat.
+3. Simpan berkas `.json` hasil ekspor ke direktori `public/` Kelas Kecerdasan Artifisial.
+
+> Tombol **Save** biasa menghasilkan format graf UI yang tidak memiliki struktur `inputs` node yang diharapkan REST API ComfyUI dan akan gagal saat runtime.
+
+## 3. Simpan dan beri nama berkas workflow
+
+Letakkan berkas JSON workflow di direktori `public/` Kelas Kecerdasan Artifisial (dengan Docker, tambahkan sebelum mem-build image atau mount berkas individual ke `/app/public/`):
+
+```text
+public/
+  comfyui-workflow.json          -> displays as "Workflow"
+  comfyui-anime-style.json       -> displays as "Anime Style"
+  comfyui-line-art.json          -> displays as "Line Art"
+  comfyui-portrait.json          -> displays as "Portrait"
+```
+
+Aturan penamaan:
+
+- Nama berkas harus diawali `comfyui-` atau mengandung `workflow` (tidak membedakan huruf besar-kecil) dan berakhiran `.json`.
+- Tanda hubung memisahkan kata-kata untuk nama tampilan yang ditunjukkan di UI.
+- Prefiks `comfyui-` dihapus otomatis (misalnya `comfyui-anime-style.json` muncul sebagai **Anime Style**).
+
+### Pemilihan workflow default
+
+Anda dapat memilih workflow aktif di **Settings → Image Generation** setelah ComfyUI dideklarasikan di `openmaic.yml`. Jika tidak ada workflow yang dipilih secara eksplisit, adaptor memakai berkas workflow pertama yang ditemukan di `public/` (urut abjad berdasarkan nama tampilan) alih-alih memerlukan nama berkas yang di-hardcode. Jika `public/` tidak mengandung berkas workflow yang cocok, pembuatan gagal dengan error yang meminta Anda menambahkannya.
+
+## 4. Node workflow yang diperlukan dan yang direkomendasikan
+
+Adaptor menemukan node berdasarkan judulnya (`_meta.title` di JSON hasil ekspor, dicocokkan tanpa membedakan huruf besar-kecil). Di ComfyUI, klik kanan sebuah node, pilih **Title**, dan masukkan nama persisnya.
+
+### Diperlukan
+
+| Judul Node | Tipe yang Direkomendasikan | Tujuan |
+| --- | --- | --- |
+| `Input Prompt` | `PrimitiveStringMultiline` | Menerima deskripsi gambar yang dihasilkan oleh Kelas Kecerdasan Artifisial |
+
+Jika `Input Prompt` tidak ditemukan, adaptor memakai node berjudul `String (Multiline - Prompt)` sebagai cadangan.
+
+### Direkomendasikan (ditambal otomatis jika ada)
+
+| Judul Node | Tipe yang Direkomendasikan | Tujuan |
+| --- | --- | --- |
+| `Width` | `PrimitiveInt` | Lebar keluaran dalam piksel, diturunkan dari rasio aspek yang diminta |
+| `Height` | `PrimitiveInt` | Tinggi keluaran dalam piksel, diturunkan dari rasio aspek yang diminta |
+| `KSampler` | `KSampler` | Mengacak `seed` pada setiap pembuatan agar keluarannya bervariasi |
+
+### Perilaku cadangan dimensi
+
+`Width` dan `Height` keduanya harus ada agar node dimensi eksplisit aktif. Jika satu atau keduanya tidak ada, adaptor memakai cadangan dengan menambal `width` dan `height` langsung pada node berjudul `Empty Flux 2 Latent` (mencatat peringatan jika hanya satu dari `Width`/`Height` yang ditemukan).
+
+### Menghubungkan node
+
+Hubungkan `Input Prompt` ke tempat teks prompt masuk ke pipeline Anda (biasanya input `text` dari `CLIPTextEncode`, atau node templat prompt), dan hubungkan `Width` dan `Height` ke node latent kosong Anda:
+
+```text
+[Input Prompt] -> CLIPTextEncode (text)
+[Width]        -> EmptyLatentImage (width)
+[Height]       -> EmptyLatentImage (height)
+```
+
+## Tips kinerja
+
+- **Nonaktifkan peningkat prompt LLM** di workflow ComfyUI Anda (misalnya, setel toggle peningkatan prompt apa pun ke `false`). Kelas Kecerdasan Artifisial sudah menghasilkan prompt gambar yang terperinci, dan satu putaran LLM ekstra di dalam ComfyUI dapat menambah menit per gambar.
+- **Pengacakan seed** ditangani otomatis setiap kali ada node berjudul `KSampler`.
+- **Dimensi keluaran** mengikuti rasio aspek yang diminta, hingga 1920 pada sisi mana pun (entri `imageSize` ComfyUI di `lib/media/image-providers.ts`). Permintaan dengan ukuran eksplisit di atas 1920 pada sisi mana pun ditolak.

@@ -12,7 +12,64 @@
 # reverse proxy strips one /tts and reaches 127.0.0.1:8001/tts/upload.
 # ComfyUI/FunASR/Ollama need only one prefix because their adapters append
 # paths like /prompt or /v1/audio/transcriptions directly.
+#
+# LLM gateway: llm.riau.ai is an OpenAI-compatible aggregator (chat only — it
+# has no image/TTS/embeddings endpoint, so ComfyUI/VoxCPM keep those slots).
+# `LLMRIAU_API_KEY` comes from KELASKA_ENV_B64 or the optional Colab Secret
+# KELASKA_LLMRIAU_API_KEY; without it kelaska-colab.py starts from
+# openmaic.colab.google.yml instead of this file (the ${VAR} interpolation is
+# fatal at boot, so a missing key must never reach this manifest).
 providers:
+  riau:
+    preset: openai-compatible
+    baseUrl: https://llm.riau.ai/v1
+    apiKey: ${LLMRIAU_API_KEY}
+    # The gateway's whole chat catalogue (GET /v1/models). Listing every id
+    # makes all of them selectable in both UIs: a deployment is authorized
+    # only for the models its provider block names (lib/server/model-config/
+    # model-authorization.ts), and the picker reads this list.
+    models:
+      - anthropic/claude-haiku-4-5@20251001
+      - anthropic/claude-haiku-5-5
+      - anthropic/claude-opus-4-5@20251101
+      - anthropic/claude-opus-4-6@default
+      - anthropic/claude-opus-4-7@default
+      - anthropic/claude-opus-4-8@default
+      - anthropic/claude-opus-5@default
+      - anthropic/claude-opus-5-5@default
+      - anthropic/claude-sonnet-4-6@default
+      - anthropic/claude-sonnet-5@default
+      - anthropic/claude-sonnet-5-5@default
+      - google/gemini-3-flash-preview
+      - google/gemini-3.1-flash-lite-preview
+      - google/gemini-3.1-pro-preview
+      - google/gemini-3.5-flash-lite
+      - google/gemini-3.6-flash
+      - google/gemini-3.8-flash
+      - google/gemini-4-argon
+      - google/gemini-4-hydrogen
+      - google/gemini-4-neon
+      - google/gemma-4-26b-a4b
+      - google/gemma-4-31b
+      - moonshotai/kimi-k3.1-pro
+      - openai/gpt-5.4-2026-03-05
+      - openai/gpt-5.4-mini-2026-03-17
+      - openai/gpt-5.4-nano-2026-03-17
+      - openai/gpt-5.5-2026-04-23
+      - openai/gpt-5.6-luna
+      - openai/gpt-5.6-sol
+      - openai/gpt-5.6-terra
+      - openai/gpt-6-astra
+      - openai/gpt-6-luna
+      - openai/gpt-6-sol
+      - openai/gpt-6.1-sol
+      - openai/gpt-6.2-astra
+      - openai/gpt-6.2-sol
+      - openai/gpt-oss-120b
+      - xai/grok-4.5-0708
+      - xai/grok-4.6
+      - xai/grok-4.7
+
   google:
     preset: google
     apiKey: ${GOOGLE_API_KEY}
@@ -41,14 +98,19 @@ providers:
       - llama3.2:3b
 
 slots:
+  # Classic home generation (course.* inherits `llm`) and the workspace agent
+  # both run on the gateway. Gemini stays the retry target for a gateway
+  # outage or an exhausted key.
   llm:
-    model: google:gemini-3.5-flash-lite
-    fallback: google:gemini-3.1-flash-lite
+    model: riau:openai/gpt-6.2-astra
+    fallback: google:gemini-3.5-flash-lite
   agent:
-    model: google:gemini-3.5-flash-lite
-    fallback: google:gemini-3.1-flash-lite
+    model: riau:openai/gpt-6.2-astra
+    fallback: google:gemini-3.5-flash-lite
   agent.title: ollama:llama3.2:3b
   asr: funasr
   tts: voxcpm
   image: comfyui
-  classroom: google:gemini-3.5-flash-lite
+  classroom:
+    model: riau:openai/gpt-6.2-astra
+    fallback: google:gemini-3.5-flash-lite

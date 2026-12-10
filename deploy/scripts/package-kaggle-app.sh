@@ -9,9 +9,10 @@ set -euo pipefail
 
 REPO="$(pwd)"
 OUT=""
+ARCHIVE=""
 
 usage() {
-  echo "Usage: $0 --out DIR [--repo DIR]" >&2
+  echo "Usage: $0 --out DIR [--repo DIR] [--archive FILE]" >&2
   exit 2
 }
 
@@ -23,6 +24,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --repo)
       REPO="${2:-}"
+      shift 2
+      ;;
+    --archive)
+      ARCHIVE="${2:-}"
       shift 2
       ;;
     -h | --help)
@@ -71,6 +76,22 @@ fi
 printf 'packaged %s\n' "$OUT"
 printf 'server.js sha256: %s\n' "$(sha256sum "$OUT/server.js" | cut -d' ' -f1)"
 printf 'size: %s\n' "$(du -sh "$OUT" | cut -f1)"
+
+if [[ -n "$ARCHIVE" ]]; then
+  # Single-file gzipped tar with the tree contents at its root. Kaggle's
+  # dataset processor unpacks archives by extension and drops versions that
+  # expand to many files (a 191 MB app.zip of 13.7k files was accepted on
+  # 2026-12-10 but never appeared in the dataset; the same bytes named .bin
+  # persist, like omniroute.bin). The kernel detects the compression by
+  # magic, extracts it into a staging dir and only then swaps it live.
+  mkdir -p "$(dirname "$ARCHIVE")"
+  tar -C "$OUT" -czf "$ARCHIVE" .
+  printf 'archive: %s (%s)\n' "$ARCHIVE" "$(du -h "$ARCHIVE" | cut -f1)"
+  echo "Upload the archive as <model-dataset>/app.bin (not both forms) and keep"
+  echo "the uncompressed $OUT directory out of the staging folder."
+fi
+
 echo
 echo "Next: upload this directory as <model-dataset>/app (kaggle datasets version -p DIR -m '...'),"
+echo "or the --archive file as <model-dataset>/app.bin,"
 echo "then set KELASKA_APP_MODE=1 and the APP_* secrets on the kernel."

@@ -16,7 +16,13 @@ import { roleHomePath } from '@/lib/server/auth/config';
 
 import { FullPageLoading } from './static-auth-gate';
 
-export function StaticHome({ workbench }: { readonly workbench: boolean }) {
+export function StaticHome({
+  workbench,
+  maxDocumentBytes,
+}: {
+  readonly workbench: boolean;
+  readonly maxDocumentBytes: number;
+}) {
   const { status, user } = useAuthSession();
   const router = useRouter();
   const home = user ? roleHomePath(user.role, workbench) : '/';
@@ -34,5 +40,9 @@ export function StaticHome({ workbench }: { readonly workbench: boolean }) {
   if (status === 'loading') return <FullPageLoading />;
   if (status === 'signed-out') return null;
   if (status === 'signed-in' && home !== '/') return null;
-  return workbench ? <WorkspaceEntry /> : <ClassicHomePage />;
+  return workbench ? (
+    <WorkspaceEntry />
+  ) : (
+    <ClassicHomePage maxDocumentBytes={maxDocumentBytes} />
+  );
 }

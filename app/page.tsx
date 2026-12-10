@@ -25,13 +25,19 @@ import { currentPageUser, homeForRole } from '@/lib/server/auth/guards';
 import { requireApiKeyPass } from '@/lib/server/auth/api-key-gate';
 import { WorkspaceEntry } from '@/components/workbench/WorkspaceEntry';
 import { StaticHome } from '@/components/static-ui/static-home';
+import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
 import { ClassicHomePage } from './classic-home';
 
 export default async function Page() {
   // The Vercel branch is a static export: no request cookies at build time.
   // The same role routing runs client-side after `/api/auth/me` answers.
   if (process.env.STATIC_UI === '1') {
-    return <StaticHome workbench={isWorkbenchEnabled()} />;
+    return (
+      <StaticHome
+        workbench={isWorkbenchEnabled()}
+        maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT}
+      />
+    );
   }
 
   // With accounts on, `/` is the student home. A teacher is sent to the
@@ -44,10 +50,11 @@ export default async function Page() {
     await requireApiKeyPass(user);
     const home = homeForRole(user.role);
     if (home !== '/') redirect(home);
-    return <ClassicHomePage />;
+    return <ClassicHomePage maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT} />;
   }
 
-  if (!isWorkbenchEntryEnabled()) return <ClassicHomePage />;
+  if (!isWorkbenchEntryEnabled())
+    return <ClassicHomePage maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT} />;
 
   return <WorkspaceEntry />;
 }

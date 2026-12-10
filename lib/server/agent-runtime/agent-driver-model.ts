@@ -3,6 +3,7 @@ import { getModelInfo } from '@/lib/ai/providers';
 import type { ProviderId } from '@/lib/types/provider';
 
 import { languageModelFor, slotLanguageModel } from '@/lib/server/model-config/llm';
+import { serverLanguageModelAdapter } from '@/lib/server/model-config/server-adapters';
 import {
   lookupSlot,
   savedProviderTarget,
@@ -394,9 +395,11 @@ export async function resolveAgentDriverModel(
   piModel.maxTokens = reservedOutputTokens;
   const capacity = (value: number | undefined) =>
     value !== undefined && Number.isFinite(value) && value >= 1 ? Math.floor(value) : undefined;
-  const fallback = resolution.fallbackRequirements?.some((check) => check.status === 'unmet')
-    ? undefined
-    : resolution.fallback;
+  const fallback =
+    serverLanguageModelAdapter(resolution.registryId) ||
+    resolution.fallbackRequirements?.some((check) => check.status === 'unmet')
+      ? undefined
+      : resolution.fallback;
   const fallbackInfo =
     fallback?.catalogue !== false && fallback?.modelId
       ? getModelInfo(fallback.registryId as ProviderId, fallback.modelId)

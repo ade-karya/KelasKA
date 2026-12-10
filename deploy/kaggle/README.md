@@ -209,7 +209,9 @@ stopping the GPU quota clock. A hard 11h40m backstop prevents an orphan.
 
 The proxy exposes:
 
-- `/health` — `{ok, ready, services}`; the Worker's cron reads this.
+- `/health` — `{ok, ready, services, app, omniroute}`; the Worker's cron reads
+  this. `app` gates `ready` in APP_MODE; `omniroute` is informational (the app
+  falls back to Gemini if the gateway dies).
 - `/comfyui/*` → `127.0.0.1:8188/*`
 - `/asr/*` → `127.0.0.1:8000/*`
 - `/tts/*` → `127.0.0.1:8001/*`
@@ -231,8 +233,28 @@ Extra Kaggle Secrets:
 
 - `KELASKA_APP_TUNNEL_TOKEN` — named tunnel for `app.kelaska.riau.ai`;
 - `KELASKA_ENV_B64` — `base64 -w0 .env.local` from the production checkout;
-- `KELASKA_OPENMAIC_YML_B64` — optional; without it the shipped
-  `openmaic.kaggle.yml` is used.
+- `KELASKA_LLMRIAU_API_KEY` — optional; the `llm.riau.ai` gateway key. It is
+  also accepted as `LLMRIAU_API_KEY` and as a line in `KELASKA_ENV_B64`; when
+  none of them is present the kernel writes `openmaic.kaggle.google.yml`
+  instead of the gateway manifest, so the app still boots keyless;
+- `KELASKA_OPENMAIC_YML_B64` — optional; overrides every shipped manifest;
+- the `KELASKA_OMNIROUTE_*` secrets — see the OmniRoute section below.
+
+`openmaic.kaggle.yml` is the gateway-first deployment: every chat slot
+(`llm`, `agent`, `classroom`) runs on `riau:openai/gpt-6.2-astra` with Gemini
+as the fallback, and the `riau` provider lists the gateway's whole chat
+catalogue so the classic home and the workspace settings can pick any of its
+40 models. The gateway is chat-only; image/TTS/ASR stay on ComfyUI, VoxCPM and
+FunASR. A model is selectable only when the provider block names it
+(`lib/server/model-config/model-authorization.ts`), so re-fetch
+`GET https://llm.riau.ai/v1/models` and update both deploy manifests plus the
+SPA list in `deploy/spa/lib/api-key.ts` when the catalogue changes.
+
+The kernel picks the manifest in this order: `KELASKA_OPENMAIC_YML_B64` when
+set, then `openmaic.kaggle.omniroute.yml` when OmniRoute is running and
+`OMNIROUTE_API_KEY` resolved, then `openmaic.kaggle.yml` when the riau key is
+present, and `openmaic.kaggle.google.yml` otherwise. `${VAR}` interpolation is
+fatal at boot, so a keyless node never receives a manifest that references it.
 
 The app is **not built in the kernel** (10–15 min on 2 vCPU). Build once with
 the PM2 app stopped, package, and upload the folder as `app/` inside the
@@ -254,6 +276,104 @@ configured GPU service answer, so the Worker never sends the first API call to
 a half-started session.
 
 Only flip `STATIC_UI_ENABLED=1` on the Worker after this mode is verified.
+
+## OmniRoute gateway (`omniroute.riau.ai`)
+
+APP_MODE also runs **OmniRoute** — the self-hosted, OpenAI-compatible AI router
+(`npm i omniroute`, currently pinned to the stable **3.8.54** in
+`deploy/omniroute.version`). It is the app's primary chat gateway: the kernel
+boots `openmaic.kaggle.omniroute.yml`, whose `llm`, `agent` and `classroom`
+slots point at `omniroute:auto` with Gemini as the fallback. The Vercel SPA
+offers the same endpoint as the `onboarding-omniroute` BYOK provider.
+
+A cold kernel must never `npm install` it (the production tree is ~3 GB plus a
+native better-sqlite3 build), so the package is installed **once** on a Linux
+x64 host and shipped in the private model dataset. The kernel only copies or
+extracts it to `/kaggle/temp/omniroute` and starts it with the dashboard on
+`127.0.0.1:20128`:
+
+```bash
+# on the operator host, from the repo root (Linux x64 — the Kaggle arch)
+bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
+  --archive /kaggle/temp/omniroute.bin
+# ship the configured providers/API keys with it
+bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
+  --data ~/.omniroute --archive /kaggle/temp/omniroute.bin
+```
+
+Upload the archive as `<model-dataset>/omniroute.bin` (a gzipped tar, despite
+the name). A directory named `<model-dataset>/omniroute` still works, but
+Kaggle's dataset processor unpacks archives by extension and drops a version
+whose archive expands to the ~150k-file `node_modules` tree — a `.tar.gz` never
+persisted on 2026-12-01 while the same bytes named `.bin` did — and a single
+`.bin` is extracted at boot by magic. If the artifact contains a `data/` folder it is used as the data
+directory; a bare `<model-dataset>/omniroute-data/` is copied to
+`/kaggle/temp/omniroute-data` instead. The artifact embeds the Node runtime
+that built better-sqlite3, so the kernel's own Node version cannot break the
+native module. Refresh the dataset artifact when bumping
+`deploy/omniroute.version`; the kernel logs a warning when the shipped version
+differs from the pin. `KELASKA_OMNIROUTE_ARTIFACT_DIR`,
+`KELASKA_OMNIROUTE_ARCHIVE` and `KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR` override
+those mounted locations.
+
+### Configure it once
+
+The dashboard is live: `https://omniroute.riau.ai/` redirects to `/dashboard`
+and then `/login` while a session is up, so provider connections and the client
+API key can be created there. Packaging a configured data directory is still
+the recommended route, because a fresh session otherwise starts with an empty
+catalogue (and must be configured again):
+
+```bash
+# same version as deploy/omniroute.version
+npm i -g omniroute@3.8.54
+# Generate once and save it: this exact value also goes into the Kaggle Secret
+# KELASKA_OMNIROUTE_API_KEY_SECRET, or the packaged keys stop matching.
+export OMNIROUTE_API_KEY_SECRET="$(openssl rand -base64 48)"
+DATA_DIR=~/.omniroute API_KEY_SECRET="$OMNIROUTE_API_KEY_SECRET" omniroute
+```
+
+In the local dashboard (`http://localhost:20128`) connect the upstream
+providers, create an API key under **Endpoints** (keep `REQUIRE_API_KEY` on),
+and copy the key. Set a strong dashboard password as well; it is stored in the
+data directory, and `KELASKA_OMNIROUTE_INITIAL_PASSWORD` (or the generated
+`<data-dir>/admin-password`) is the bootstrap for a fresh one. Stop OmniRoute
+(so SQLite checkpoints its WAL), then package with
+`--data ~/.omniroute`. The data directory also contains `.env` with
+`STORAGE_ENCRYPTION_KEY`, which decrypts the stored provider credentials: the
+dataset must stay **private**, and a data artifact created with one
+`API_KEY_SECRET` cannot be reused with another.
+
+Put the copied key in the Kaggle Secret `KELASKA_OMNIROUTE_API_KEY`; the kernel
+injects it as `OMNIROUTE_API_KEY` into the app's `.env.local`. Without it the
+app keeps the riau/Gemini manifest and OmniRoute stays unused.
+`KELASKA_OMNIROUTE_JWT_SECRET` is the server's session key (>= 32 chars; the
+kernel generates an ephemeral one when unset, so dashboard sessions do not
+survive a restart). `KELASKA_OMNIROUTE_ENABLED=0` skips the gateway entirely.
+
+### Tunnel
+
+OmniRoute gets **no tunnel of its own**: reuse the named tunnel that already
+serves `api.kelaska.riau.ai`. In Cloudflare → Zero Trust → Networks → Tunnels →
+that tunnel, add a public hostname:
+
+| Public hostname | Service |
+| --- | --- |
+| `omniroute.riau.ai` | `http://127.0.0.1:20128` |
+
+Do **not** put it behind the Cloudflare Access application that covers `api.`
+and `gpu.`: the SPA sends the user's OmniRoute key from the browser, which cannot
+carry an Access service token. Its own `REQUIRE_API_KEY=true` is the gate. The
+connector that owns `api.` must run on the host that runs this kernel (see the
+Kaggle app-mode note in `deploy/README.md` §1); the tunnel token does not change.
+
+`GET https://omniroute.riau.ai/api/monitoring/health` is public and answers 200
+while a session is up; `/v1/chat/completions` answers 401 without
+`Authorization: Bearer <OMNIROUTE_API_KEY>`, and `/` answers 307 to `/login`
+(200) instead of the headless 404. Device logs live in the kernel at
+`logs/omniroute.log`; the generated dashboard password (when no
+`KELASKA_OMNIROUTE_INITIAL_PASSWORD` secret is set) is at
+`<data-dir>/admin-password` (mode 600).
 
 ## Manual smoke test
 

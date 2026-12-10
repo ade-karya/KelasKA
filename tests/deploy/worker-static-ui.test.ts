@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withSecurityHeaders } from '@/deploy/cloudflare-worker/src/http';
+import { checkColab } from '@/deploy/cloudflare-worker/src/health';
 import { upstreamFor } from '@/deploy/cloudflare-worker/src/routing';
 import {
   handleSessionStart,
@@ -143,6 +144,23 @@ describe('session liveness and headers', () => {
     expect(await sessionOnline(env)).toBe(true);
     await env.STATE.put('session:status', 'offline');
     expect(await sessionOnline(env)).toBe(false);
+  });
+
+  it('clears a stale offline session when the health probe answers', async () => {
+    const { env, store } = fakeEnv();
+    await env.STATE.put('session:status', 'offline');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('{"success":true}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+      ),
+    );
+    expect(await checkColab(env)).toBe(true);
+    expect(store.get('session:status')?.value).toBe('online');
   });
 
   it('throttles activity writes to one per minute', async () => {

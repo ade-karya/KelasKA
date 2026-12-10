@@ -6,11 +6,11 @@
 # deploy/colab/openmaic.colab.yml).
 #
 # Secrets are referenced with ${VAR}; keep them in .env.local (KELASKA_ENV_B64).
-# kelaska-vercel-kernel.py injects OMNIROUTE_API_KEY from the Kaggle Secret
+# kelaska-gpu.py injects OMNIROUTE_API_KEY from the Kaggle Secret
 # KELASKA_OMNIROUTE_API_KEY, and only selects this manifest when that key is
 # present: ${VAR} interpolation is fatal at boot, so a missing key must never
 # reach this file. Without OmniRoute (or without its key) the kernel writes
-# openmaic.kaggle.yml (Gemini) instead.
+# openmaic.kaggle.yml (llm.riau.ai) or openmaic.kaggle.google.yml instead.
 #
 # OmniRoute (npm package `omniroute`) is installed once into the private model
 # dataset, never at boot: deploy/scripts/package-omniroute.sh builds
@@ -30,8 +30,8 @@ providers:
     # providers connected in its dashboard, but that catalogue depends on the
     # operator's connections, so only these ids are shipped here. A deployment
     # is authorized only for the models its provider block names
-    # (lib/server/model-config/model-authorization.ts), so add a connected id
-    # to this list when it should be selectable.
+    # (lib/server/model-config/model-authorization.ts); add a connected id here
+    # (and in deploy/spa/lib/api-key.ts) when it should be selectable.
     models:
       - auto
       - auto/chaos

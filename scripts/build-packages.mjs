@@ -29,6 +29,7 @@ const packages = [
   '@openmaic/importer',
   '@openmaic/renderer',
   '@openmaic/editor',
+  '@openmaic/exporter',
 ];
 
 function hasCommand(command) {
@@ -212,7 +213,6 @@ if (outputsExist && currentHash === previousHash) {
   writeFileSync(STAMP_FILE, `${currentHash}\n`);
 }
 
-run(process.execPath, ['scripts/sync-maic-importer.mjs']);
 run(process.execPath, ['scripts/sync-interactive-assets.mjs']);
 if (existsSync(join(root, 'scripts', 'prepare-code-editor.mjs'))) {
   run(process.execPath, ['scripts/prepare-code-editor.mjs']);

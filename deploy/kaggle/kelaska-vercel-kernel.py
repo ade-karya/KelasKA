@@ -593,6 +593,19 @@ def prepare_environment() -> dict[str, str]:
                 "the app keeps the Gemini manifest"
             )
 
+    # Same gate for the llm.riau.ai manifest: openmaic.kaggle.yml references
+    # ${LLMRIAU_API_KEY}, which is fatal at boot when unset (the Colab sync made
+    # that file the gateway manifest). Inject it from Kaggle Secrets when the
+    # env snapshot lacks it; template selection below falls back to
+    # openmaic.kaggle.google.yml without it.
+    if not values.get("LLMRIAU_API_KEY"):
+        llm_key = secret("KELASKA_LLMRIAU_API_KEY", retries=0) or secret(
+            "LLMRIAU_API_KEY", retries=0
+        )
+        if llm_key:
+            values["LLMRIAU_API_KEY"] = llm_key
+            log("injected LLMRIAU_API_KEY from the deployment secrets")
+
     yml_b64 = secret("KELASKA_OPENMAIC_YML_B64", retries=0)
     if yml_b64:
         (SRC_DIR / "openmaic.yml").write_text(
@@ -608,15 +621,25 @@ def prepare_environment() -> dict[str, str]:
                 if has_gpu()
                 else "openmaic.cpu.omniroute.yml"
             )
+        elif has_gpu():
+            template = (
+                "openmaic.kaggle.yml"
+                if values.get("LLMRIAU_API_KEY")
+                else "openmaic.kaggle.google.yml"
+            )
         else:
-            template = "openmaic.kaggle.yml" if has_gpu() else "openmaic.cpu.yml"
+            template = "openmaic.cpu.yml"
         shipped = SRC_DIR / "deploy" / "kaggle" / template
         # A staged source snapshot (`<dataset>/repo`) can predate the OmniRoute
         # manifests; booting with Gemini is better than exiting the session
         # because the gateway config is one commit newer than the snapshot.
         if not shipped.is_file() and template.endswith(".omniroute.yml"):
             log(f"missing {shipped}; falling back to the Gemini manifest")
-            template = "openmaic.kaggle.yml" if has_gpu() else "openmaic.cpu.yml"
+            template = (
+                "openmaic.kaggle.yml"
+                if values.get("LLMRIAU_API_KEY")
+                else "openmaic.kaggle.google.yml"
+            ) if has_gpu() else "openmaic.cpu.yml"
             shipped = SRC_DIR / "deploy" / "kaggle" / template
         if not shipped.is_file():
             raise SystemExit(f"missing {shipped}")
@@ -627,7 +650,12 @@ def prepare_environment() -> dict[str, str]:
         # conversation title to a dead endpoint (10 s timeout, no title).
         # Without the line the slot follows `agent`.
         if (
-            template in {"openmaic.kaggle.yml", "openmaic.kaggle.omniroute.yml"}
+            template
+            in {
+                "openmaic.kaggle.yml",
+                "openmaic.kaggle.google.yml",
+                "openmaic.kaggle.omniroute.yml",
+            }
             and "ollama" not in GPU_SERVICES
         ):
             yml_path = SRC_DIR / "openmaic.yml"

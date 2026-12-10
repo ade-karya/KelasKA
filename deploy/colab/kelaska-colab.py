@@ -13,9 +13,13 @@
 # Before running:
 # 1. Colab → Secrets: add `KELASKA_ENV_B64` (base64 of the production
 #    `.env.local`) and `KELASKA_COLAB_TUNNEL_TOKEN`.
-# 2. Optional: `KELASKA_OPENMAIC_YML_B64` (base64 of the full `openmaic.yml`).
+# 2. Optional: `KELASKA_LLMRIAU_API_KEY` (or `LLMRIAU_API_KEY`) for the
+#    llm.riau.ai chat gateway. It may also be a line in `KELASKA_ENV_B64`.
+#    Without it, `deploy/colab/openmaic.colab.google.yml` (Gemini) is used
+#    instead of the gateway manifest.
+# 3. Optional: `KELASKA_OPENMAIC_YML_B64` (base64 of the full `openmaic.yml`).
 #    Without it, `deploy/colab/openmaic.colab.yml` is used.
-# 3. Use a **CPU** runtime. The Colab GPU is not needed; Kaggle owns the GPU.
+# 4. Use a **CPU** runtime. The Colab GPU is not needed; Kaggle owns the GPU.
 #
 # Keep this tab open. Closing it (or the Colab idle timeout) stops the app.
 
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -39,6 +44,17 @@ def secret(name: str, default: str = "") -> str:
         return userdata.get(name) or default
     except Exception:
         return os.environ.get(name, default)
+
+
+def env_value(text: str, name: str) -> str:
+    """The last non-empty NAME=value in a .env.local-style text (empty if absent)."""
+    value = ""
+    for match in re.finditer(rf"^{re.escape(name)}=(.*)$", text, re.MULTILINE):
+        candidate = match.group(1).strip()
+        if len(candidate) >= 2 and candidate[0] == candidate[-1] and candidate[0] in "\"'":
+            candidate = candidate[1:-1]
+        value = candidate
+    return value
 
 
 def run(*args: str, cwd: Path | None = None) -> None:
@@ -66,6 +82,13 @@ if not env_b64:
 env_text = base64.b64decode(env_b64).decode("utf-8")
 if "AUTH_PUBLIC_URL=" not in env_text:
     env_text += "\nAUTH_PUBLIC_URL=https://kelaska.riau.ai\n"
+# The llm.riau.ai key may live in the snapshot or in its own Colab Secret;
+# inject it before writing so the gateway manifest can reference it.
+if not env_value(env_text, "LLMRIAU_API_KEY"):
+    llm_key = secret("KELASKA_LLMRIAU_API_KEY") or secret("LLMRIAU_API_KEY")
+    if llm_key:
+        env_text += f"\nLLMRIAU_API_KEY={llm_key}\n"
+        print("injected LLMRIAU_API_KEY from Colab Secrets")
 (APP_DIR / ".env.local").write_text(env_text, encoding="utf-8")
 os.chmod(APP_DIR / ".env.local", 0o600)
 print("wrote .env.local:", len(env_text), "bytes")
@@ -89,9 +112,16 @@ if openmaic_b64:
     )
     print("wrote openmaic.yml from KELASKA_OPENMAIC_YML_B64")
 else:
-    template = APP_DIR / "deploy" / "colab" / "openmaic.colab.yml"
+    # ${VAR} interpolation is fatal at boot, so the gateway template is only
+    # safe when its key is present; otherwise ship the Gemini one.
+    name = (
+        "openmaic.colab.yml"
+        if env_value(env_text, "LLMRIAU_API_KEY")
+        else "openmaic.colab.google.yml"
+    )
+    template = APP_DIR / "deploy" / "colab" / name
     (APP_DIR / "openmaic.yml").write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
-    print("wrote openmaic.yml from deploy/colab/openmaic.colab.yml")
+    print(f"wrote openmaic.yml from deploy/colab/{name}")
 
 # %%
 # Start the loopback GPU proxy, the Cloudflare Tunnel, and PM2.
