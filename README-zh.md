@@ -2,12 +2,19 @@
   <img src="public/logo-kemendikdasmen.png" alt="Kemendikdasmen 徽标" height="96"/>
   &nbsp;&nbsp;
   <img src="public/logo-dprd.png" alt="DPRD 徽标" height="96"/>
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="assets/tagi-season-banner-zh.png" alt="TAGI 学习季：迈向通用的人工智能，清华大学刘知远教授公开课，12 月 1–31 日" width="680"/></a>
 </p>
 
 <h1 align="center">Kelas Kecerdasan Artifisial</h1>
 
 <p align="center">
   一键生成沉浸式多智能体互动课堂。
+</p>
+
+<p align="center">
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="https://img.shields.io/badge/%F0%9F%8E%93%20TAGI%20%E5%AD%A6%E4%B9%A0%E5%AD%A3-12%20%E6%9C%88%201%E2%80%9331%20%E6%97%A5-1a4ce0?style=for-the-badge&labelColor=0b1a4a" alt="TAGI 学习季"/></a>
+  <br/>
+  <sub>清华大学刘知远教授《迈向通用的人工智能》12 节免费公开课，在 OpenMAIC 互动课堂学习。<a href="https://open.maic.chat/tagi?ref=github">进入课程 →</a></sub>
 </p>
 
 <p align="center">
@@ -45,6 +52,8 @@
 
 > _Kelas Kecerdasan Artifisial 基于开源的 [OpenMAIC](https://github.com/THU-MAIC/OpenMAIC) 项目构建。下方版本记录为该 fork 跟踪的上游发布。_
 
+- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：**工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复**——新增工作台缩略图附件区与任意文件粘贴拖拽、对话触及上下文上限后的「新对话」恢复入口，以及 GLM-5.4 / MiniMax Flash 推理强度控制；移除已下线图片模型并为 Seedance 和 Kling 增加按模型视频参数校验（升级前请阅读 **Behavior Changes**），同时修复收起 Chat 时的失败提示、Pi Director 重复拒绝循环、agent-runtime 优雅停机、PBL 多副本沙箱维护与畸形表格渲染崩溃。
+- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板、持久化视频导出队列与纯组件化幻灯片渲染**——新增 PBL 导师陪伴与项目讲解白板、可选的 PostgreSQL 视频导出持久队列（`RENDER_DURABLE_QUEUE`）、Token Plan 额度展示、工作台语音听写与 MiniMax 音色管理；移除旧版内置幻灯片渲染器，并退役旧版 provider 环境变量与请求头（升级前请阅读 **Breaking Changes**）。
 - **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新首页，体验全面升级**——首页就是工作台：课程在对话旁边长出来，一个全屏课堂里既能学也能改，手机上也能用。默认不开启（`NEXT_PUBLIC_WORKBENCH_ENABLED`）；启用 agent runtime 的部署升级不可回退。
 - **2026-11-09** — [v1.4.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.2)：**课程级撤销**，覆盖手动编辑和 agent 修改；沙箱对所有准入用户开放。
 - **2026-11-05** — [v1.4.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.1)：后台同步不再丢失编辑和学习进度；慢速网络下课程打开更快。
@@ -139,7 +148,7 @@ slots:
 | --- | --- |
 | 槽位、预设、回退模型、`lock`、`allowUserKeys`、`OPENMAIC_SECRET_KEY` | [配置说明](packages/docs/content/docs/configuration.zh-cn.mdx) |
 | 所有服务商预设与模型 ID | [支持的模型](packages/docs/content/docs/supported-models.zh-cn.mdx) |
-| 升级：没有 `openmaic.yml` 时，服务商环境变量、`server-providers.yml`、`DEFAULT_MODEL` 和 `MODEL_FALLBACK` 仍然有效；`MODEL_ROUTES` 需改写为槽位 | [从旧配置迁移](packages/docs/content/docs/configuration.zh-cn.mdx#从旧配置迁移) |
+| 升级：将旧服务商配置和模型路由迁移到 `openmaic.yml` 或模型设置 | [从旧配置迁移](packages/docs/content/docs/configuration.zh-cn.mdx#从旧配置迁移) |
 | 用户可选哪些模型：由服务端持有 key、并选择上游模型的服务商只提供其 `models` 列表（`*_MODELS`）中的模型，以及槽位、默认和回退模型 | [模型授权](packages/docs/content/docs/configuration.zh-cn.mdx#服务端托管服务商的模型授权) |
 
 **支持的服务商：** OpenAI、Azure OpenAI、Anthropic、Amazon Bedrock、Google Gemini、DeepSeek、通义千问 Qwen、Kimi、MiniMax、Grok (xAI)、OpenRouter、TokenDance、Coarena（免费）、CrowLLM、豆包、腾讯混元 / TokenHub、小米 MiMo、智谱 GLM、Ollama、[Lemonade](#lemonade-local-ai) 与 [FunASR](#funasr-local-asr)（本地），以及任何兼容 OpenAI API 的服务。
@@ -252,7 +261,7 @@ Bedrock 使用 AWS 环境凭证或 AWS SDK 凭证链，区域取自 `BEDROCK_REG
 pnpm db:up
 ```
 
-然后取消 `.env.local` 中本地 `DATABASE_URL` 那一行的注释：
+然后取消 `.env.local` 中本地 `DATABASE_URL` 这一行的注释。如果启动数据库时通过 `OPENMAIC_DB_PORT` 指定了其他端口，请把连接地址的端口改成相同的值：
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
@@ -433,8 +442,6 @@ slots:
   image: lemonade-image
 ```
 
-旧版环境变量的等价写法是 `LEMONADE_BASE_URL`、`TTS_LEMONADE_BASE_URL`、`ASR_LEMONADE_BASE_URL` 和 `IMAGE_LEMONADE_BASE_URL`。
-
 <a id="funasr-local-asr"></a>
 
 ### 可选：FunASR（本地语音识别）
@@ -460,8 +467,6 @@ providers:
 slots:
   asr: funasr
 ```
-
-（旧版环境变量写法：`ASR_FUNASR_BASE_URL=http://localhost:8000/v1`。）
 
 纯 CPU 环境可运行 `funasr-server --device cpu --model sensevoice`。生产部署方式参见 [FunASR 部署指南](https://github.com/modelscope/FunASR#deploy)。
 
@@ -493,8 +498,6 @@ slots:
   document: mineru
 ```
 
-没有 `openmaic.yml` 时，在 `.env.local` 中设置旧版变量 `PDF_MINERU_CLOUD_API_KEY` 或 `PDF_MINERU_BASE_URL` 仍然有效。
-
 ### 可选：MiniCPM-OCR（文档解析）
 
 [MiniCPM-OCR](https://github.com/OpenBMB/MiniCPM-OCR) 是 OpenBMB 推出的轻量开源 OCR 模型，支持文字、表格、公式和版面解析。可以使用托管 API（需要 API Key），也可以把 `baseUrl` 指向官方 SDK 提供的 MiniCPM-OCR Web Demo（路由位于 `/api` 下）。
@@ -508,8 +511,6 @@ providers:
 slots:
   document: minicpm-ocr
 ```
-
-没有 `openmaic.yml` 时，在 `.env.local` 中设置 `PDF_MINICPM_OCR_API_KEY`（托管）或 `PDF_MINICPM_OCR_BASE_URL`（自托管）即可。
 
 ### 可选：VoxCPM2（自托管 TTS，支持音色克隆）
 
@@ -540,8 +541,6 @@ slots:
 ```
 
 音色注册只在 `vllm-omni` 后端可用；`python-api` 和 `nano-vllm` 会随每次请求发送音色提示。
-
-没有 `openmaic.yml` 时，旧版的 `TTS_VOXCPM_BASE_URL=http://localhost:8000/v1` 可以设置端点，但无法选择后端。
 
 **3. 管理音色。** 把 VoxCPM2 分配给 `tts` 槽位后，打开 **设置 → 模型服务 → 语音合成 → VoxCPM2**（只有 `tts` 解析到 `voxcpm-tts` 服务商时才会出现音色管理）。三种音色模式：
 

@@ -162,6 +162,7 @@ export function mediaFailure(
       'missing-api-key': 'MISSING_API_KEY',
       'missing-model': 'MISSING_MODEL',
       'task-connection-changed': 'TASK_CONNECTION_CHANGED',
+      'invalid-options': 'INVALID_REQUEST',
     };
     return {
       message: error.message,

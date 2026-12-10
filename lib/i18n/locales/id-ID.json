@@ -77,7 +77,8 @@
     "materialFailed": "Gagal",
     "materialRetry": "Coba lagi",
     "materialMediaLabel": "Audio/video",
-    "materialUnavailable": "Materi ini sudah tidak tersedia. Hapus lalu lampirkan ulang file-nya."
+    "materialUnavailable": "Materi ini sudah tidak tersedia. Hapus lalu lampirkan ulang file-nya.",
+    "usingAccount": "Menggunakan {{provider}}"
   },
   "export": {
     "pptx": "Ekspor PPTX",
@@ -1216,21 +1217,22 @@
     "saveRefused": "Perubahan Anda tidak tersimpan: Anda tidak memiliki izin untuk mengedit kelas ini."
   },
   "upload": {
-    "pdfSizeLimit": "Mendukung file PDF hingga 50MB",
-    "courseMaterialFormats": "Mendukung {{formats}} — hingga {{size}}MB per file",
+    "courseMaterialFormats": "Mendukung {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Gagal membuat kelas, silakan coba lagi",
     "requirementPlaceholder": "Masukkan apa pun yang ingin Anda pelajari, misalnya:\n“Belajar Python dari nol, tulis program pertama dalam 30 menit”\n“Jelaskan Transformasi Fourier dengan papan tulis”\n“Cara bermain board game Avalon”",
     "requirementRequired": "Masukkan kebutuhan kursus",
-    "fileTooLarge": "File terlalu besar. Pilih file yang lebih kecil dari 50MB",
+    "fileTooLarge": "Berkas terlalu besar. Kompres atau bagi berkasnya lalu coba lagi.",
     "courseMaterialCountLimit": "Anda dapat mengunggah maksimal 5 file materi kursus",
-    "courseMaterialTotalSizeLimit": "Total ukuran materi kursus harus di bawah 150MB",
+    "courseMaterialTotalSizeLimit": "Berkas untuk kursus ini melebihi batas total {{size}}.",
     "unsupportedCourseMaterial": "{{parser}} tidak mendukung jenis file ini, yang didukung saat ini: {{formats}}",
     "courseMaterialSizeLimit": "Dokumen, slide, spreadsheet, gambar, dan teks biasa — hingga 50MB (format yang diterima tergantung ekstraktor yang dipilih)",
     "unsupportedMaterialFormat": "Format ini tidak didukung oleh ekstraktor saat ini. Ganti ekstraktor atau pilih file lain.",
     "materialQuotaExceeded": "Penyimpanan materi Anda penuh. Hapus sebagian materi lalu coba lagi.",
     "materialUploadFailed": "Mengunggah {{name}} gagal. Silakan coba lagi.",
-    "materialTooLarge": "{{name}} terlalu besar: satu materi maksimal {{size}}."
+    "materialTooLarge": "{{name}} melebihi batas berkas {{size}}.",
+    "courseMaterialDocumentLimit": "Dokumen dan gambar: hingga {{size}} per berkas",
+    "courseMaterialBundleLimit": "Hingga {{count}} berkas per kursus, total {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Suara tersimpan ini harus dikloning ulang. Unggah audio referensi yang sesuai di pengaturan suara, pilih suara baru, lalu mulai pembuatan baru. Mencoba lagi proses yang dijeda ini akan tetap memakai suara aslinya.",
@@ -1455,7 +1457,51 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "opencode": "OpenCode CLI",
-      "builtin": "Pembaca bawaan"
+      "builtin": "Pembaca bawaan",
+      "chatgpt-plan": "Paket ChatGPT"
+    },
+    "chatgptPlan": {
+      "usageLimit": "Kelas KA telah mencapai batas paket ChatGPT Anda. Periksa penggunaan Anda di pengaturan ChatGPT. https://chatgpt.com/settings/usage",
+      "connectInSettings": "Hubungkan akun ChatGPT Anda di Pengaturan → Token Plan, lalu coba lagi.",
+      "accountIneligible": "Akun ini tidak dapat menggunakan paket ChatGPT-nya di Kelas KA. Pilih akun atau model lain.",
+      "accountUnconfirmed": "ChatGPT tidak dapat memastikan akun Anda. Coba lagi. Jika masalah berlanjut, masuk lagi di pengaturan.",
+      "requestUnsupported": "Paket ChatGPT Anda tidak mendukung permintaan ini. Ubah permintaan atau pilih model lain.",
+      "requestTooLarge": "Permintaan terlalu besar. Coba percakapan yang lebih singkat atau lampiran yang lebih sedikit.",
+      "modelUnavailable": "Model yang dipilih tidak tersedia. Segarkan daftar model di pengaturan dan pilih model yang tersedia.",
+      "differentAccount": "Gunakan akun lain",
+      "forgetConfirm": "Saat masuk berikutnya, Anda dapat memilih akun ChatGPT atau ruang kerja lain.",
+      "callbackSharingDisabled": "Penggunaan paket ChatGPT mati",
+      "usingPlan": "Menggunakan paket ChatGPT",
+      "callbackConnected": "ChatGPT telah terhubung",
+      "callbackComplete": "Anda dapat menutup tab ini dan kembali ke Kelas KA.",
+      "callbackFailed": "Masuk ChatGPT tidak selesai",
+      "callbackReturn": "Kembali ke Kelas KA",
+      "signIn": "Lanjutkan dengan ChatGPT",
+      "signInAgain": "Masuk lagi",
+      "signInHint": "Gunakan model dari paket ChatGPT Anda tanpa kunci API.",
+      "reconnectHint": "Masuk dengan akun ChatGPT dan ruang kerja yang tertaut ke pendaftaran ini.",
+      "noticeBody": "Permintaan ke model ini dihitung terhadap paket ChatGPT Anda. Anda dapat memeriksa penggunaan Anda di pengaturan ChatGPT.",
+      "noticeAccept": "Mengerti",
+      "waiting": "Selesaikan masuk di tab baru. Halaman ini akan diperbarui setelah Anda selesai.",
+      "openSignIn": "Buka halaman masuk",
+      "pasteToggle": "Tempel alamatnya saja",
+      "pasteHint": "Setelah masuk, tab baru mungkin tidak termuat. Salin alamat lengkapnya dan tempel di sini.",
+      "returnAddress": "Alamat kembali",
+      "pasteSubmit": "Hubungkan",
+      "refreshModels": "Segarkan model",
+      "disconnectConfirm": "Kelas KA akan berhenti menggunakan paket ChatGPT Anda sampai Anda menghubungkan kembali.",
+      "notRevoked": "Koneksi telah dihapus di sini, tetapi ChatGPT tidak mengonfirmasinya. Anda juga dapat memutuskan Kelas KA di pengaturan ChatGPT Anda.",
+      "sharingDisabled": "Penggunaan paket tidak diizinkan untuk Kelas KA saat Anda masuk. Masuk lagi dan izinkan.",
+      "reauthRequired": "Koneksi ChatGPT telah kedaluwarsa. Masuk lagi untuk melanjutkan.",
+      "unavailableDisabled": "Masuk ChatGPT dimatikan untuk instalasi ini.",
+      "unavailableNotPersonal": "Provider ini hanya tersedia pada instalasi personal.",
+      "errorExpired": "Tautan masuk ini sudah tidak berlaku. Masuk lagi.",
+      "errorDenied": "Masuk dibatalkan di ChatGPT.",
+      "errorAccountMismatch": "Pendaftaran ini milik akun ChatGPT lain. Masuk dengan akun itu atau pilih “Gunakan akun lain” di pengaturan Kelas KA setelah memutuskan koneksi.",
+      "errorInvalidCallback": "Alamat itu bukan milik masuk ini. Salin alamat lengkap dari tab yang terbuka setelah Anda menyetujui.",
+      "errorFailed": "ChatGPT tidak dapat menyelesaikan permintaan. Coba lagi.",
+      "unavailable": "Masuk ChatGPT tidak tersedia pada instalasi ini.",
+      "errorDisconnectFirst": "Putuskan akun ChatGPT saat ini terlebih dahulu."
     },
     "modelCount": "model",
     "modelSingular": "model",
@@ -1479,7 +1525,7 @@
     "resetToDefaultDescription": "Kembalikan daftar model ke keadaan default (API Key dan Base URL dipertahankan)",
     "cannotDeleteBuiltInModel": "Tidak dapat menghapus model bawaan",
     "cannotEditBuiltInModel": "Tidak dapat mengedit model bawaan",
-    "noModelsAvailable": "Tidak ada model yang tersedia untuk pengujian",
+    "noModelsAvailable": "Tidak ada model yang tersedia",
     "providerMetadata": "Metadata provider",
     "modelsManagementDescription": "Kelola daftar model dan kemampuan model yang tersedia untuk provider ini.",
     "howToUse": "Cara penggunaan",
@@ -1972,7 +2018,7 @@
       "capVideoShort": "Video",
       "capWebSearchShort": "Pencarian web",
       "capWebFetchShort": "Ambil halaman web",
-      "subtitle": "Satu kunci langganan mengonfigurasi setiap kemampuan yang didukung secara otomatis.",
+      "subtitle": "Hubungkan langganan untuk menggunakan model dan layanannya.",
       "connectedCount": "Terhubung ({{n}})",
       "availableCount": "Tersedia ({{n}})",
       "priorityOrder": "Urutan prioritas",
@@ -2210,7 +2256,9 @@
       "notConfigured": "Belum dikonfigurasi",
       "notConfiguredHint": "Belum dikonfigurasi — isi kredensial untuk mengaktifkannya",
       "pending": "Menunggu konfigurasi",
-      "ready": "Siap"
+      "ready": "Siap",
+      "preview": "Pratinjau",
+      "manageUsage": "Kelola penggunaan"
     },
     "models": "Model",
     "more": "Tindakan lainnya",
@@ -2232,7 +2280,7 @@
     "resetConfirmDescription": "Tindakan ini akan menghapus semua model kustom dan memulihkan daftar model default bawaan. API Key dan Base URL akan dipertahankan.",
     "resetToDefault": "Atur ulang ke konfigurasi default",
     "saveModel": "Simpan",
-    "searxngServerOnlyNotice": "SearXNG harus dikonfigurasi di sisi server. Atur variabel lingkungan SEARXNG_BASE_URL (atau bagian web-search di server-providers.yml). URL instance yang diisi klien tidak diterima.",
+    "searxngServerOnlyNotice": "Di openmaic.yml, nyatakan provider dengan preset: searxng beserta baseUrl-nya, lalu tetapkan ID-nya ke slots.webSearch.",
     "serverConfigured": "Server",
     "serverConfiguredNotice": "Provider ini dikelola oleh server dan tidak dapat diubah di sini. Untuk menggunakan kredensial Anda sendiri, tambahkan provider terpisah.",
     "startRecording": "Mulai merekam",
@@ -2436,7 +2484,7 @@
         }
       },
       "empty": {
-        "prompt": "Belum ada model bahasa. Siapkan layanan di Layanan Model atau hubungkan paket di Token Plan; modelnya akan mengisi bagian yang belum diatur.",
+        "prompt": "Hubungkan layanan atau langganan, lalu pilih model bahasa di sini.",
         "open": "Buka Layanan Model",
         "askAdmin": "Belum ada model bahasa yang dikonfigurasi. Minta administrator server untuk menyiapkannya."
       },
@@ -2539,7 +2587,9 @@
     "contextWindowTokens": "Jendela konteks (token)",
     "contextWindowTokensPlaceholder": "mis. 1000000",
     "contextWindowHint": "Opsional. Hanya berlaku untuk model yang tidak dikenali katalog bawaan; kompresi dan pemeriksaan anggaran konteks memakai nilai ini. Biarkan kosong untuk memakai default.",
-    "contextWindowInvalid": "Masukkan jumlah token berupa bilangan bulat positif, atau biarkan kosong."
+    "contextWindowInvalid": "Masukkan jumlah token berupa bilangan bulat positif, atau biarkan kosong.",
+    "supportsImages": "Mendukung gambar",
+    "supportsImagesHint": "Opsional. Hanya berlaku untuk model yang tidak dikenal katalog bawaan; memungkinkan agen melihat gambar seperti pratinjau adegan."
   },
   "workspace": {
     "knowledgeBase": {
@@ -2571,6 +2621,10 @@
         "no_text_extracted": {
           "label": "Tidak ada teks yang diekstrak",
           "description": "Tidak ada teks yang dapat digunakan kali ini. Periksa isinya atau coba file lain."
+        },
+        "pptx_no_text": {
+          "label": "Tidak ada teks ditemukan di PPTX",
+          "description": "Presentasi ini tidak memiliki teks yang dapat disunting atau catatan pembicara. Untuk slide yang hanya berisi gambar, konfigurasikan layanan dokumen yang mendukung OCR PPTX."
         },
         "processing_interrupted": {
           "label": "Penguraian tidak selesai",
@@ -3218,6 +3272,34 @@
     "inputBusy": "Workspace tetap sibuk; input ini tidak terkirim. Hubungkan ulang terminal sebelum mengetik lagi."
   },
   "pblV3": {
+    "diagramUnavailable": "Diagram tidak dapat ditampilkan.",
+    "workspaceStatus": "Status ruang kerja",
+    "statusDetails": {
+      "decisionIssue": "Masalah saat mengirimkan keputusan Anda",
+      "quizIssue": "Masalah saat mengirimkan kuis Anda",
+      "messageIssue": "Masalah saat mengirimkan pesan Anda",
+      "retrySubmission": "Coba kirimkan lagi pengiriman sebelumnya",
+      "operationFailed": "Tindakan belum selesai",
+      "environmentUnavailable": "Lingkungan belajar tidak tersedia",
+      "environmentFailedDetail": "Editor bersifat hanya baca. Draf dan progres Anda tetap disimpan. Jika lingkungan telah kedaluwarsa, kami akan mencoba memulihkan checkpoint terbaru.",
+      "checkpointFailed": "Perubahan terbaru belum diarsipkan",
+      "checkpointRisk": "Lingkungan yang menganggur mungkin dilepas. Anda bisa kehilangan perubahan sejak pengarsipan terakhir.",
+      "retryCheckpoint": "Coba arsipkan lagi",
+      "archiveSkipped": "Pengarsipan dilewati",
+      "workspaceRecovered": "Ruang kerja dipulihkan",
+      "progressRolledBack": "Progres dikembalikan",
+      "liveUpdates": "Pembaruan langsung",
+      "retryOperation": "Coba tindakan lagi",
+      "resendMessage": "Kirim ulang pesan"
+    },
+    "attentionNeeded": "Perlu perhatian",
+    "exit": {
+      "artifactUnchanged": "Karya langkah ini belum ditulis. Minta pendamping menyelesaikannya, lalu coba lagi.",
+      "planChanged": "PLAN.md tidak lagi cocok dengan rencana yang Anda setujui. Pulihkan rencana yang disetujui sebelum lanjut ke pengujian.",
+      "buildRequired": "Berkas saat ini belum berhasil dibangun. Bangun terlebih dahulu sebelum lanjut ke pengujian.",
+      "planEarlierChanged": "Pertahankan rencana yang disetujui sebelumnya di PLAN.md apa adanya dan tambahkan bagian milestone ini setelahnya.",
+      "testsStale": "Berkas berubah setelah pengujian terakhir. Jalankan pengujian lagi pada berkas saat ini sebelum lanjut."
+    },
     "connectingUpdates": "Menghubungkan pembaruan langsung…",
     "reconnectingUpdates": "Pembaruan langsung terputus. Menyambung ulang secara otomatis; Anda juga dapat memuat ulang.",
     "updatesUnavailable": "Pembaruan langsung tidak tersedia. Muat ulang untuk menyambung kembali.",
@@ -3253,12 +3335,22 @@
     "reloadFile": "Muat ulang file",
     "saveFile": "Simpan file",
     "testResult": {
+      "lastRun": "Terakhir dijalankan: {{result}}",
+      "changed": "Kode yang tersimpan telah berubah",
+      "versionUnavailable": "Kode yang tersimpan tidak dapat diverifikasi",
+      "saveFirst": "Simpan atau buang suntingan berkas Anda terlebih dahulu.",
+      "sameVersion": "Versi ini memiliki hasil resmi. Simpan perubahan kode untuk menjalankan pengujian lagi.",
+      "retest": "Uji lagi",
+      "requestRepair": "Minta asisten pemrograman memperbaikinya",
+      "retryRepair": "Coba perbaikan lagi",
+      "repairStale": "Perbaikan ini sudah ditangani atau kode yang tersimpan telah berubah. Periksa status pengujian saat ini.",
       "stale": "File berubah selama pengujian. Jalankan pengujian lagi untuk versi saat ini.",
       "idle": "Siap menjalankan pengujian",
       "running": "Menjalankan pengujian…",
       "collecting": "Mengonfirmasi hasil pengujian…",
       "passed": "Pengujian lulus",
       "failed": "Pengujian tidak lulus",
+      "repairing": "Asisten pemrograman sedang memperbaiki masalahnya",
       "error": "Evaluasi tidak dapat diselesaikan",
       "unavailable": "Hasil pengujian perlu perhatian",
       "retryCollect": "Coba lagi mengambil hasil",
@@ -3272,13 +3364,18 @@
         "not_run": "Tidak dijalankan karena build gagal"
       },
       "hints": {
-        "idle": "Jalankan pengujian dengan tombol hijau di bilah tugas. Hasil rinci akan muncul di sini.",
+        "changed": "Jalankan pengujian untuk memeriksa versi tersimpan ini.",
+        "versionUnavailable": "Ruang kerja harus tersedia untuk memeriksa versi ini.",
+        "repairInterrupted": "Asisten pemrograman berhenti sebelum menyelesaikan perbaikan ini. Anda dapat mencoba lagi atau menyunting kodenya sendiri.",
+        "repairNotQueued": "Asisten pemrograman belum memulai perbaikan ini. Minta asisten memperbaikinya atau sunting kodenya sendiri.",
+        "idle": "Jalankan pengujian untuk melihat hasilnya di sini.",
         "running": "Penguji sedang bekerja. Hasil akan disimpan otomatis; Anda tidak perlu mengirim pesan.",
         "collecting": "Eksekusi selesai. Server sedang memeriksa versi file dan menyimpan hasilnya.",
-        "passed": "Hasil tersimpan. Pilih “{{action}}” di bilah tugas untuk masuk ke langkah berikutnya.",
-        "failed": "Tinjau pemeriksaan yang gagal dan minta bantuan asisten pemrograman, lalu jalankan ulang pengujian. Pengujian tersembunyi dan jawaban yang diharapkan tidak ditampilkan.",
+        "passed": "Hasil tersimpan. Pilih “{{action}}” untuk melanjutkan.",
+        "failed": "Tinjau pemeriksaan yang gagal. Jalankan pengujian lagi setelah perbaikan.",
         "error": "Tidak ada putusan yang andal; ini bukan kegagalan kode yang terkonfirmasi. Selama workspace tersedia, Anda dapat menyunting, meminta bantuan asisten pemrograman, atau mencoba lagi. Hubungi dukungan kursus atau platform jika masalah berlanjut.",
-        "unavailable": "Hasilnya belum terkonfirmasi. Coba lagi mengambil hasil di bilah tugas; kelulusan sebelumnya tidak dapat dijadikan dasar untuk melanjutkan."
+        "unavailable": "Pilih “{{retry}}” untuk mengambil hasil pengujian ini.",
+        "repairing": "Asisten pemrograman sedang menangani pengujian yang gagal. Berkas untuk sementara hanya baca. Setelah asisten membalas, Anda dapat meninjau perubahan dan menjalankan pengujian lagi."
       },
       "compile": "Kode tidak dapat dikompilasi; pengujian belum dimulai.",
       "diagnostics": {
@@ -3300,6 +3397,8 @@
       "planner": "Perencana",
       "coder": "Pengode"
     },
+    "pauseReply": "Jeda balasan",
+    "resumeReply": "Lanjutkan balasan",
     "retryResponse": "Coba lagi respons",
     "run": {
       "recoveryTitle": "Balasan ini perlu dilanjutkan",
@@ -3308,12 +3407,14 @@
       "contextCapacity": "Materi kursus atau pesan saat ini melebihi kapasitas konteks model yang dipilih. Catatan Anda tersimpan. Mintalah pengelola kursus memeriksa konfigurasi model atau materi sebelum mencoba lagi.",
       "contextTurnCapacity": "Konten yang terkumpul pada giliran ini melebihi ruang yang tersedia untuk model. Kirim pesan baru yang singkat untuk menyatakan kembali pertanyaan Anda saat ini atau bantuan yang Anda butuhkan. Mencoba ulang balasan yang sama tidak akan mengosongkan ruang. Progres dan catatan Anda tersimpan.",
       "contextPreparation": "Persiapan percakapan gagal untuk sementara. Catatan Anda tersimpan; Anda dapat mencoba lagi balasan ini.",
-      "incomplete": "Balasan ini tidak menyelesaikan pencatatan tinjauan saat ini. Coba lagi balasan ini untuk melanjutkan; progres Anda tidak berubah.",
+      "incomplete": "Giliran ini berakhir tanpa balasan. Silakan coba lagi. Pesan dan progres Anda tetap disimpan.",
       "authentication": "Model pengajar tidak dapat melakukan autentikasi. Periksa konfigurasi model sebelum mencoba lagi.",
       "timeout": "Respons pengajaran melewati batas waktu. Anda dapat mencoba lagi giliran ini.",
       "unavailable": "Respons pengajaran tidak dapat diselesaikan. Silakan coba lagi sebentar lagi.",
       "cancelled": "Giliran pengajaran ini dibatalkan. Coba lagi atau kirim pesan baru.",
-      "missing": "Sesi pengajaran tidak tersedia. Kirim pesan untuk memulai ulang langkah tinjauan ini; progres belajar Anda tetap tersimpan."
+      "reconnectOpening": "Hubungkan kembali ke pendamping Anda",
+      "missingOpening": "Pengantar tahap terputus. Hubungkan kembali untuk melanjutkan dari karya Anda yang tersimpan.",
+      "missing": "Sesi pengajaran tidak tersedia. Kirim pesan untuk melanjutkan tahap ini; progres belajar Anda tetap tersimpan."
     },
     "learningPath": "Jalur belajar",
     "optional": "Opsional",
@@ -3353,7 +3454,7 @@
       "workspace-run": "Eksekusi workspace"
     },
     "overview": {
-      "startLearning": "Mulai belajar",
+      "startLearning": "Mulai belajar proyek",
       "title": "Ringkasan proyek",
       "expand": "Bentangkan",
       "collapse": "Ciutkan",
@@ -3366,7 +3467,7 @@
       "eachStage": "Di setiap tahap",
       "yourRole": "Anda mengambil keputusan dan meninjau; AI membantu menulis rencana dan kode.",
       "preview": "Coba aplikasi Anda di panel pratinjau dan periksa hasil yang Anda buat.",
-      "advance": "Tombol ungu di atas kolom input muncul hanya saat langkah saat ini siap dilanjutkan. Klik untuk melanjutkan.",
+      "advance": "Anda yang memutuskan kapan lanjut: setelah tombol untuk langkah berikutnya muncul, klik untuk melanjutkan. Pada langkah rencana dan kode, klik itu menerima versi yang saat ini tersimpan.",
       "startBlocked": {
         "guide": "Selesaikan atau tutup panduan workspace untuk mulai belajar.",
         "connecting": "Menyambungkan pembaruan langsung sebelum belajar dapat dimulai…",
@@ -3404,27 +3505,37 @@
         "plan": "Pahami dan tinjau rencana",
         "code": "Pahami dan tinjau implementasi",
         "tests": "Uji dan perbaiki",
-        "quiz": "Periksa pemahaman Anda",
+        "quiz": "Kuis",
         "recap": "Renungkan pekerjaan Anda",
         "explore": "Jelajahi ide Anda sendiri",
-        "course": "Kursus"
+        "course": "Kursus",
+        "learnAndDecide": "Belajar dan memutuskan",
+        "planImplementation": "Merencanakan implementasi",
+        "implementAndTest": "Implementasikan dan uji",
+        "recapAndQuiz": "Refleksi dan kuis"
       },
       "hints": {
         "intro": "Diskusikan tujuan proyek dengan mentor Anda, lalu konfirmasi saat Anda siap.",
-        "teaching": "Pelajari konsepnya dan minta bantuan jika ada yang kurang jelas. Penjelasan Anda lebih penting daripada kata kunci.",
+        "teaching": "Setelah pembuka, pilih “{{action}}” kapan pun Anda mau, atau teruslah bertanya.",
         "dialogue": "Diskusikan alternatif jika perlu, pilih keputusan Anda di bawah, lalu lanjutkan.",
-        "plan": "Buka PLAN.md, pahami langkah yang diusulkan, tinjau risiko yang berarti, dan konfirmasi versi saat ini.",
-        "code": "Periksa implementasi, telusuri alur yang berarti, tinjau risiko, dan konfirmasi versi saat ini.",
+        "plan": "Baca rencana saat ini. Jika terlihat benar, pilih “{{action}}”; klik itu menerima versi ini. Untuk mengubahnya, beri tahu pendamping atau sunting sendiri.",
+        "code": "Tinjau kode saat ini. Jika terlihat benar, pilih “{{action}}”; klik itu menerima versi ini. Untuk mengubahnya, beri tahu pendamping atau sunting sendiri.",
         "tests": "Jalankan dan kumpulkan pengujian. Jika gagal, diskusikan umpan baliknya, perbaiki kode, lalu uji lagi.",
-        "quiz": "Jawab pertanyaan di bawah. Baca umpan balik dan coba lagi soal yang belum benar sebelum melanjutkan.",
-        "recap": "Jelaskan pilihan atau koreksi menggunakan implementasi, hasil pengujian, dan hasil kuis Anda yang sebenarnya.",
+        "quiz": "Jawab pertanyaan kuis di bawah. Baca umpan balik dan coba lagi soal yang belum benar sebelum melanjutkan.",
+        "recap": "Setelah pembuka, pilih “{{action}}” kapan pun Anda mau, atau teruslah bertanya.",
         "explore": "Pilih pengayaan. Anda dapat menyimpan, keluar, dan kembali; eksplorasi bersifat opsional.",
-        "course": "Kembali ke kelas untuk pembelajaran kursus."
+        "course": "Kembali ke kelas untuk pembelajaran kursus.",
+        "learnAndDecide": "Tanyakan konsep apa pun atau isi keputusan Anda sekarang. Kirimkan saat siap, lalu lanjut ke rencana.",
+        "planImplementation": "Pendamping Anda menyusun rencana berdasarkan keputusan Anda. Setelah siap, Anda dapat langsung mulai mengimplementasikannya atau bertanya dan mengubahnya terlebih dahulu.",
+        "implementAndTest": "Jelajahi implementasinya dan jalankan pengujiannya. Tanyakan kepada pemrogram, buat perubahan, dan uji versi saat ini lagi.",
+        "recapAndQuiz": "Tinjau apa yang Anda pilih dan bangun, lalu ikuti kuisnya."
       },
       "outcomes": "Hasil belajar Anda",
       "noTests": "Tidak ada hasil pengujian yang tersimpan",
       "noQuiz": "Tidak ada hasil kuis yang tersimpan",
       "reflected": "Refleksi tercatat",
+      "recapDelivered": "Rekap mentor telah dikirim",
+      "recapDiscussed": "Mengikuti diskusi rekap",
       "notReflected": "Refleksi belum tercatat",
       "taskDetails": "Detail tugas saat ini",
       "closeDetails": "Tutup detail tugas",
@@ -3432,8 +3543,10 @@
       "milestoneSteps": "Langkah belajar per tonggak",
       "enterStep": "Lanjut ke {{step}}",
       "enterMilestone": "Masuk ke tonggak berikutnya",
-      "planArtifact": "Buka PLAN.md di IDE untuk membaca rencana saat ini. Diskusikan, tinjau, dan setujui dalam percakapan.",
-      "codeArtifact": "Periksa file proyek saat ini di IDE. Tinjau implementasi dan simpan perubahan sebelum melanjutkan.",
+      "finishProject": "Selesaikan proyek",
+      "planArtifact": "Rencana tersimpan di PLAN.md di IDE. Memilih “{{action}}” menerima versi yang tersimpan di sana saat itu.",
+      "codeArtifact": "Kode adalah berkas proyek di IDE. Memilih “{{action}}” menerima versi yang tersimpan di sana saat itu.",
+      "planReference": "Rencana yang Anda setujui tersimpan di PLAN.md di IDE. Rencana itu hanya baca selama pengodean; lihat kapan saja.",
       "taskTitle": "Tugas saat ini",
       "confirmedDecisions": "Keputusan yang dikonfirmasi",
       "noDecisions": "Tidak ada keputusan yang diperlukan untuk langkah ini.",
@@ -3441,10 +3554,12 @@
       "planOutput": "Keluaran rencana",
       "codeOutput": "Progres implementasi",
       "savedVersion": "Versi {{version}} · tersimpan",
-      "planReview": "Tinjauan dan persetujuan rencana",
-      "codeReview": "Tinjauan dan konfirmasi implementasi",
-      "reviewApproved": "Dikonfirmasi",
-      "reviewPending": "Menunggu tinjauan"
+      "advance": {
+        "plan": "Hasilkan rencana proyek",
+        "implementAndTest": "Implementasikan rencananya",
+        "recapAndQuiz": "Tinjau dan ikuti kuisnya"
+      },
+      "decisionForm": "Keputusan Anda"
     },
     "activity": {
       "read": "Membaca file proyek",
@@ -3491,8 +3606,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "File yang dipulihkan berbeda dari dasar draf Anda. Draf Anda tetap disimpan; salin sebelum memuat ulang untuk menyelaraskan perubahan.",
-      "copyDraft": "Salin draf yang tersimpan",
+      "recoveryConflict": "Berkas berubah. Draf Anda masih ada. Salin, lalu muat ulang berkasnya dan bandingkan perubahan Anda.",
+      "copyDraft": "Salin draf",
       "workspace": "Workspace kode",
       "resize": "Ubah ukuran workspace dan asisten",
       "resizeFiles": "Ubah ukuran penjelajah file",
@@ -3515,12 +3630,16 @@
       "toggleAssistant": "Alihkan asisten belajar",
       "environmentDetails": "Detail lingkungan",
       "saving": "Menyimpan…",
+      "fileIssue": "Masalah berkas",
+      "readFailed": "Berkas tidak dapat dibaca",
+      "draftConflict": "Konflik draf",
       "readOnly": "Hanya baca",
       "saved": "Tersimpan",
       "saveFailed": "Gagal menyimpan · Coba lagi",
       "draftRetained": "Perubahan tetap tersimpan di browser ini",
       "retryRead": "Coba baca lagi"
     },
+    "waitForReply": "Menunggu balasan selesai",
     "inputBlocked": {
       "pending": "Tindakan Anda sedang diproses. Draf Anda tetap tersimpan.",
       "busy": "Asisten sedang membalas. Hentikan balasan sebelum mengirim pesan lain.",
@@ -3529,8 +3648,12 @@
       "opening": "Asisten belum membuka tahap ini. Coba lagi proses pembukaannya; draf Anda tetap tersimpan."
     },
     "recoverEnvironment": "Pulihkan lingkungan belajar",
+    "resumeOpening": "Lanjutkan pengantar tahap",
+    "guideFromBeginning": "Pandulah saya dari awal",
     "retryOpening": "Coba lagi buka tahap",
     "completion": {
+      "quizMilestone": "Semua jawaban Anda benar ({{score}}/{{total}})! Anda telah menyelesaikan karya untuk milestone ini. Mulai yang berikutnya saat Anda siap.",
+      "quizProject": "Semua jawaban Anda benar ({{score}}/{{total}})! Selamat telah menyelesaikan proyek. Laporan Anda merangkum apa yang Anda bangun dan keputusan yang Anda buat.",
       "title": "Selamat, Anda telah menyelesaikan proyek!",
       "description": "Tinjau kembali keputusan dan hasil karya Anda di laporan belajar.",
       "openReport": "Lihat laporan belajar",
@@ -3590,11 +3713,13 @@
     },
     "draftStorageUnavailable": "Penyimpanan draf browser tidak tersedia. Halaman ini menyimpan teks Anda; simpan file ke workspace dan salin teks yang belum terkirim sebelum meninggalkan halaman.",
     "pendingActions": {
+      "repair": "Meminta perbaikan…",
       "open": "Membuka proyek…",
       "prepare": "Menyiapkan lingkungan…",
       "begin": "Membuka tahap ini…",
       "chat": "Mengirim pesan…",
       "next": "Memasuki tahap berikutnya…",
+      "finish": "Menyelesaikan proyek…",
       "decide": "Mengirim keputusan…",
       "quiz": "Mengirim kuis…",
       "evaluate": "Memulai uji…",
@@ -3621,7 +3746,7 @@
       "agent": "Asisten sedang bekerja. Pengeditan dilanjutkan setelah selesai agar tidak terjadi perubahan bersamaan.",
       "teaching": "Ini adalah tahap pengajaran. Pengeditan file tersedia selama perencanaan dan pengodean.",
       "discussion": "Tahap ini untuk mendiskusikan keputusan. Pengeditan file tersedia selama perencanaan dan pengodean.",
-      "quiz": "Ini adalah kuis pemahaman. File proyek bersifat hanya baca.",
+      "quiz": "Berkas proyek hanya baca selama kuis.",
       "recap": "Ini adalah tahap refleksi. File proyek bersifat hanya baca.",
       "assessment": "Ini adalah tahap uji. File bersifat hanya baca sampai kegagalan membuka perbaikan.",
       "stage": "File proyek bersifat hanya baca pada tahap ini.",
@@ -3636,6 +3761,10 @@
       "loading": "Menyinkronkan file ini dan izinnya. Harap tunggu."
     },
     "toolDetails": {
+      "inspectApplication": "Periksa status aplikasi",
+      "setResponseLanguage": "Atur bahasa balasan",
+      "askLearner": "Ajukan pertanyaan kepada Anda",
+      "readOpening": "Tinjau diskusi pembuka",
       "input": "Input",
       "progress": "Progres",
       "output": "Keluaran",
@@ -3647,7 +3776,7 @@
     "recoverWorkspace": "Pulihkan file proyek",
     "checkpointUnavailable": "Pekerjaan terbaru Anda tidak dapat diarsipkan. Coba lagi untuk menyimpannya. Jika dibiarkan menganggur, lingkungan ini dapat dilepas dan perubahan yang belum diarsipkan akan hilang.",
     "checkpointSkipped": "Pengarsipan gagal secara terus-menerus. Pemulihan dapat kehilangan perubahan yang lebih baru daripada checkpoint tersimpan.",
-    "lastDurableCheckpoint": "Checkpoint yang dapat dipulihkan untuk pelepasan ini: {{time}}.",
+    "lastDurableCheckpoint": "Arsip terbaru yang dapat dipulihkan: {{time}}",
     "noDurableCheckpoint": "Tidak ada checkpoint yang tersedia; file proyek dimulai ulang dari versi awal.",
     "checkpointReasons": {
       "source-limit": "Proyek melebihi batas jumlah file atau ukuran.",
@@ -3670,23 +3799,32 @@
       "failed": "Tidak dapat memuat riwayat. Silakan coba lagi.",
       "empty": "Tidak ada pesan tersimpan di halaman ini."
     },
-    "decisionResponse": "Keputusan Anda",
+    "decisionResponse": "Keputusan",
     "decisionRationale": "Mengapa Anda memilih ini?",
+    "decisionRationaleInput": "Alasan",
     "submitDecision": "Kirim keputusan",
+    "taskStatus": {
+      "decisionsDone": "Keputusan telah dikirimkan",
+      "decisionProgress": "{{done}}/{{total}} keputusan telah dikirimkan",
+      "quizDone": "Kuis selesai",
+      "quizRevise": "Revisi jawaban kuis"
+    },
     "decisionSaved": "Respons tersimpan",
     "decisionUnsaved": "Perubahan belum disimpan",
     "decisionTooLong": "Respons dan alasan masing-masing dapat berisi hingga {max} karakter dan harus muat dalam batas ukuran gabungan setelah dikodekan. Persingkat teks untuk mengirim.",
     "decisionInvalidText": "Respons atau alasan mengandung karakter yang tidak didukung. Ganti karakter tersebut sebelum mengirim.",
     "application": {
-      "yourChoice": "Pilihan Anda",
+      "yourChoice": "Pendekatan Anda",
       "updating": "Memperbarui pratinjau…",
       "open": "Buka aplikasi",
       "restart": "Mulai ulang aplikasi",
       "newTab": "Buka pratinjau sementara di tab baru",
-      "saveFirst": "Tunggu hingga perubahan Anda tersimpan sebelum membuka aplikasi.",
-      "wait": "Tunggu hingga lingkungan, Agent, atau penilaian selesai.",
+      "unsaved": "Menampilkan pratinjau kode yang terakhir tersimpan.",
+      "assessing": "Pengujian sedang menggunakan lingkungan aplikasi. Pratinjau akan berlanjut setelah bebas.",
+      "workspaceBusy": "Ruang kerja sedang digunakan. Pratinjau akan berlanjut setelah bebas.",
+      "wait": "Menunggu lingkungan aplikasi tersedia.",
       "notice": "Menjalankan kode yang tersimpan. Pratinjau yang terbuka diperbarui saat pekerjaan selesai.",
-      "changed": "Kode sumber yang tersimpan berubah setelah aplikasi ini dimulai. Mulai ulang untuk mencoba versi terkini.",
+      "changed": "Karya yang ditampilkan berasal dari versi tersimpan sebelumnya.",
       "expired": "Akses aplikasi telah berakhir. Buka kembali untuk memperbaruinya.",
       "reopen": "Buka kembali aplikasi",
       "starting": "Memulai aplikasi Anda…",
@@ -3763,6 +3901,43 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "compactActivity": {
+      "openingFailed": "Pengantar tahap belum dimulai",
+      "retryingSpeech": "Mencoba narasi lagi",
+      "preparing": "Menyiapkan balasan",
+      "thinking": "Berpikir",
+      "replying": "Membalas",
+      "processing": "Sedang mengerjakan tugas",
+      "speaking": "Membacakan",
+      "paused": "Pelajaran dijeda",
+      "timeline": "Pelajaran sedang berlangsung",
+      "repairing": "Memperbaiki",
+      "failed": "Pengujian gagal",
+      "interrupted": "Balasan terputus",
+      "planReady": "Rencana siap"
+    },
+    "assistant": {
+      "retryingSpeech": "Mencoba narasi lagi",
+      "openLetter": "Buka surat",
+      "avatarHint": "Pilih avatar untuk membuka percakapan. Tambatkan dari kanan atas.",
+      "open": "Buka percakapan dengan {{name}}",
+      "dock": "Tambatkan ke bilah sisi",
+      "float": "Jadikan jendela melayang",
+      "pause": "Jeda pemutaran pelajaran",
+      "resume": "Lanjutkan pemutaran pelajaran",
+      "narrationFailed": "Narasi terputus",
+      "retryNarration": "Coba narasi lagi",
+      "repairing": "Asisten pemrograman sedang memperbaiki kode",
+      "replying": "{{name}} sedang membalas",
+      "planReady": "Rencana implementasi tersimpan",
+      "overview": "Lihat ikhtisar proyek",
+      "preparing": "{{name}} sedang menyiapkan balasan",
+      "thinking": "{{name}} sedang berpikir",
+      "processing": "{{name}} sedang mengerjakan tugas",
+      "speaking": "{{name}} sedang membacakan",
+      "paused": "Narasi dijeda",
+      "ask": "Tanya"
+    },
     "board": {
       "previous": "Papan sebelumnya",
       "next": "Papan berikutnya",
@@ -3790,6 +3965,38 @@
     },
     "tour": {
       "done": "Ayo mulai",
+      "compactIntro": {
+        "title": "Kenali pendamping Anda",
+        "body": "Pilih avatar untuk membuka percakapan. Untuk menaruhnya di samping proyek Anda, gunakan tombol dok di kanan atas jendela."
+      },
+      "compactAudio": {
+        "title": "Audio narasi",
+        "body": "Arahkan penunjuk ke avatar untuk menyesuaikan volume dan kecepatan baca. Pada layar sentuh, ketuk pengaturan suaranya."
+      },
+      "compactCompanion": {
+        "title": "Pendamping dan tugas Anda",
+        "body": "Bilah alat di samping avatar menunjukkan status pendamping Anda. Pilih avatar untuk membuka percakapan, lalu tambatkan dari kanan atas. Setelah balasan pembuka, pilih pintasan keputusan untuk membuka Tugas saat ini. Jika tersedia, Jalankan pengujian muncul di bilah alat. Tindakan langkah berikutnya muncul di bawah avatar, di samping kolom pertanyaan."
+      },
+      "compactProgress": {
+        "title": "Cincin itu adalah progres Anda",
+        "body": "Setiap busur di sekitar avatar mewakili satu tahap. Arahkan penunjuk ke busur, atau ketuk pada layar sentuh, untuk melihat namanya."
+      },
+      "compactControls": {
+        "title": "Mendengarkan dan bertanya",
+        "body": "Arahkan penunjuk ke avatar, atau ketuk pengaturan suara pada layar sentuh, untuk menyesuaikan volume dan kecepatan. Jeda atau lanjutkan narasi di kanan bawah avatar. Untuk menghentikan balasan yang sedang berlangsung, gunakan tombol kotak di kolom pertanyaan di bawahnya. Jika Anda hanya melihat Tanya, buka terlebih dahulu."
+      },
+      "assistantPane": {
+        "title": "Percakapan melayang dan tertambat",
+        "body": "Baca pesan-pesan sebelumnya di sini. Kepala panel memungkinkan Anda menambatkan, membuat melayang, atau menciutkan kembali percakapan ke avatar. Jeda di kepala panel hanya menjeda narasi. Untuk menghentikan balasan selagi pendamping Anda menulis, gunakan tombol kotak di kolom pesan."
+      },
+      "collapseAssistant": {
+        "title": "Kembali ke karya Anda",
+        "body": "Ciutkan percakapan. Pilih avatar kapan pun Anda ingin kembali."
+      },
+      "overviewAfterGuide": {
+        "title": "Lihat ikhtisar proyek Anda",
+        "body": "Buka amplop jika Anda melihatnya. Jika ikhtisar sudah terbuka, Anda dapat langsung membacanya. Saat Anda memahami tujuannya, pilih Mulai belajar proyek."
+      },
       "welcome": {
         "title": "Selamat datang di meja kerja proyek Anda",
         "body": "Di pelajaran ini Anda membuat sesuatu yang nyata dengan tangan Anda sendiri. Luangkan setengah menit untuk mengenal apa yang ada di sini, lalu semuanya terserah Anda dan pendamping Anda."
@@ -3843,6 +4050,11 @@
     "cast": {
       "title": "Para pendamping di proyek ini",
       "hint": "Keempatnya menunggu Anda di meja kerja.",
+      "returningMentor": {
+        "part": "Diskusi dan refleksi",
+        "line": "Kita bahas dulu masalahnya dan pilihan-pilihan Anda. Saat proyek Anda siap, kita akan menengok kembali apa yang Anda pilih dan bagaimana hasilnya.",
+        "hint": "Kami bertiga akan menemui Anda di meja kerja."
+      },
       "discussion": {
         "part": "Menjelaskan dan memutuskan",
         "line": "Saya mulai dengan Anda: kita pahami masalahnya sampai jelas, lalu putuskan langkah berikutnya."
@@ -3852,12 +4064,12 @@
         "line": "Setelah arahnya jelas, saya uraikan menjadi rencana langkah demi langkah untuk Anda periksa."
       },
       "coder": {
-        "part": "Menulis kode",
-        "line": "Kalau Anda menyetujui rencananya, saya yang menulis kodenya dan menjelaskan setiap perubahan."
+        "part": "Bangun dan uji",
+        "line": "Saya akan mengimplementasikan rencana Anda dan membantu menguji serta memperbaiki kodenya."
       },
       "mentor": {
-        "part": "Menguji dan meninjau",
-        "line": "Di akhir kita uji bersama dan menengok lagi apa yang benar-benar sudah Anda pelajari."
+        "part": "Tinjau dan kuis",
+        "line": "Kita akan menengok kembali karya Anda dan memeriksa apa yang Anda pelajari dengan kuis singkat."
       }
     }
   },

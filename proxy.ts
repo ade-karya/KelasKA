@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import {
+  DEPRECATED_PROVIDER_HEADERS,
+  PROVIDER_MIGRATION_URL,
+} from '@/lib/config/provider-migration';
 import { isAgentRuntimeConfigured, isWorkbenchEnabled } from '@/lib/config/feature-flags';
 import { verifyAccessTokenEdge } from '@/lib/server/access-token-edge';
 import { cookiesAreSecure } from '@/lib/server/cookie-secure';
@@ -116,6 +120,26 @@ export async function proxy(request: NextRequest) {
   const authResponse = await enforceAuth(request);
   if (authResponse) return authResponse;
 
+  // Keep the existing access/auth gates ahead of migration errors. Ported
+  // from upstream's `middleware.ts` (retired provider headers reject here,
+  // in the fork's Next 16 proxy).
+  const forward = (identity: NavigationIdentity | undefined) => {
+    if (pathname.startsWith('/api/') && pathname !== '/api/health') {
+      const deprecated = DEPRECATED_PROVIDER_HEADERS.filter((name) => request.headers.has(name));
+      if (deprecated.length) {
+        return NextResponse.json(
+          {
+            success: false,
+            errorCode: 'INVALID_REQUEST',
+            error: `Remove deprecated provider headers: ${deprecated.join(', ')}. Configure providers and slots in OpenMAIC instead. Migration: ${PROVIDER_MIGRATION_URL}`,
+          },
+          { status: 400 },
+        );
+      }
+    }
+    return next(request, identity);
+  };
+
   // Return an actual server-side 404 when either half of the workbench is off.
   // Edge proxy cannot reliably inspect server-only deployment variables,
   // so it enforces the public gate and leaves the complete runtime/database
@@ -129,7 +153,7 @@ export async function proxy(request: NextRequest) {
 
   // Accounts are the identity: no anonymous cookie is minted for them, and a
   // valid session already proves more than the shared access code does.
-  if (authEnabled()) return next(request, undefined);
+  if (authEnabled()) return forward(undefined);
 
   // One anonymous owner per browser, established on the page response before
   // any API request can mint its own.
@@ -141,18 +165,18 @@ export async function proxy(request: NextRequest) {
 
   const accessCode = process.env.ACCESS_CODE;
   if (!accessCode) {
-    return next(request, identity);
+    return forward(identity);
   }
 
   // Whitelist: access-code endpoints, health check
   if (pathname.startsWith('/api/access-code/') || pathname === '/api/health') {
-    return next(request, identity);
+    return forward(identity);
   }
 
   // Check cookie — validate HMAC signature, not just existence
   const cookie = request.cookies.get('openmaic_access');
   if (cookie?.value && (await verifyAccessTokenEdge(cookie.value, accessCode))) {
-    return next(request, identity);
+    return forward(identity);
   }
 
   // API requests without valid cookie → 401

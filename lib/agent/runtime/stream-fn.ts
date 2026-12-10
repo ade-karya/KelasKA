@@ -53,6 +53,8 @@ import { replayToolCallArguments, toolCallArguments } from './tool-call-argument
 import { requestStateTail } from './request-state-tail';
 import { hostStateTailMessage } from '@/lib/ai/request-state-tail';
 
+type ReasoningBlock = ThinkingContent & { providerMetadata?: ToolCallProviderMetadata };
+
 const lengthToolCallMessages = new WeakSet<AssistantMessage>();
 
 /**
@@ -87,6 +89,8 @@ export interface CallLlmStreamFnOptions {
   responseIdleTimeoutMs?: number;
   /** Upstream execution feedback, before presentation throttling; never a local heartbeat. */
   onProgress?: () => void;
+  /** The request failure before Pi reduces it to its errorMessage string. */
+  onError?: (error: unknown) => void;
   source?: string;
   /** Optional abort signal forwarded to the underlying streamLLM call. */
   abortSignal?: AbortSignal;
@@ -107,6 +111,11 @@ export interface CallLlmStreamFnOptions {
 export function createPartMapper(
   partial: AssistantMessage,
   push: (event: AssistantMessageEvent) => void,
+  /**
+   * Keep each reasoning item's provider metadata on its block, for a model
+   * whose next request carries the reasoning back (`preservesReasoning`).
+   */
+  { keepReasoningMetadata = false }: { keepReasoningMetadata?: boolean } = {},
 ) {
   // A single "active" content block (text or thinking). Switching delta type, a
   // tool call, an explicit reasoning-end, or finalize closes it — so interleaved
@@ -152,6 +161,17 @@ export function createPartMapper(
       (partial.content[active.index] as ThinkingContent).thinking = active.buf;
       push({ type: 'thinking_delta', contentIndex: active.index, delta, partial });
     } else if (part.type === 'reasoning-end') {
+      // A stateless Responses call can finish a reasoning item with only its
+      // encrypted payload. Keep the metadata even without a text delta.
+      const metadata = keepReasoningMetadata ? captureToolCallMetadata(part) : undefined;
+      if (metadata) {
+        const block: ReasoningBlock =
+          active?.kind === 'thinking'
+            ? (partial.content[active.index] as ReasoningBlock)
+            : { type: 'thinking', thinking: '' };
+        block.providerMetadata = metadata;
+        if (active?.kind !== 'thinking') partial.content.push(block);
+      }
       if (active?.kind === 'thinking') closeActive();
     } else if (mapped?.type === 'tool-call') {
       closeActive();
@@ -216,7 +236,10 @@ async function pump(
 
   stream.push({ type: 'start', partial });
 
-  const mapper = createPartMapper(partial, (event) => stream.push(event));
+  const replaysReasoning = preservesReasoningForModel(opts.languageModel);
+  const mapper = createPartMapper(partial, (event) => stream.push(event), {
+    keepReasoningMetadata: replaysReasoning,
+  });
   let settled = false;
   let cleanupAbortListeners = () => {};
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -269,6 +292,7 @@ async function pump(
     mapper.finalize();
     removeExecutableToolCalls();
     partial.stopReason = reason;
+    if (reason === 'error') opts.onError?.(error);
     partial.errorMessage = errorMessage(
       error,
       reason === 'aborted' ? 'Operation aborted' : 'LLM stream error',
@@ -369,7 +393,7 @@ async function pump(
         system: context.systemPrompt,
         messages: [
           ...toModelMessages(context.messages, {
-            includeReasoning: preservesReasoningForModel(opts.languageModel),
+            includeReasoning: replaysReasoning,
             includeToolImages: opts.supportsToolImages,
             includeUserImages: opts.includeUserImages,
           }),
@@ -487,7 +511,12 @@ export function toModelMessages(
       for (const c of m.content) {
         if (c.type === 'text') parts.push({ type: 'text', text: c.text });
         else if (c.type === 'thinking' && options.includeReasoning) {
-          parts.push({ type: 'reasoning', text: c.thinking });
+          const metadata = (c as ReasoningBlock).providerMetadata;
+          parts.push({
+            type: 'reasoning',
+            text: c.thinking,
+            ...(metadata ? { providerOptions: metadata } : {}),
+          });
         } else if (c.type === 'toolCall') {
           const part: Record<string, unknown> = {
             type: 'tool-call',

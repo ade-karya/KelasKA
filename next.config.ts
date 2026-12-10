@@ -8,13 +8,15 @@ const nextConfig: NextConfig = {
   // The app used to ship `X-Powered-By: Next.js`, which only helps fingerprint
   // the stack. There is no consumer of the header.
   poweredByHeader: false,
+  // The browser's OAuth callback carries a single-use code and state in its query.
+  logging: { incomingRequests: { ignore: [/^\/auth\/callback(?:[/?]|$)/] } },
   env: {
     INTERACTIVE_ASSET_BASE_URL:
       process.env.INTERACTIVE_ASSET_BASE_URL?.trim() || '/vendor/interactive',
   },
   outputFileTracingIncludes: {
     '/*': [
-      'skills/pbl/pbl-explanation/SKILL.md',
+      'skills/pbl/*/SKILL.md',
       'lib/server/agent-runtime/import-pptx-worker.mjs',
       // The Antigravity bridge is spawned by path at run time
       // (lib/ai/antigravity-sdk.ts), so the tracer never sees it. Without this,

@@ -25,7 +25,9 @@
     "queued": "Dalam antrean — mulai sendiri saat ada slot kosong",
     "queuedPlaceholder": "Menunggu dalam antrean — tambahkan catatan, lalu tekan Enter",
     "cancelQueued": "Batalkan permintaan ini",
-    "copyReply": "Salin balasan Agent"
+    "copyReply": "Salin balasan Agent",
+    "contextBlockedPlaceholder": "Percakapan ini mencapai batas panjangnya; mulai percakapan baru untuk melanjutkan",
+    "copied": "Tersalin"
   },
   "question": {
     "waiting": "Menunggu jawabanmu",
@@ -49,7 +51,6 @@
     "orAnswerInChat": "Anda juga dapat menjawab di chat"
   },
   "material": {
-    "maxSelected": "Kamu bisa memilih hingga {{count}} materi sekaligus",
     "remove": "Hapus {{name}}",
     "removeFailed": "Gagal menghapus unggahan",
     "uploadFailed": "Tidak dapat mengunggah {{name}}. Coba lagi.",
@@ -59,7 +60,51 @@
     "quotaExceeded": "Batas unggah materi tercapai.",
     "storageFull": "Penyimpanan penuh. Materi ini tidak dapat diunggah.",
     "uploadFailedShort": "Unggahan gagal",
-    "retryFailed": "Tidak dapat memulai penguraian lagi. Silakan coba lagi."
+    "retryFailed": "Tidak dapat memulai penguraian lagi. Silakan coba lagi.",
+    "uploadInterrupted": "Unggahan terputus",
+    "parseFailedSendable": "{{reason}} · tetap dapat dikirim",
+    "briefTooLargeWithLimit": "Melebihi batas {{limit}} MB",
+    "briefTooLarge": "Berkas terlalu besar",
+    "briefUnsupportedType": "Jenis berkas tidak didukung",
+    "briefQuotaExceeded": "Batas unggahan tercapai",
+    "briefStorageFull": "Penyimpanan penuh",
+    "parseFailedBrief": "Penguraian gagal · tetap dapat dikirim",
+    "kind": {
+      "pdf": "PDF",
+      "document": "Dokumen",
+      "slides": "Slide",
+      "sheet": "Spreadsheet",
+      "image": "Gambar",
+      "audio": "Audio",
+      "video": "Video",
+      "text": "Teks",
+      "other": "Berkas"
+    },
+    "attachmentsLabel": "Lampiran yang akan dikirim",
+    "parsing": "Mengurai",
+    "transcribing": "Menranskrip",
+    "preview": "Pratinjau {{name}}",
+    "previewUploading": "Mengunggah {{percent}}%. Kamu bisa melihatnya sekarang.",
+    "previewFailed": "Tidak terunggah: {{reason}}",
+    "retryUpload": "Coba lagi {{name}}",
+    "retryParse": "Urai ulang",
+    "retryParseNamed": "Urai ulang {{name}}",
+    "capRefused": "Tidak ada yang ditambahkan: satu pesan dapat membawa hingga {{max}} lampiran, dan masih ada ruang untuk {{room}} lagi ({{count}} dipilih).",
+    "dismissNotice": "Mengerti",
+    "blockedUploading": "Berkas masih diunggah: {{count}}. Kamu dapat mengirim setelah selesai.",
+    "blockedFailed": "Berkas yang tidak terunggah: {{count}}. Coba lagi atau hapus untuk dapat mengirim.",
+    "scrollForMore": "Lampiran: {{count}}. Gulir ke atas untuk melihat semuanya.",
+    "dropHint": "Lepaskan untuk melampirkan",
+    "dropSlotOne": "1 berkas",
+    "dropSlot": "{{count}} berkas",
+    "imagePosition": "Gambar {{index}} dari {{total}}",
+    "listSeparator": ", ",
+    "previousImage": "Gambar sebelumnya",
+    "nextImage": "Gambar berikutnya",
+    "zoomIn": "Perbesar",
+    "zoomOut": "Perkecil",
+    "zoomReset": "Sesuaikan ke layar",
+    "closePreview": "Tutup pratinjau"
   },
   "skill": {
     "listFailed": "Gagal memuat daftar Skill",
@@ -118,7 +163,9 @@
       "vocational": "Pelatihan vokasi",
       "workshop-style": "Lokakarya interaktif",
       "tka-sd-smp-asesmen": "Kerangka Asesmen TKA SD/SMP",
-      "tka-sma-smk-asesmen": "Kerangka Asesmen TKA SMA/SMK"
+      "tka-sma-smk-asesmen": "Kerangka Asesmen TKA SMA/SMK",
+      "long-form-sitting": "Perencanaan pelajaran panjang",
+      "predict-observe-explain": "Pelajaran inkuiri (prediksi–amati–jelaskan)"
     }
   },
   "thinking": {
@@ -144,7 +191,8 @@
     "contextBudgetInvalid": "Anggaran konteks model saat ini salah konfigurasi. Giliran ini telah dihentikan.",
     "stopped": "Pembuatan ini dihentikan",
     "workerInterrupted": "Terhenti karena worker dimulai ulang. Panggilan ini tidak menghasilkan apa pun; Agen akan mengulanginya jika perlu.",
-    "userStopped": "Terhenti oleh penghentian. Panggilan ini tidak menghasilkan apa pun."
+    "userStopped": "Terhenti oleh penghentian. Panggilan ini tidak menghasilkan apa pun.",
+    "startNewChat": "Mulai percakapan baru"
   },
   "tool": {
     "errorSeparator": ": ",

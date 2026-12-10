@@ -23,6 +23,7 @@ import { authEnabled } from '@/lib/server/auth/config';
 import { currentPageUser, homeForRole } from '@/lib/server/auth/guards';
 import { requireApiKeyPass } from '@/lib/server/auth/api-key-gate';
 import { WorkspaceEntry } from '@/components/workbench/WorkspaceEntry';
+import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
 import { ClassicHomePage } from './classic-home';
 
 export default async function Page() {
@@ -36,10 +37,11 @@ export default async function Page() {
     await requireApiKeyPass(user);
     const home = homeForRole(user.role);
     if (home !== '/') redirect(home);
-    return <ClassicHomePage />;
+    return <ClassicHomePage maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT} />;
   }
 
-  if (!isWorkbenchEntryEnabled()) return <ClassicHomePage />;
+  if (!isWorkbenchEntryEnabled())
+    return <ClassicHomePage maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT} />;
 
   return <WorkspaceEntry />;
 }

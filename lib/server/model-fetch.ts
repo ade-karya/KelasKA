@@ -21,6 +21,8 @@
  *   `{ data: [{ id }] }`.
  */
 
+import { z } from 'zod';
+
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import { createProviderFetch, isRejectedRedirectError } from '@/lib/server/provider-fetch';
 
@@ -186,33 +188,43 @@ export function buildModelsUrlCandidates(
   return candidates.filter((url, i) => candidates.indexOf(url) === i);
 }
 
-interface ModelsApiResponse {
-  data?: Array<{
-    id: string;
-    owned_by?: string;
-    display_name?: string;
-    // OpenRouter catalog shape per
-    // https://openrouter.ai/docs/api_reference/overview (list-models):
-    // `{ id, name, created, pricing: { prompt, completion, ... },
-    // context_length, architecture: { output_modalities } }`. `name` is the
-    // human label ("Qwen: Qwen3.8 27B (free)") while `display_name` is the
-    // legacy OpenAI-compatible label. `name` wins; `display_name` is only a
-    // fallback for gateways that do not send `name`.
-    // `created` is a unix timestamp (seconds) used for newest-first ordering.
-    name?: string;
-    pricing?: Record<string, string | number | null | undefined>;
-    context_length?: number;
-    created?: number | string;
-    created_at?: number | string;
-    architecture?: { output_modalities?: string[] };
-  }>;
-  models?: Array<{
-    name?: string;
-    displayName?: string;
-    supportedGenerationMethods?: string[];
-  }>;
-  nextPageToken?: string;
-}
+const modelsApiResponse = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      owned_by: z.string().optional().catch(undefined),
+      display_name: z.string().optional().catch(undefined),
+      name: z.string().optional().catch(undefined),
+      pricing: z
+        .record(z.string(), z.union([z.string(), z.number(), z.null()]))
+        .optional()
+        .catch(undefined),
+      context_length: z.number().optional().catch(undefined),
+      created: z.union([z.number(), z.string()]).optional().catch(undefined),
+      created_at: z.union([z.number(), z.string()]).optional().catch(undefined),
+      architecture: z
+        .object({ output_modalities: z.array(z.string()).optional().catch(undefined) })
+        .passthrough()
+        .optional()
+        .catch(undefined),
+    }),
+  ),
+  models: z
+    .array(
+      z
+        .object({
+          name: z.string().optional().catch(undefined),
+          displayName: z.string().optional().catch(undefined),
+          supportedGenerationMethods: z.array(z.string()).optional().catch(undefined),
+        })
+        .passthrough(),
+    )
+    .optional()
+    .catch(undefined),
+  nextPageToken: z.string().optional().catch(undefined),
+});
+
+type ModelsApiResponse = z.infer<typeof modelsApiResponse>;
 
 /**
  * Whether an OpenRouter `pricing` object means $0 (free).
@@ -506,13 +518,19 @@ async function fetchOpenAIModelsCandidate(
       throw new ModelFetchError(res.status, 'Redirects are not allowed');
     }
     if (res.ok) {
+      let json: unknown;
       try {
-        return (await res.json()) as ModelsApiResponse;
+        json = await res.json();
       } catch (error) {
         if (controller.signal.aborted) throw error;
         // A SyntaxError quotes a snippet of the body; report the status only.
         throw new ModelFetchError(res.status, 'The model list response is not valid JSON');
       }
+      const parsed = modelsApiResponse.safeParse(json);
+      if (!parsed.success) {
+        throw new ModelFetchError(res.status, 'The model list response is invalid');
+      }
+      return parsed.data;
     }
     if (res.status === 404 || res.status === 405) return null;
     throw new ModelFetchError(res.status, `HTTP ${res.status}`);

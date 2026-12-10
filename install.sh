@@ -1819,20 +1819,9 @@ if (changed) {
   fi
 
   LANGKAH="verifikasi dependensi"
-  # Dua verifikasi ini independen (vendor bundle vs kontrak engine): jalankan
-  # bersamaan supaya tidak saling menunggu.
-  info "Verifikasi vendor bundle PPTX + kontrak engine (paralel)..."
-  _vendor_rc=0
-  _engine_rc=0
-  as_owner "$BUN_BIN" scripts/assert-vendor-maic-importer.mjs &
-  _vendor_pid=$!
-  as_owner "$BUN_BIN" scripts/check-node-engine-contract.mjs &
-  _engine_pid=$!
-  wait "$_vendor_pid" || _vendor_rc=$?
-  wait "$_engine_pid" || _engine_rc=$?
-  [[ "$_vendor_rc" -eq 0 ]] || fail "Vendor bundle PPTX tidak valid (lihat pesan di atas)."
-  [[ "$_engine_rc" -eq 0 ]] || fail "Kontrak engine Node tidak terpenuhi (lihat pesan di atas)."
-  unset _vendor_pid _engine_pid _vendor_rc _engine_rc
+  info "Verifikasi kontrak engine..."
+  as_owner "$BUN_BIN" scripts/check-node-engine-contract.mjs ||
+    fail "Kontrak engine Node tidak terpenuhi (lihat pesan di atas)."
   preset_mark "bun install selesai"
 
   LANGKAH="bootstrap skema database"
@@ -3978,11 +3967,6 @@ if [[ "$WITH_POSTGRES" -eq 1 ]]; then
   else
     warn "Postgres ${PG_MAJOR} tidak merespons — cek: sudo systemctl status postgresql"
   fi
-fi
-if [[ -f public/vendor/maic-importer/index.js ]]; then
-  info "  Vendor PPTX: OK"
-else
-  warn "Vendor PPTX hilang — jalankan: bun run build:packages"
 fi
 if command -v ffmpeg >/dev/null 2>&1; then
   info "  ffmpeg: OK"

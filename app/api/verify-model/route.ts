@@ -6,7 +6,7 @@ import {
 } from '@/lib/server/identity/with-owner';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { createLogger } from '@/lib/logger';
-import { apiError, apiSuccess } from '@/lib/server/api-response';
+import { providerActionResponse, apiError, apiSuccess } from '@/lib/server/api-response';
 import { resolveModel } from '@/lib/server/resolve-model';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { readWorkspaceModelConfig } from '@/lib/persistence/workspace-model-config';
@@ -46,7 +46,8 @@ async function verify(req: NextRequest, principal: OwnerPrincipal) {
       savedRef = savedProviderRef(body.provider, model);
       if (savedRef) languageModel = (await savedLanguageModel(req, savedRef)).model;
     } catch (error) {
-      const refused = savedProviderResponse(error, 'language model');
+      const refused =
+        providerActionResponse(error) ?? savedProviderResponse(error, 'language model');
       if (refused) return refused;
       return apiError(
         'INVALID_REQUEST',
@@ -67,7 +68,8 @@ async function verify(req: NextRequest, principal: OwnerPrincipal) {
         });
         languageModel = result.model;
       } catch (error) {
-        const refused = savedProviderResponse(error, 'language model');
+        const refused =
+          providerActionResponse(error) ?? savedProviderResponse(error, 'language model');
         if (refused) return refused;
         return apiError(
           'INVALID_REQUEST',
@@ -129,6 +131,8 @@ async function verify(req: NextRequest, principal: OwnerPrincipal) {
       response: text,
     });
   } catch (error) {
+    const provider = providerActionResponse(error);
+    if (provider) return provider;
     log.error(`Model verification failed [model="${model ?? 'unknown'}"]:`, error);
 
     // Classify by the provider's HTTP status only. Error messages can carry the

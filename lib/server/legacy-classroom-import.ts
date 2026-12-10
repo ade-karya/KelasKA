@@ -228,7 +228,7 @@ async function importClassroomMedia(
     try {
       if (!classroomRoot) throw new ImportRefusedError();
       const realPath = await fs.realpath(
-        /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ classroomRoot, relativeFile),
+        path.join(/* turbopackIgnore: true */ classroomRoot, relativeFile),
       );
       if (!realPath.startsWith(classroomRoot + path.sep)) throw new ImportRefusedError();
       const bytes = await fs.readFile(/*turbopackIgnore: true*/ realPath);
