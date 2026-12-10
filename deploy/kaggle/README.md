@@ -172,7 +172,8 @@ Generate it once in Kaggle → Settings → API → Create New Token. The downlo
 Everything below must use the same Kaggle account: the kernel slug
 `KAGGLE_KERNEL_REF=<username>/kelaska-gpu`, the dataset
 `KAGGLE_DATASET=<username>/kelaska-gpu-models`, the Kaggle Secrets
-(`KELASKA_GPU_TUNNEL_TOKEN`, `KELASKA_GPU_LEASE_KEY`) and the weekly GPU quota.
+(`KELASKA_GPU_LEASE_KEY`) and the weekly GPU quota. (The gpu. tunnel
+token belongs to the Colab branch kernel, not this wake path.)
 If the weights dataset was created by a different Gmail/Kaggle account, share
 it with this account or move it before going live. Delete `kaggle.json` after
 copying its key into Worker secrets; do not commit it.
@@ -185,9 +186,10 @@ copying its key into Worker secrets; do not commit it.
 2. Create a private **script** kernel `akjdev/kelaska-gpu` (or let the
    Worker's `SaveKernel` call create it on first start). `machine_shape` must be
    `NvidiaTeslaT4` — Kaggle's 2× T4 shape.
-3. Create a **named Cloudflare Tunnel** for `gpu.kelaska.riau.ai`. Its public
-   hostname must route to `http://127.0.0.1:8790` on the Kaggle container. The
-   tunnel token goes into Kaggle Secrets as `KELASKA_GPU_TUNNEL_TOKEN`.
+3. The **named Cloudflare Tunnel** for `gpu.kelaska.riau.ai` belongs to the
+   Colab branch kernel: its token lives in Kaggle Secrets for that kernel
+   only. The wake kernels on this branch do not read it — worker mode
+   publishes no named tunnel (quick tunnel fallback).
 4. Put the same value as the Worker's `GPU_LEASE_KEY` into Kaggle Secrets as
    `KELASKA_GPU_LEASE_KEY`.
 5. Protect the tunnel with a Cloudflare Access application that accepts only

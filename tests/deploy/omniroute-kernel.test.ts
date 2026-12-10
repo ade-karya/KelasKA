@@ -47,6 +47,21 @@ describe('OmniRoute in the Vercel-woken Kaggle kernel', () => {
     expect(kernel).toContain('omniroute_secret_file("admin-password"');
   });
 
+  it('does not consume the GPU tunnel token (the Colab branch kernel owns it)', () => {
+    // Tunnel-token ownership is split by branch (2026-12-10): this wake path
+    // owns the app/general/api tunnel tokens; the gpu. tunnel token is read
+    // only by the Colab branch kernel the Worker pushes.
+    for (const file of [
+      'deploy/kaggle/kelaska-gpu.py',
+      'deploy/kaggle/kelaska-vercel-kernel.py',
+      'deploy/kaggle/force-worker.py',
+    ]) {
+      expect(read(file), file).not.toContain('KELASKA_GPU_TUNNEL_TOKEN');
+    }
+    expect(read(KERNEL)).toContain('KELASKA_APP_TUNNEL_TOKEN');
+    expect(read('deploy/kaggle/kelaska-gpu.py')).toContain('KELASKA_APP_TUNNEL_TOKEN');
+  });
+
   it('starts the general tunnel that owns the omniroute hostname', () => {
     const kernel = read(KERNEL);
     expect(kernel).toContain('def start_general_tunnel');

@@ -34,8 +34,9 @@ only answers while another host keeps the general tunnel alive, which looks
 like "OmniRoute is down" even though 127.0.0.1:20128 is healthy.
 
 Required Kaggle Secrets (Secrets -> Add new secret):
-  KELASKA_GPU_TUNNEL_TOKEN   token of the named Cloudflare Tunnel for gpu.
   KELASKA_GPU_LEASE_KEY      same value as the Worker's GPU_LEASE_KEY.
+  (No GPU tunnel token here: the gpu. tunnel is owned by the Colab branch
+  kernel — tunnel-token ownership is split by branch, see AGENTS.md.)
   APP_MODE additionally:
     KELASKA_APP_TUNNEL_TOKEN  named tunnel for app.kelaska.riau.ai -> :3000
     KELASKA_GENERAL_TUNNEL_TOKEN  optional; general tunnel that owns
@@ -1114,12 +1115,9 @@ def main() -> None:
     started_at = time.time()
     (GPU_DIR / "logs").mkdir(parents=True, exist_ok=True)
 
-    tunnel_token = secret("KELASKA_GPU_TUNNEL_TOKEN")
     lease_key = secret("KELASKA_GPU_LEASE_KEY")
-    if not tunnel_token or not lease_key:
-        raise SystemExit(
-            "KELASKA_GPU_TUNNEL_TOKEN and KELASKA_GPU_LEASE_KEY must be set as Kaggle Secrets"
-        )
+    if not lease_key:
+        raise SystemExit("KELASKA_GPU_LEASE_KEY must be set as a Kaggle Secret")
     app_token = secret("KELASKA_APP_TUNNEL_TOKEN") if APP_MODE else ""
     if APP_MODE and not app_token:
         raise SystemExit("KELASKA_APP_TUNNEL_TOKEN must be set as a Kaggle Secret in APP_MODE")
@@ -1153,7 +1151,8 @@ def main() -> None:
     missing = [name for name in SERVICES if not port_open(PORTS[name])]
     log(f"services ready: {READY}" + (f" (missing: {', '.join(missing)})" if missing else ""))
 
-    start_tunnel(tunnel_token, "gpu.kelaska.riau.ai", "cloudflared.log")
+    # No gpu. tunnel on this branch: that tunnel token is owned by the
+    # Colab branch kernel (see AGENTS.md).
     if APP_MODE:
         start_tunnel(app_token, "app.kelaska.riau.ai", "cloudflared-app.log")
         # omniroute.riau.ai/webmin.riau.ai are ingresses on the general tunnel,

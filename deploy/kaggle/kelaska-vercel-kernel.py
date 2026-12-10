@@ -29,7 +29,7 @@
 # | `KELASKA_AUTH_PUBLIC_URL` | yes with accounts | the Vercel production URL, e.g. `https://kelaska.vercel.app` |
 # | `KELASKA_PROXY_TOKEN` | strongly recommended | shared secret the Vercel rewrite injects; without it the tunnel is open |
 # | `KELASKA_APP_TUNNEL_TOKEN` | app mode | Cloudflare named tunnel token for `api.<domain>` -> :3000 |
-# | `KELASKA_GPU_TUNNEL_TOKEN` | gpu-worker mode | Cloudflare named tunnel token for `gpu.<domain>` -> :8790 |
+# | (gpu. tunnel token) | — | owned by the Colab branch kernel; worker mode publishes no named tunnel |
 # | `KELASKA_GENERAL_TUNNEL_TOKEN` | optional, app mode | general tunnel that owns `omniroute.riau.ai`/`webmin.riau.ai`; started beside the `api.` tunnel when set |
 # | `KELASKA_OMNIROUTE_API_KEY` | app mode, recommended | dashboard key the app sends to the loopback gateway; also enables the OmniRoute manifest |
 # | `KELASKA_OMNIROUTE_API_KEY_SECRET` | app mode | verifies keys stored in the packaged data dir; must match the one used when it was packaged |
@@ -1237,10 +1237,11 @@ def download_cloudflared() -> Path:
 def start_tunnel() -> None:
     global TUNNEL_URL
     binary = download_cloudflared()
-    token = secret(
-        "KELASKA_GPU_TUNNEL_TOKEN" if IS_WORKER else "KELASKA_APP_TUNNEL_TOKEN",
-        retries=0,
-    )
+    # Worker mode publishes no named tunnel: the gpu. tunnel token is
+    # owned by the Colab branch kernel (tunnel-token ownership is split by
+    # branch, see AGENTS.md), so worker mode falls through to a quick
+    # tunnel below.
+    token = "" if IS_WORKER else secret("KELASKA_APP_TUNNEL_TOKEN", retries=0)
     logfile = LOG_DIR / "cloudflared.log"
     if token:
         log("starting the named Cloudflare tunnel")
@@ -1260,8 +1261,6 @@ def start_tunnel() -> None:
         ).strip().rstrip("/")
         if TUNNEL_URL:
             log(f"public URL: {TUNNEL_URL}")
-        elif IS_WORKER:
-            log("GPU worker tunnel started (gpu. hostname configured in Cloudflare)")
         else:
             log("named tunnel started; set KAGGLE_ORIGIN in Vercel to its hostname")
         return
