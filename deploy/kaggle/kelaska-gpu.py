@@ -67,6 +67,8 @@ Optional Kaggle Secrets / environment:
   KELASKA_REPO_REF           default Colab
   KELASKA_GPU_SERVICES       default comfyui,funasr,voxcpm,ollama
   KELASKA_GPU_DATASET_DIR    default: first /kaggle/input/* with model dirs
+  KELASKA_APP_ARTIFACT_DIR   default <model-dataset>/app (prebuilt standalone app)
+  KELASKA_APP_ARCHIVE        default <model-dataset>/app.bin (gzipped tar artifact)
   KELASKA_OMNIROUTE_ENABLED  default on in APP_MODE; "0" disables it
   KELASKA_OMNIROUTE_ARTIFACT_DIR  default <model-dataset>/omniroute
   KELASKA_OMNIROUTE_ARCHIVE  default <model-dataset>/omniroute.bin (gzipped tar artifact)
@@ -259,6 +261,10 @@ def find_dataset_dir() -> Path | None:
         "omniroute.tar.gz",
         "omniroute.tar",
         "omniroute.tgz",
+        "app.bin",
+        "app.tar.gz",
+        "app.tar",
+        "app.tgz",
         "app",
     ):
         for candidate in candidates:
@@ -333,15 +339,17 @@ def omniroute_tree_complete(root: Path) -> bool:
     return all((root / name).exists() for name in OMNIROUTE_REQUIRED_FILES)
 
 
-def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
-    """Extract a single-file OmniRoute artifact, rejecting paths outside it.
+def extract_archive(archive: Path, destination: Path, what: str = "archive") -> bool:
+    """Extract a single-file dataset artifact, rejecting paths outside it.
 
-    The documented artifact is one `omniroute.bin` file instead of a
-    directory: Kaggle's dataset processor unpacks archives by extension and
-    drops a version that expands to the ~150k-file node_modules tree (a plain
-    `.tar.gz` of it never persisted; the identical bytes named `.bin` did).
-    The file is a gzipped tar with the tree contents at its root
-    (tar -C <artifact> .), which `r:*` detects by magic and extracts directly.
+    The documented artifacts are one `omniroute.bin` / `app.bin` file instead
+    of a directory: Kaggle's dataset processor unpacks archives by extension
+    and drops a version that expands to many files (the ~150k-file OmniRoute
+    node_modules tree never persisted as a directory, its auto-zip or a plain
+    `.tar.gz`; the identical bytes named `.bin` did, and a 191 MB `app.zip`
+    of 13.7k files vanished the same way on 2026-12-10). Each file is a
+    gzipped tar with the tree contents at its root (tar -C <artifact> .),
+    which `r:*` detects by magic and extracts directly.
     """
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
@@ -350,16 +358,20 @@ def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
             for member in bundle.getmembers():
                 target = (root / member.name).resolve()
                 if target != root and root not in target.parents:
-                    log(f"OmniRoute archive contains an unsafe path: {member.name}")
+                    log(f"{what} archive contains an unsafe path: {member.name}")
                     return False
             try:
                 bundle.extractall(root, filter="data")
             except TypeError:  # Python < 3.12 has no extraction filter.
                 bundle.extractall(root)
     except (OSError, EOFError, tarfile.TarError) as error:
-        log(f"could not extract OmniRoute archive {archive}: {error}")
+        log(f"could not extract {what} archive {archive}: {error}")
         return False
     return True
+
+
+def extract_omniroute_archive(archive: Path, destination: Path) -> bool:
+    return extract_archive(archive, destination, "OmniRoute")
 
 
 def prepare_omniroute() -> bool:
@@ -747,24 +759,52 @@ def prepare_app() -> None:
 
     Building Next.js here would cost 10-15 minutes on a Kaggle kernel, so the
     artifact is produced once by deploy/scripts/package-kaggle-app.sh and
-    mounted as a subfolder of the model dataset.
+    mounted in the model dataset, either as an `app/` subfolder or as a
+    single gzipped tar named `app.bin` (the form Kaggle's dataset processor
+    keeps; see extract_archive). Either way it is staged, verified and only
+    then swapped into APP_DIR, so an interrupted copy/extraction cannot
+    leave a half-written app behind.
     """
     artifact = Path(os.environ.get("KELASKA_APP_ARTIFACT_DIR", "") or "")
-    if not artifact.is_dir():
-        dataset = find_dataset_dir()
+    archive = Path(os.environ.get("KELASKA_APP_ARCHIVE", "") or "")
+    dataset = find_dataset_dir()
+    if not (artifact / "server.js").is_file():
         candidate = dataset / "app" if dataset else None
         if candidate and (candidate / "server.js").is_file():
             artifact = candidate
-    if not (artifact / "server.js").is_file():
-        raise SystemExit(
-            "KELASKA_APP_MODE needs a prebuilt standalone app: "
-            "put server.js in <model-dataset>/app or set KELASKA_APP_ARTIFACT_DIR"
-        )
+    if not archive.is_file() and dataset:
+        for name in ("app.bin", "app.tar.gz", "app.tar", "app.tgz"):
+            if (dataset / name).is_file():
+                archive = dataset / name
+                break
 
-    log(f"app artifact: {artifact}")
-    if APP_DIR.exists():
-        shutil.rmtree(APP_DIR)
-    shutil.copytree(artifact, APP_DIR)
+    staging = APP_DIR.with_name(APP_DIR.name + ".new")
+    try:
+        if (artifact / "server.js").is_file():
+            log(f"app artifact: {artifact}")
+            if staging.exists():
+                shutil.rmtree(staging)
+            shutil.copytree(artifact, staging)
+        elif archive.is_file():
+            log(f"app archive: {archive}")
+            if staging.exists():
+                shutil.rmtree(staging)
+            if not extract_archive(archive, staging, "app"):
+                raise SystemExit(f"could not extract app archive {archive}")
+        else:
+            raise SystemExit(
+                "KELASKA_APP_MODE needs a prebuilt standalone app: "
+                "put server.js in <model-dataset>/app, ship <model-dataset>/app.bin, "
+                "or set KELASKA_APP_ARTIFACT_DIR / KELASKA_APP_ARCHIVE"
+            )
+        if not (staging / "server.js").is_file():
+            raise SystemExit("app artifact is incomplete (server.js missing); refresh it with deploy/scripts/package-kaggle-app.sh")
+        if APP_DIR.exists():
+            shutil.rmtree(APP_DIR)
+        staging.rename(APP_DIR)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
 
     env_b64 = secret("KELASKA_ENV_B64")
     if not env_b64:

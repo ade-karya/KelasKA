@@ -11,6 +11,7 @@ only into the kernel and linked into the writable model directory by
 ```
 kelaska-gpu-models/
 ├── app/                                        (prebuilt standalone Next.js app)
+├── app.bin                                     (single-file alternative to app/, see below)
 ├── omniroute/                                  (prebuilt OmniRoute gateway, see below)
 ├── omniroute.bin                               (single-file alternative to omniroute/)
 ├── omniroute-data/                             (optional preconfigured OmniRoute SQLite)
@@ -60,6 +61,27 @@ cp -a "$GPU_DIR/ollama/." "$STAGE/ollama/"
 Without an existing GPU host, let one Kaggle run populate `/kaggle/temp/gpu-models`
 (the Worker's first start), then copy that directory into a new dataset version.
 Subsequent starts are fast.
+
+## Prebuilt app (APP_MODE)
+
+`app/` is the prebuilt standalone Next.js app from
+`deploy/scripts/package-kaggle-app.sh`. Upload
+**one** form, not both: with `--dir-mode zip` the directory becomes `app.zip`,
+and Kaggle's dataset processor unpacks archives by extension and drops a
+version that expands to many files (observed 2026-12-10: a 191 MB `app.zip`
+of 13.7k files was accepted — "Dataset version is being created" — but `app/`
+never appeared in `kaggle datasets files` while the status stayed `ready`).
+Ship `app.bin` instead, the same single-file form as `omniroute.bin`:
+
+```bash
+bash deploy/scripts/package-kaggle-app.sh --out "$STAGE/app" --archive "$STAGE/app.bin"
+# then remove "$STAGE/app" from the staging folder before uploading
+```
+
+`app.bin` is a gzipped tar with the tree contents at its root; the kernel
+detects the compression by magic, extracts it into a staging dir, verifies
+`server.js`, and only then swaps it into place. Keep the uncompressed
+directory out of the staging folder once the archive exists.
 
 ## OmniRoute gateway
 
