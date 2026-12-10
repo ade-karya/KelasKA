@@ -235,6 +235,25 @@ Fallback melekat pada penetapan dan diwarisi bersamanya: `course.content.slide` 
 
 Tulis `null` pada slot-nya. `video: null` mematikan pembuatan video secara default, dan pengguna masih dapat menyalakannya di pengaturan model; tambahkan `lock: [video]` untuk menjaganya tetap mati bagi semua orang. `course.content.pbl: null` mematikan pembuatan adegan pembelajaran berbasis proyek sementara bagian lain `course.content` tetap berfungsi. Panggilan pada slot yang mati langsung gagal, dan rute media menjawab `403` alih-alih memilih vendor lain.
 
+### Menonaktifkan penyedia
+
+`openmaic.yml` mematikan kemampuan, bukan vendor. Untuk membuat satu penyedia bawaan tidak tersedia di seluruh deployment sementara kemampuannya tetap berjalan dengan penyedia lain, setel variabelnya ke `false` (di `.env.local` bila memakai Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+Penyedia itu lalu tetap mati siapa pun yang menetapkannya: Pengaturan Model tidak lagi menawarkannya, dan slot yang ditetapkan kepadanya di `openmaic.yml` atau di workspace gagal seperti slot yang mati (rute media menjawab `403`). Variabel yang tidak disetel atau kosong tidak mematikan apa pun dengan sendirinya; entri `enabled: false` yang masih tertinggal di `server-providers.yml` yang sudah dihentikan tetap berlaku. Saat bermigrasi dari berkas itu, pindahkan setiap entrinya ke variabelnya terlebih dahulu, lalu hapus berkasnya. Variabel dibaca saat startup. Penyedia chat dan dokumen tidak punya sakelar seperti ini.
+
+| Kemampuan | Variabel (id `server-providers.yml`) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Gambar | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Pencarian web | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (id yang sama dalam huruf kecil), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### Default, kunci, dan pengaturan model
 
 Apa yang ditulis `openmaic.yml` di bawah `slots` adalah **default** server: pengguna boleh mengubahnya di pengaturan model, tempat kartunya bertuliskan **Default server**, dan **Kembalikan ke default server** menghapus perubahan mereka. Apa yang disebutnya di bawah `lock` **dikunci oleh administrator** untuk semua orang, beserta seluruh subtreenya:
@@ -352,7 +371,7 @@ Penyedia dari `openmaic.yml` dapat berupa apa pun yang diterima skema. Penyedia 
 - `baseUrl` kustom hanya diizinkan untuk preset yang menawarkan chat, dan penyedia dengan `baseUrl` seperti itu hanya melayani slot chat. URL tidak boleh mengandung kredensial, query string, atau fragmen, dan harus ter-resolve ke alamat publik kecuali server menyetel `ALLOW_LOCAL_NETWORKS=true`. Permintaan ke sana tidak mengikuti pengalihan (redirect).
 - Server model lokal (Ollama, Lemonade) harus menyebut endpoint-nya sendiri alih-alih memakai default `localhost` milik preset.
 - Layanan media, pencarian, dan dokumen yang di-host sendiri (VoxCPM2, FunASR, Lemonade speech dan images, ComfyUI, SearXNG, MinerU yang di-host sendiri) berjalan di jaringan server sendiri dan hanya untuk deployment.
-- Penyedia yang dimatikan operator dengan variabel legacy `<CAP>_<VENDOR>_ENABLED=false` tidak ditawarkan.
+- Penyedia yang dimatikan operator dengan `<CAP>_<VENDOR>_ENABLED=false` ([Menonaktifkan penyedia](#menonaktifkan-penyedia)) tidak ditawarkan.
 - Workspace tidak dapat mendeklarasikan id penyedia yang sudah dideklarasikan `openmaic.yml`.
 
 Deployment yang ingin penggunanya menjangkau layanan internal mendeklarasikan penyedia tersebut di `openmaic.yml`.
@@ -375,9 +394,10 @@ Mulai 1.6.0, startup mencatat nama pengaturan penyedia legacy yang terdeteksi di
 | `MODEL_FALLBACK` | Set `slots.llm.fallback` ketika menyatakan model utama di `slots.llm.model`. |
 | Penyedia TTS, ASR, image, video, dan document pertama yang dikonfigurasi, serta web search dalam urutan prioritas lama | Tetapkan setiap penyedia secara eksplisit di bawah `slots`. Gunakan `slots.image` untuk penyedia yang sebelumnya dipilih oleh `DEFAULT_IMAGE_PROVIDER`. |
 | `MODEL_ROUTES` | Tulis ulang pilihan per tahap sebagai slot (lihat di bawah) |
-| `<CAP>_<VENDOR>_ENABLED=false` | Tetap dihormati: penyedia tetap mati apa pun yang menetapkannya |
+| `<CAP>_<VENDOR>_ENABLED=false` | Tidak berubah: sakelar yang didukung, lihat [Menonaktifkan penyedia](#menonaktifkan-penyedia) |
+| `server-providers.yml` `<section>.<id>.enabled: false` | Dihentikan pada 1.7.0. Setel variabel untuk setiap penyedia dari [Menonaktifkan penyedia](#menonaktifkan-penyedia), misalnya `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Pindahkan setiap entri di berkas terlebih dahulu, lalu hapus berkasnya. Entri yang tertinggal tetap berlaku dan dicatat di level error saat startup. Selama berkas masih ada, penyedia yang dimatikannya hanya kembali dengan `…_ENABLED=true` eksplisit |
 
-Variabel penyedia dan `server-providers.yml` tidak lagi menetapkan model atau menyediakan kredensial secara otomatis. Pertahankan variabel lingkungan yang dirujuk sebagai `${VAR}` di berkas baru. Pengaturan force-off operator yang ada tetap berlaku.
+Variabel penyedia dan `server-providers.yml` tidak lagi menetapkan model atau menyediakan kredensial secara otomatis. Pertahankan variabel lingkungan yang dirujuk sebagai `${VAR}` di berkas baru. `<CAP>_<VENDOR>_ENABLED=false` tetap berlaku; `enabled: false` di `server-providers.yml` sudah dihentikan (lihat tabel).
 
 **Variabel lingkungan.** Sebelum:
 
@@ -859,7 +879,7 @@ Brave dan SearXNG tidak memerlukan API key. Pencarian web tidak punya sakelar pe
 
 ### server-providers.yml
 
-Mulai 1.6.0, server hanya membaca berkas ini untuk entri force-off operator (`enabled: false` di bagian kemampuan yang didukung). Pindahkan penyedia dan penetapan slot ke `openmaic.yml`. Contoh di bawah menunjukkan berkas lama sebagai referensi migrasi:
+Dihentikan. Penyedia dipindahkan ke `openmaic.yml` pada 1.6.0, dan pada 1.7.0 entri `enabled: false`-nya juga dihentikan: ganti setiap entri dengan variabel di [Menonaktifkan penyedia](#menonaktifkan-penyedia), lalu hapus berkasnya. Sampai saat itu entri tetap berlaku, dan startup mencatat masing-masing di level error. Contoh di bawah menunjukkan berkas lama sebagai referensi migrasi:
 
 ```yaml title="server-providers.yml"
 providers:
