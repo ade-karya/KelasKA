@@ -1,6 +1,6 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
-import { getModelInfo } from '@/lib/ai/providers';
-import type { ProviderId } from '@/lib/types/provider';
+import { getModel, getModelInfo, getProvider, parseModelString } from '@/lib/ai/providers';
+import type { ProviderId, ThinkingConfig } from '@/lib/types/provider';
 
 import { languageModelFor, slotLanguageModel } from '@/lib/server/model-config/llm';
 import { serverLanguageModelAdapter } from '@/lib/server/model-config/server-adapters';
@@ -10,7 +10,7 @@ import {
   SlotDisabledError,
   SlotUnassignedError,
 } from '@/lib/server/model-config/runtime';
-import { resolveModel, type ResolvedModel } from '@/lib/server/resolve-model';
+import type { ResolvedModel } from '@/lib/server/resolve-model';
 import { ContextBudgetError } from '@/lib/agent/runtime/context-budget-error';
 import {
   CODEX_PROVIDER,
@@ -191,6 +191,32 @@ export function buildPiDriverModel(
 }
 
 /**
+ * The workbench's own driver pick (`opencode:*`, `codex:*`, `antigravity:*`)
+ * as a resolved model. This is a server-internal choice, not a request field:
+ * the provider registry builds the local placeholder transport and the
+ * catalogue supplies its metadata, so no key or endpoint is read from a
+ * request (those providers sign in through their own CLI).
+ */
+function localDriverConnection(
+  modelString: string,
+  thinkingConfig?: ThinkingConfig,
+): ResolvedModel {
+  const { providerId, modelId } = parseModelString(modelString);
+  const { model, modelInfo } = getModel({ providerId, modelId, apiKey: '' });
+  return {
+    model,
+    modelInfo,
+    modelString,
+    providerId,
+    modelId,
+    apiKey: '',
+    baseUrl: getProvider(providerId)?.defaultBaseUrl,
+    ...(thinkingConfig ? { thinkingConfig } : {}),
+    serverManaged: false,
+  };
+}
+
+/**
  * Resolve the driver through the `agent` slot for `workspaceId` (where an
  * older deployment's translated defaults leave the agent off). The slot requires tool calling; a model the catalogue says lacks it is
  * refused. The transport dialect defaults to openai-completions.
@@ -286,10 +312,7 @@ export async function resolveAgentDriverModel(
         !!input &&
         (input.provider === CODEX_PROVIDER || isActivatedDriverModel(input.provider, input.bare));
       if (input && activated) {
-        const connection = await resolveModel({
-          modelString: override.modelString,
-          thinkingConfig: override.thinking,
-        });
+        const connection = localDriverConnection(override.modelString, override.thinking);
         const driverApi = override.api || driverApiFor(input.provider);
         const piModel = buildPiDriverModel(connection, driverApi, undefined);
         return {
@@ -339,12 +362,12 @@ export async function resolveAgentDriverModel(
     const input = parseDriverModelInput(override.modelString);
     const overrideMayApply = slotIsLocalTransport || resolution.source === 'workspace';
     if (input && isActivatedDriverModel(input.provider, input.bare) && overrideMayApply) {
-      const connection = await resolveModel({
-        modelString: override.modelString,
-        // Varian thinking tombol workbench menang; bila tak diset, pakai
-        // thinking slot operator (bila ada) agar default operator ikut.
-        thinkingConfig: override.thinking ?? resolution.thinking,
-      });
+      // Varian thinking tombol workbench menang; bila tak diset, pakai
+      // thinking slot operator (bila ada) agar default operator ikut.
+      const connection = localDriverConnection(
+        override.modelString,
+        override.thinking ?? resolution.thinking,
+      );
       const driverApi = override.api || driverApiFor(input.provider);
       const piModel = buildPiDriverModel(connection, driverApi, undefined);
       return {

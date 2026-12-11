@@ -121,7 +121,7 @@ providers:
 
 Sebagian besar preset mencakup satu kemampuan, mengikuti registri bawaan: preset `openai` hanya untuk chat, sedangkan gambar dan suara OpenAI adalah preset `openai-image`, `openai-tts`, dan `openai-whisper`. Deklarasikan satu penyedia per kemampuan, dan rujuk `${VAR}` yang sama ketika satu key mencakup beberapa kemampuan. **Preset paket token** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) mencakup beberapa kemampuan dengan satu key, masing-masing di endpoint milik paket tersebut. `baseUrl` pada sebuah penyedia menggantikan endpoint untuk setiap kemampuan yang dicakup penyedia itu, jadi berikan `baseUrl` pada paket token hanya ketika semua kemampuannya ikut berpindah bersamanya.
 
-Amazon Bedrock (`preset: bedrock`) menandatangani permintaan dengan rantai kredensial AWS milik server (environment, profil, atau role) dan membaca region dari `BEDROCK_REGION`, `AWS_REGION`, atau `AWS_DEFAULT_REGION`; gunakan `AWS_BEARER_TOKEN_BEDROCK` untuk penyedia Bedrock yang dideklarasikan atau set `apiKey`-nya secara eksplisit. Untuk tetap menerima body permintaan lama yang menyebut `bedrock:<model>`, deklarasikan penyedia deployment sebagai `providers.bedrock` dan otorisasi model itu.
+Amazon Bedrock (`preset: bedrock`) menandatangani permintaan dengan rantai kredensial AWS milik server (environment, profil, atau role) dan membaca region dari `BEDROCK_REGION`, `AWS_REGION`, atau `AWS_DEFAULT_REGION`; gunakan `AWS_BEARER_TOKEN_BEDROCK` untuk penyedia Bedrock yang dideklarasikan atau set `apiKey`-nya secara eksplisit. Klien tidak dapat memilih `bedrock:<model>` di permintaan. Tetapkan Bedrock melalui slot.
 
 ### Slot
 
@@ -345,7 +345,7 @@ sandbox.
 allowUserKeys: false
 ```
 
-`allowUserKeys` (default `true`) menentukan apakah pengguna boleh menambahkan penyedia, key, dan paket token mereka sendiri. Dengan `false`, pengguna hanya memilih di antara penyedia yang dideklarasikan `openmaic.yml`, untuk slot yang tidak dikuncinya: Paket Token dan penambahan layanan tidak ditampilkan, dan penyedia yang ditambahkan workspace sebelumnya tidak lagi dipakai. Field penyedia di body permintaan media diabaikan dengan pengaturan ini. Header penyedia yang deprekasi mengembalikan HTTP 400 terlepas dari pengaturan ini. Deployment multi-pengguna yang membayar semua pemakaian biasanya menyetelnya dan mengunci slot yang ingin dipatok.
+`allowUserKeys` (default `true`) menentukan apakah pengguna boleh menambahkan penyedia, key, dan paket token mereka sendiri. Dengan `false`, pengguna hanya memilih di antara penyedia yang dideklarasikan `openmaic.yml`, untuk slot yang tidak dikuncinya: Paket Token dan penambahan layanan tidak ditampilkan, dan penyedia yang ditambahkan workspace sebelumnya tidak lagi dipakai. Header penyedia yang deprekasi dan field permintaan mengembalikan HTTP 400 terlepas dari pengaturan ini. Deployment multi-pengguna yang membayar semua pemakaian biasanya menyetelnya dan mengunci slot yang ingin dipatok.
 
 ### Rahasia dan OPENMAIC_SECRET_KEY
 
@@ -377,6 +377,20 @@ Penyedia dari `openmaic.yml` dapat berupa apa pun yang diterima skema. Penyedia 
 Deployment yang ingin penggunanya menjangkau layanan internal mendeklarasikan penyedia tersebut di `openmaic.yml`.
 
 ### Klien API dan field permintaan yang deprekasi
+
+Sejak 1.7.0, field koneksi di bawah mengembalikan HTTP 400 beserta petunjuk migrasi, terlepas dari `allowUserKeys`. Gunakan slot untuk panggilan biasa, `provider` untuk pengujian penyedia tersimpan, dan `previewProvider` / `previewModel` untuk pratinjau. Permintaan PDF masih boleh memilih parser lokal seperti `unpdf`. Pilihan thinking per permintaan dan sub-sumber Baidu diabaikan.
+
+| Rute | Field yang dihentikan |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (tanpa penyedia tersimpan) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (hanya remote) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | seluruh endpoint POST |
 
 Permintaan pembuatan tidak lagi perlu membawa key atau pilihan model: panggilan API tanpa browser seperti `/api/generate-classroom` ter-resolve melalui slot yang sama dengan aplikasi web, untuk workspace pemanggilnya.
 

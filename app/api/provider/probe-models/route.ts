@@ -1,7 +1,8 @@
+import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/lib/logger';
 import { providerActionResponse, apiError, apiSuccess } from '@/lib/server/api-response';
-import { validateClientBaseUrl, validateUrlForSSRF } from '@/lib/server/ssrf-guard';
+import { validateClientBaseUrl } from '@/lib/server/ssrf-guard';
 import {
   compareGeminiNewestFirst,
   compareOpenRouterNewestFirst,
@@ -17,12 +18,10 @@ import {
   savedProviderRef,
   savedProviderResponse,
 } from '@/lib/server/model-config/saved-provider';
-import { requestProvidersAllowed } from '@/lib/server/model-config/runtime';
 import {
   serverLanguageModelAdapter,
   type ServerLanguageModelAdapter,
 } from '@/lib/server/model-config/server-adapters';
-import { REQUEST_PROVIDERS_REFUSED } from '@/lib/server/resolve-model';
 
 const log = createLogger('ProbeModels');
 
@@ -45,10 +44,9 @@ const GEMINI_NON_TEXT_PATTERN =
  * to the official catalog (`openrouter.ai`) or an explicit `openrouter`
  * provider id — custom gateways without pricing keep the generic behavior.
  */
-function isOpenRouterTarget(baseUrl: string, providerId?: string, modelsUrl?: string): boolean {
+function isOpenRouterTarget(baseUrl: string, providerId?: string): boolean {
   if (providerId === 'openrouter') return true;
-  const haystack = `${baseUrl} ${modelsUrl ?? ''}`.toLowerCase();
-  return haystack.includes('openrouter.ai');
+  return baseUrl.toLowerCase().includes('openrouter.ai');
 }
 
 async function adapterModels(adapter: ServerLanguageModelAdapter) {
@@ -77,9 +75,9 @@ async function adapterModels(adapter: ServerLanguageModelAdapter) {
 /**
  * POST /api/provider/probe-models
  *
- * Discovers the chat models a base URL + key exposes. OpenAI-compatible
+ * Discovers the chat models a saved workspace provider serves. OpenAI-compatible
  * providers use the `/models` endpoint (with multi-candidate fallback);
- * Gemini (`providerType: 'google'` or a `generativelanguage` base URL) uses
+ * Gemini (the `google` registry or a `generativelanguage` base URL) uses
  * the native `GET {base}/models` contract (`x-goog-api-key` / `?key=`).
  * OpenRouter targets return FREE models only (`pricing` all $0 per
  * https://openrouter.ai/docs/api_reference/overview → list-models) with
@@ -92,63 +90,33 @@ async function adapterModels(adapter: ServerLanguageModelAdapter) {
  */
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
+  const retired = retiredProviderFieldsResponse(body, ['baseUrl', 'apiKey', 'modelsUrl']);
+  if (retired) return retired;
   if (!body || typeof body !== 'object') {
     return apiError('INVALID_REQUEST', 400, 'Invalid JSON body');
   }
   try {
-    let { baseUrl, apiKey, modelsUrl } = body as {
-      baseUrl?: string;
-      apiKey?: string;
-      modelsUrl?: string;
-    };
-    const { providerType, providerId } = body as {
-      providerType?: string;
-      providerId?: string;
-    };
     // The settings name one of the workspace's own providers (`provider`):
     // its stored endpoint and key are used, and nothing else from the request.
-    const saved = (body as { provider?: unknown }).provider;
-    if (saved !== undefined) {
-      try {
-        const ref = savedProviderRef(saved);
-        if (!ref) return apiError('MISSING_REQUIRED_FIELD', 400, 'provider is required');
-        const endpoint = await savedChatEndpoint(req, ref);
-        // A provider the server signs in to lists the signed-in account's models.
-        const adapter = serverLanguageModelAdapter(endpoint.registryId);
-        if (adapter) return await adapterModels(adapter);
-        ({ baseUrl, apiKey } = endpoint);
-        modelsUrl = undefined;
-      } catch (error) {
-        const refused = savedProviderResponse(error, 'language model');
-        if (refused) return refused;
-        throw error;
-      }
-    } else if (!requestProvidersAllowed()) {
-      // A raw endpoint and key: not under `allowUserKeys: false`.
-      return apiError('PROVIDER_DISABLED', 403, REQUEST_PROVIDERS_REFUSED);
-    }
+    const ref = savedProviderRef((body as { provider?: unknown }).provider);
+    if (!ref) return apiError('MISSING_REQUIRED_FIELD', 400, 'provider is required');
+    const { baseUrl, apiKey, registryId } = await savedChatEndpoint(req, ref);
+    // A provider the server signs in to lists the signed-in account's models.
+    const adapter = serverLanguageModelAdapter(registryId);
+    if (adapter) return await adapterModels(adapter);
 
-    if (!baseUrl) {
-      return apiError('MISSING_REQUIRED_FIELD', 400, 'baseUrl is required');
-    }
-
-    // SSRF guard on both the base URL and an explicit models URL override
-    // (a complete URL, so only the base URL is held to the base-URL shape).
+    if (!baseUrl) return apiError('MISSING_REQUIRED_FIELD', 400, 'Base URL is required');
     const baseUrlError = await validateClientBaseUrl(baseUrl);
     if (baseUrlError) return apiError('INVALID_REQUEST', 400, baseUrlError);
-    if (modelsUrl) {
-      const ssrfError = await validateUrlForSSRF(modelsUrl);
-      if (ssrfError) return apiError('INVALID_REQUEST', 400, ssrfError);
-    }
 
-    const models = await fetchModels(baseUrl, apiKey || '', {
-      modelsUrlOverride: modelsUrl,
-      providerType,
-    });
+    const models =
+      registryId === 'google'
+        ? await fetchModels(baseUrl, apiKey || '', { providerType: 'google' })
+        : await fetchModels(baseUrl, apiKey || '');
     // Text-generation models only. The shared pattern applies to every
     // provider; the Gemini families apply to Gemini targets only.
     const isGemini =
-      providerType === 'google' ||
+      registryId === 'google' ||
       baseUrl.toLowerCase().includes('generativelanguage.googleapis.com');
     // OpenRouter: FREE ($0) text models only — an explicit `:free` variant or
     // a catalog entry whose every cost key is "0" (per
@@ -157,7 +125,7 @@ export async function POST(req: NextRequest) {
     // dropped (custom gateways without pricing keep the generic behavior only
     // when they are not OpenRouter targets — but here isOpenRouter is true,
     // so strict applies). Non-text outputs are never chat models.
-    const isOpenRouter = isOpenRouterTarget(baseUrl, providerId, modelsUrl);
+    const isOpenRouter = isOpenRouterTarget(baseUrl, ref);
     let chatModels = models.filter((m) => {
       if (NON_CHAT_PATTERN.test(m.id)) return false;
       if (isGemini && GEMINI_NON_TEXT_PATTERN.test(m.id)) return false;
@@ -185,7 +153,7 @@ export async function POST(req: NextRequest) {
     // included, so the discovered list is narrowed to the ids the key's plan
     // groups may run (`/api/pricing` → `enable_groups` ∩ `usable_group`). A
     // pricing read that fails returns null and leaves the list untouched.
-    if (isCrowllmTarget(baseUrl, providerId)) {
+    if (isCrowllmTarget(baseUrl, ref)) {
       const usable = await fetchCrowllmUsableModelIds(baseUrl, apiKey || '');
       if (usable) chatModels = chatModels.filter((m) => usable.has(m.id));
     }
@@ -210,6 +178,8 @@ export async function POST(req: NextRequest) {
       filtered: models.length - chatModels.length,
     });
   } catch (error) {
+    const refused = savedProviderResponse(error, 'language model');
+    if (refused) return refused;
     // Only fixed messages reach the caller: the provider's body, parser output
     // and transport errors are logged server-side.
     log.warn('Model probe failed:', error);
