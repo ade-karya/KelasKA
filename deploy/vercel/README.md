@@ -76,13 +76,35 @@ stays on the loading screen during that window; every authorization decision is
 still made by the Kaggle API once it is up.
 
 `api/wake.ts` is the project's **only** Serverless Function (Hobby allows 12).
-It reads Kaggle session status first, so concurrent browsers never start two
-sessions, and applies a 5-minute cooldown to duplicate pushes. `GET /api/wake`
+It checks state first, so concurrent browsers never start two sessions, and
+applies a 5-minute cooldown to duplicate starts. `GET /api/wake`
 is a credential-free readiness probe returning whether the function is
-configured; `POST /api/wake` pushes `deploy/kaggle/kelaska-vercel-kernel.py`
-from `deploy/kaggle` to the configured kernel and starts it with
-`SAVE_AND_RUN_ALL`. **CPU is the default** (no `enableGpu`/`machineShape` in the
-SaveKernel call, and the kernel picks `openmaic.cpu.yml`). Send
+configured, which wake scheme is active, and the benchmark model slug;
+`POST /api/wake` starts the compute node.
+
+**CPU app sessions** (`KAGGLE_WAKE_SCHEME` unset or `benchmarks`) start
+through the Kaggle Benchmarks scheduler — the kaggle-benchmarks invocation
+scheme — because a committed batch session (`SaveKernel` +
+`SAVE_AND_RUN_ALL`) can sit in `QUEUED` for hours (observed live on
+`akjdev/kelaska-compute`), while a scheduled benchmark run executes
+immediately. The function converts `deploy/kaggle/kelaska-vercel-kernel.py`
+from `deploy/kaggle` (`# %%` → notebook, env injected first, plus
+`KELASKA_BENCHMARK_RUN=1` and a `KELASKA_MAX_RUNTIME` cap, default 5400 s —
+a benchmark run is bounded, so the next wake schedules a fresh one) and, on
+the first wake for a version, pushes it with `CreateBenchmarkTask`
+(datasets in `options.datasetDataSources`); creation executes the notebook
+once as validation. Later wakes only call
+`BatchScheduleBenchmarkTaskRuns` against `KAGGLE_BENCHMARK_MODEL_SLUG`
+(default `gemini-3.8-flash`; the kernel ignores the model chat). Set
+`KAGGLE_BENCHMARK_REPUSH=1` to force a new task version after rotating the
+injected secrets, and `KAGGLE_WAKE_SCHEME=kernel` to fall back to the old
+`SaveKernel` path. **GPU worker sessions always use `SaveKernel`**: a
+benchmarks run has no GPU/machine-shape option, and an interactive
+`CreateKernelSession` GPU/TPU session — instant, not queued — dies seconds
+later without a Jupyter websocket client whose signed proxy URL only a
+browser notebook session receives, so it cannot be provisioned from a
+Vercel function either (verified live on the `akjdev` account for CPU, GPU
+T4 and TPU). Send
 `POST /api/wake` with `{"gpu": true}` starts a **separate GPU worker kernel**
 alongside the running app: `KAGGLE_GPU_KERNEL_REF` (default `akjdev/kelaska-gpu-worker`),
 `KELASKA_MODE=gpu-worker`, GPU services only on `gpu.kelaska.riau.ai → :8790`

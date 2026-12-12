@@ -4,15 +4,39 @@
  * The static Vercel UI has zero functions for normal traffic: `vercel.json`
  * rewrites `/api/*` straight to the tunnel. This single function exists only
  * for `/api/wake`, which the auth session provider calls when `/api/auth/me`
- * is unreachable (the Kaggle session was stopped). It pushes the prepared
- * kernel source with `SaveKernel` and starts a new session; the browser polls
+ * is unreachable (the Kaggle session was stopped). The browser polls
  * `/api/auth/me` until the app behind the named tunnel answers again.
+ *
+ * CPU app sessions start through the Kaggle Benchmarks scheduler
+ * (`CreateBenchmarkTask` + `BatchScheduleBenchmarkTaskRuns`, the
+ * kaggle-benchmarks invocation scheme): a committed batch kernel
+ * (`SaveKernel` + `SAVE_AND_RUN_ALL`) can sit in QUEUED for hours, while a
+ * scheduled benchmark run starts executing immediately. The kernel source is
+ * a `# %%` percent-format script, converted to a notebook here exactly like
+ * `deploy/kaggle/make-notebook.mjs` does for manual pushes. `KAGGLE_WAKE_SCHEME=kernel`
+ * falls back to the old `SaveKernel` path for the CPU app.
+ *
+ * GPU worker sessions stay on `SaveKernel`: benchmarks runs are CPU-shaped
+ * (no GPU/machine-shape option), and an interactive `CreateKernelSession`
+ * GPU/TPU session starts instantly but dies seconds later without a Jupyter
+ * websocket client — its channels URL (a signed proxy JWT) is only issued to
+ * a browser notebook session, never through the public API, so a Vercel
+ * function cannot provision or hold one.
  *
  * Hobby allows at most 12 functions, so keep every wake path in this file.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const KAGGLE_API = 'https://api.kaggle.com/v1/kernels.KernelsApiService';
+const BENCHMARKS_API = 'https://api.kaggle.com/v1/benchmarks.BenchmarkTasksApiService';
+// The benchmarks scheduler runs the task against a registered model; the
+// kernel ignores the model chat and serves the app instead. Overridable
+// because the catalogue rotates slugs (KAGGLE_BENCHMARK_MODEL_SLUG).
+export const DEFAULT_BENCHMARK_MODEL_SLUG = 'gemini-3.8-flash';
+// A benchmark run is a bounded execution, not an 11 h kernel session: the
+// injected KELASKA_MAX_RUNTIME caps the kernel loop for this variant and the
+// next wake (browser polls /api/auth/me) schedules a fresh run.
+export const DEFAULT_BENCHMARK_MAX_RUNTIME_SECONDS = '5400';
 // Hobby functions default to a 10 s wall clock; keep each Kaggle call short.
 const REQUEST_TIMEOUT_MS = 8_000;
 const COOLDOWN_MS = 5 * 60 * 1000;
@@ -122,6 +146,11 @@ export function injectedKernelSource(source: string, env: Env = process.env): st
     'KELASKA_GPU_PUBLIC_URL',
     'KELASKA_GPU_SERVICES',
     'KELASKA_MODE',
+    // Benchmarks wake variant (see wakeBenchmarkCompute): the kernel wraps
+    // main() in a kbench task and caps its loop via KELASKA_MAX_RUNTIME.
+    'KELASKA_BENCHMARK_RUN',
+    'KELASKA_BENCHMARK_TASK_NAME',
+    'KELASKA_MAX_RUNTIME',
     'KELASKA_OPENMAIC_YML_B64',
     'KELASKA_PROXY_TOKEN',
     'KELASKA_GITHUB_TOKEN',
@@ -199,8 +228,13 @@ export function saveKernelBody(
   };
 }
 
-async function kagglePost<T>(method: string, body: unknown, env: Env): Promise<T> {
-  const response = await fetch(`${KAGGLE_API}/${method}`, {
+async function kagglePost<T>(
+  method: string,
+  body: unknown,
+  env: Env,
+  apiBase: string = KAGGLE_API,
+): Promise<T> {
+  const response = await fetch(`${apiBase}/${method}`, {
     method: 'POST',
     headers: {
       authorization: kaggleAuthHeader(env),
@@ -230,9 +264,145 @@ async function kagglePost<T>(method: string, body: unknown, env: Env): Promise<T
   return payload as T;
 }
 
+/** Private datasets attached to a wake, split like `SaveKernel`'s list. */
+export function wakeDatasetSources(env: Env = process.env): string[] {
+  return (env.KAGGLE_DATASETS?.trim() || env.KAGGLE_DATASET?.trim() || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Convert the `# %%` percent-format kernel source to notebook JSON.
+ *
+ * Mirrors `deploy/kaggle/make-notebook.mjs` (the manual-push converter) and
+ * the kaggle-benchmarks `kaggle_client` conversion (py:percent via jupytext):
+ * `# %% [markdown]` cells become markdown with the leading `#` stripped,
+ * every other cell stays code. No `kaggle` metadata block is emitted — a
+ * benchmarks backing notebook gets its accelerator/dataset settings from the
+ * task options, not the notebook metadata.
+ */
+export function pyPercentToNotebook(source: string): string {
+  const cells: Array<Record<string, unknown>> = [];
+  let current: string[] | null = null;
+  let kind: 'code' | 'markdown' = 'code';
+  const flush = () => {
+    if (!current) return;
+    while (current.length && current[current.length - 1].trim() === '') current.pop();
+    if (current.length) {
+      if (kind === 'markdown') {
+        const text = current.map((line) => line.replace(/^# ?/, '')).join('\n');
+        cells.push({
+          cell_type: 'markdown',
+          metadata: {},
+          source: text.split('\n').map((line, i, all) => (i === all.length - 1 ? line : `${line}\n`)),
+        });
+      } else {
+        cells.push({
+          cell_type: 'code',
+          execution_count: null,
+          metadata: {},
+          outputs: [],
+          source: current.map((line, i, all) => (i === all.length - 1 ? line : `${line}\n`)),
+        });
+      }
+    }
+    current = null;
+  };
+  for (const line of source.split('\n')) {
+    const marker = /^# %%(.*)$/.exec(line);
+    if (marker) {
+      flush();
+      kind = marker[1].trim() === '[markdown]' ? 'markdown' : 'code';
+      current = [];
+      continue;
+    }
+    if (current) current.push(line);
+  }
+  flush();
+  return JSON.stringify({
+    cells,
+    metadata: {
+      kernelspec: { display_name: 'Python 3', language: 'python', name: 'python3' },
+      language_info: { name: 'python', version: '3.11' },
+    },
+    nbformat: 4,
+    nbformat_minor: 5,
+  });
+}
+
+/**
+ * `CreateBenchmarkTask` body. Field names mirror the Kaggle SDK field map
+ * (`slug`/`text`/`options.datasetDataSources`): omitting `options` entirely
+ * would clear a previously attached dataset list, so always send it.
+ */
+export function createBenchmarkTaskBody(
+  taskSlug: string,
+  notebookJson: string,
+  env: Env = process.env,
+): Record<string, unknown> {
+  return {
+    slug: taskSlug,
+    text: notebookJson,
+    options: { datasetDataSources: wakeDatasetSources(env) },
+  };
+}
+
+/** `BatchScheduleBenchmarkTaskRuns` body (SDK field-map spellings). */
+export function scheduleBenchmarkRunBody(
+  owner: string,
+  taskSlug: string,
+  env: Env = process.env,
+): Record<string, unknown> {
+  return {
+    task_slugs: [{ ownerSlug: owner, taskSlug }],
+    model_version_slugs: [
+      env.KAGGLE_BENCHMARK_MODEL_SLUG?.trim() || DEFAULT_BENCHMARK_MODEL_SLUG,
+    ],
+  };
+}
+
+export type BenchmarkCreationStatus = 'creating' | 'completed' | 'error' | 'unknown';
+
+/** Map a task-version creation state (either JSON spelling) to a coarse status. */
+export function benchmarkCreationStatus(value: unknown): BenchmarkCreationStatus {
+  const raw = typeof value === 'string' ? value.toUpperCase() : '';
+  if (raw.includes('COMPLETED')) return 'completed';
+  if (raw.includes('QUEUED') || raw.includes('RUNNING')) return 'creating';
+  if (raw.includes('ERRORED') || raw.includes('KERNEL_WITHOUT_RUN') || raw.includes('FAILED')) {
+    return 'error';
+  }
+  return 'unknown';
+}
+
+export type BenchmarkRunStatus = 'queued' | 'running' | 'complete' | 'error' | 'unknown';
+
+/** Map a benchmark run state (either JSON spelling) to the kernel vocabulary. */
+export function benchmarkRunStatus(value: unknown): BenchmarkRunStatus {
+  const raw = typeof value === 'string' ? value.toUpperCase() : '';
+  if (raw.includes('QUEUED')) return 'queued';
+  if (raw.includes('RUNNING')) return 'running';
+  if (raw.includes('COMPLETED')) return 'complete';
+  if (raw.includes('ERRORED') || raw.includes('CANCEL')) return 'error';
+  return 'unknown';
+}
+
+function benchmarkTaskUrl(ref: string, returned?: string): string {
+  if (returned?.startsWith('/')) return `https://www.kaggle.com${returned}`;
+  if (returned) return returned;
+  return `https://www.kaggle.com/benchmarks/tasks/${ref}`;
+}
+
 let lastStartAt = 0;
 
-/** Start the kernel only when no session is already running or queued. */
+/**
+ * Start the compute node only when nothing is already starting or running.
+ *
+ * GPU workers always take the `SaveKernel` path (benchmarks runs have no GPU
+ * shape, and interactive sessions cannot be provisioned through the public
+ * API — see the file header). CPU app sessions take the benchmarks path
+ * unless `KAGGLE_WAKE_SCHEME=kernel` keeps the old batch-kernel behaviour.
+ */
 export async function wakeKaggleCompute(env: Env = process.env): Promise<WakeResult> {
   const ref = env.KAGGLE_KERNEL_REF?.trim();
   if (!ref) throw new Error('KAGGLE_KERNEL_REF is not configured on Vercel');
@@ -243,6 +413,122 @@ export async function wakeKaggleCompute(env: Env = process.env): Promise<WakeRes
   if (Date.now() - lastStartAt < COOLDOWN_MS) {
     return { started: false, status: 'cooldown' };
   }
+
+  const gpu = env.KAGGLE_ENABLE_GPU?.trim().toLowerCase() === 'true';
+  const scheme = env.KAGGLE_WAKE_SCHEME?.trim().toLowerCase();
+  if (!gpu && scheme !== 'kernel') {
+    return wakeBenchmarkCompute(env, ref, owner, slug);
+  }
+  return wakeKernelSession(env, ref, owner, slug);
+}
+
+async function fetchKernelSourceText(env: Env): Promise<string> {
+  const sourceUrl = env.KAGGLE_KERNEL_SOURCE_URL?.trim() || DEFAULT_KERNEL_SOURCE_URL;
+  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`Kernel source fetch failed (${response.status})`);
+  const text = await response.text();
+  if (text.length < 200) throw new Error('Kernel source is unexpectedly short');
+  return text;
+}
+
+/**
+ * CPU app wake through the benchmarks scheduler, in two phases:
+ *
+ * 1. No completed task version yet (or `KAGGLE_BENCHMARK_REPUSH=1`): push a
+ *    new version with `CreateBenchmarkTask`. Creation executes the notebook
+ *    once as validation — the app may briefly answer during it — and this
+ *    call only reports `creating`; a later wake schedules the real run.
+ * 2. Task version completed: `BatchScheduleBenchmarkTaskRuns` starts the
+ *    run that serves the app until its loop cap, then exits; the browser's
+ *    next failed `/api/auth/me` wakes a fresh run (existing version, no
+ *    re-push, so rotated Vercel secrets need the repush flag above).
+ */
+async function wakeBenchmarkCompute(
+  env: Env,
+  ref: string,
+  owner: string,
+  slug: string,
+): Promise<WakeResult> {
+  const taskSlug: { ownerSlug: string; taskSlug: string } = { ownerSlug: owner, taskSlug: slug };
+  const creationCheck = kagglePost<{ creationState?: unknown; creation_state?: unknown }>(
+    'GetBenchmarkTask',
+    { slug: taskSlug },
+    env,
+    BENCHMARKS_API,
+  )
+    .then((task) => benchmarkCreationStatus(task.creationState ?? task.creation_state))
+    .catch(() => 'unknown' as BenchmarkCreationStatus);
+  const runCheck = kagglePost<{ runs?: Array<{ state?: unknown }> }>(
+    'ListBenchmarkTaskRuns',
+    { task_slug: taskSlug },
+    env,
+    BENCHMARKS_API,
+  )
+    .then((list) => benchmarkRunStatus(list.runs?.[0]?.state))
+    .catch(() => 'unknown' as BenchmarkRunStatus);
+  const [creation, latestRun] = await Promise.all([creationCheck, runCheck]);
+
+  if (creation === 'creating') {
+    return { started: false, status: 'creating', ref, url: benchmarkTaskUrl(ref) };
+  }
+  if (latestRun === 'queued' || latestRun === 'running') {
+    return { started: false, status: latestRun, ref, url: benchmarkTaskUrl(ref) };
+  }
+
+  const repush = env.KAGGLE_BENCHMARK_REPUSH?.trim() === '1';
+  if (creation !== 'completed' || repush) {
+    const source = await fetchKernelSourceText(env);
+    const injected = injectedKernelSource(source, {
+      ...env,
+      KELASKA_BENCHMARK_RUN: '1',
+      KELASKA_BENCHMARK_TASK_NAME: slug,
+      KELASKA_MAX_RUNTIME:
+        env.KAGGLE_BENCHMARK_MAX_RUNTIME?.trim() || DEFAULT_BENCHMARK_MAX_RUNTIME_SECONDS,
+    });
+    const created = await kagglePost<{ url?: string; error?: string }>(
+      'CreateBenchmarkTask',
+      createBenchmarkTaskBody(slug, pyPercentToNotebook(injected), env),
+      env,
+      BENCHMARKS_API,
+    );
+    if (created.error) throw new Error(created.error);
+    lastStartAt = Date.now();
+    return {
+      started: false,
+      status: 'creating',
+      ref,
+      url: benchmarkTaskUrl(ref, created.url),
+      message:
+        'Benchmark task version pushed; creation runs the notebook once as validation, a later wake schedules the serving run.',
+    };
+  }
+
+  const scheduled = await kagglePost<{
+    results?: Array<{ runScheduled?: boolean; run_scheduled?: boolean; runSkippedReason?: string }>;
+    error?: string;
+  }>('BatchScheduleBenchmarkTaskRuns', scheduleBenchmarkRunBody(owner, slug, env), env, BENCHMARKS_API);
+  if (scheduled.error) throw new Error(scheduled.error);
+  const result = scheduled.results?.[0];
+  if (result && (result.runScheduled ?? result.run_scheduled) === false) {
+    return {
+      started: false,
+      status: 'skipped',
+      ref,
+      url: benchmarkTaskUrl(ref),
+      message: result.runSkippedReason || 'Benchmark run was not scheduled',
+    };
+  }
+  lastStartAt = Date.now();
+  return { started: true, status: 'started', ref, url: benchmarkTaskUrl(ref) };
+}
+
+/** Legacy batch-kernel wake (`SaveKernel` + `SAVE_AND_RUN_ALL`); GPU mode always lands here. */
+async function wakeKernelSession(
+  env: Env,
+  ref: string,
+  owner: string,
+  slug: string,
+): Promise<WakeResult> {
 
   // Status and source fetch do not depend on each other; running them together
   // keeps the whole function inside Hobby's 10 s wall clock.
@@ -262,16 +548,7 @@ export async function wakeKaggleCompute(env: Env = process.env): Promise<WakeRes
       }
       return 'unknown';
     });
-  const sourceUrl = env.KAGGLE_KERNEL_SOURCE_URL?.trim() || DEFAULT_KERNEL_SOURCE_URL;
-  const sourceFetch = fetch(sourceUrl, {
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  }).then(async (response) => {
-    if (!response.ok) throw new Error(`Kernel source fetch failed (${response.status})`);
-    const text = await response.text();
-    if (text.length < 200) throw new Error('Kernel source is unexpectedly short');
-    return text;
-  });
-  const [status, source] = await Promise.all([statusCheck, sourceFetch]);
+  const [status, source] = await Promise.all([statusCheck, fetchKernelSourceText(env)]);
   if (status === 'running' || status === 'queued') {
     return { started: false, status };
   }
@@ -339,6 +616,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       configured: Boolean(process.env.KAGGLE_KEY && process.env.KAGGLE_KERNEL_REF),
       kernelRef: process.env.KAGGLE_KERNEL_REF?.trim() || null,
       gpuKernelRef: process.env.KAGGLE_GPU_KERNEL_REF?.trim() || null,
+      wakeScheme:
+        process.env.KAGGLE_WAKE_SCHEME?.trim().toLowerCase() === 'kernel' ? 'kernel' : 'benchmarks',
+      benchmarkModelSlug:
+        process.env.KAGGLE_BENCHMARK_MODEL_SLUG?.trim() || DEFAULT_BENCHMARK_MODEL_SLUG,
     });
     return;
   }

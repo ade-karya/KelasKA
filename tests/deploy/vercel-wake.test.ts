@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  DEFAULT_BENCHMARK_MODEL_SLUG,
   DEFAULT_KERNEL_SOURCE_URL,
+  benchmarkCreationStatus,
+  benchmarkRunStatus,
+  createBenchmarkTaskBody,
   injectedKernelSource,
   kernelStatus,
   kaggleAuthHeader,
+  pyPercentToNotebook,
   saveKernelBody,
+  scheduleBenchmarkRunBody,
   splitKernelRef,
   wakeEnv,
 } from '@/api/wake';
@@ -177,5 +183,221 @@ describe('wakeComputeBackend', () => {
       vi.fn(async () => Promise.reject(new Error('offline'))),
     );
     await expect(wakeComputeBackend()).resolves.toBe(false);
+  });
+});
+
+describe('benchmarks wake helpers', () => {
+  it('converts percent-format cells to a notebook without a kaggle metadata block', () => {
+    const notebook = JSON.parse(
+      pyPercentToNotebook(
+        [
+          '# %% [markdown]',
+          '# # Title',
+          '# Hello',
+          '# %%',
+          'from __future__ import annotations',
+          'print("kernel")',
+          '',
+          '# %%',
+          'print("second")',
+        ].join('\n'),
+      ),
+    );
+    expect(notebook.nbformat).toBe(4);
+    expect(notebook.metadata.kaggle).toBeUndefined();
+    expect(notebook.cells).toHaveLength(3);
+    expect(notebook.cells[0].cell_type).toBe('markdown');
+    expect(notebook.cells[0].source.join('')).toBe('# Title\nHello');
+    expect(notebook.cells[1].cell_type).toBe('code');
+    expect(notebook.cells[1].source.join('')).toContain('from __future__ import annotations');
+    expect(notebook.cells[2].source.join('')).toBe('print("second")');
+  });
+
+  it('builds CreateBenchmarkTask and schedule bodies in SDK field-map spellings', () => {
+    const env = { KAGGLE_DATASETS: 'akjdev/kelaska-runtime, akjdev/kelaska-gpu-models' };
+    expect(createBenchmarkTaskBody('kelaska-compute', '{}', env)).toEqual({
+      slug: 'kelaska-compute',
+      text: '{}',
+      options: { datasetDataSources: ['akjdev/kelaska-runtime', 'akjdev/kelaska-gpu-models'] },
+    });
+    expect(scheduleBenchmarkRunBody('akjdev', 'kelaska-compute', {})).toEqual({
+      task_slugs: [{ ownerSlug: 'akjdev', taskSlug: 'kelaska-compute' }],
+      model_version_slugs: [DEFAULT_BENCHMARK_MODEL_SLUG],
+    });
+    expect(
+      scheduleBenchmarkRunBody('akjdev', 'kelaska-compute', {
+        KAGGLE_BENCHMARK_MODEL_SLUG: 'claude-haiku-5-5',
+      }),
+    ).toMatchObject({ model_version_slugs: ['claude-haiku-5-5'] });
+  });
+
+  it('maps creation and run states in either JSON spelling', () => {
+    expect(benchmarkCreationStatus('BENCHMARK_TASK_VERSION_CREATION_STATE_COMPLETED')).toBe(
+      'completed',
+    );
+    expect(benchmarkCreationStatus('BENCHMARK_TASK_VERSION_CREATION_STATE_RUNNING')).toBe(
+      'creating',
+    );
+    expect(benchmarkCreationStatus('BENCHMARK_TASK_VERSION_CREATION_STATE_KERNEL_WITHOUT_RUN')).toBe(
+      'error',
+    );
+    expect(benchmarkRunStatus('BENCHMARK_TASK_RUN_STATE_RUNNING')).toBe('running');
+    expect(benchmarkRunStatus('BENCHMARK_TASK_RUN_STATE_QUEUED')).toBe('queued');
+    expect(benchmarkRunStatus('BENCHMARK_TASK_RUN_STATE_ERRORED')).toBe('error');
+    expect(benchmarkRunStatus(undefined)).toBe('unknown');
+  });
+});
+
+describe('wakeKaggleCompute benchmarks path', () => {
+  const envB64 = Buffer.from('FOO=bar\n').toString('base64');
+  const kernelSource = [
+    '# %% [markdown]',
+    '# # KelasKA compute node',
+    '# %%',
+    'from __future__ import annotations',
+    '',
+    'print("kernel")',
+    '# %%',
+    'if __name__ == "__main__":',
+    '    print("main")',
+    '# padding padding padding padding padding padding padding padding',
+  ].join('\n');
+
+  type Call = { url: string; body: Record<string, unknown> | null };
+
+  function stubKaggleFetch(handlers: Record<string, unknown>) {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        const href = String(url);
+        if (href.includes('raw.githubusercontent.com')) {
+          return new Response(kernelSource, { status: 200 });
+        }
+        const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+        calls.push({ url: href, body });
+        for (const [method, payload] of Object.entries(handlers)) {
+          if (href.includes(method)) {
+            return new Response(JSON.stringify(payload), { status: 200 });
+          }
+        }
+        return new Response(JSON.stringify({ message: 'unexpected call' }), { status: 404 });
+      }),
+    );
+    return calls;
+  }
+
+  async function loadWake() {
+    vi.resetModules();
+    return import('@/api/wake');
+  }
+
+  const baseEnv = {
+    KAGGLE_KEY: 'KGAT_test',
+    KAGGLE_KERNEL_REF: 'akjdev/kelaska-compute',
+    KELASKA_ENV_B64: envB64,
+    KAGGLE_DATASETS: 'akjdev/kelaska-runtime',
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('schedules a run when the task version completed and no run is active', async () => {
+    const calls = stubKaggleFetch({
+      GetBenchmarkTask: {
+        creationState: 'BENCHMARK_TASK_VERSION_CREATION_STATE_COMPLETED',
+      },
+      ListBenchmarkTaskRuns: { runs: [{ state: 'BENCHMARK_TASK_RUN_STATE_ERRORED' }] },
+      BatchScheduleBenchmarkTaskRuns: { results: [{ runScheduled: true }] },
+    });
+    const wake = await loadWake();
+    const result = await wake.wakeKaggleCompute({ ...baseEnv });
+    expect(result).toMatchObject({
+      started: true,
+      status: 'started',
+      ref: 'akjdev/kelaska-compute',
+      url: 'https://www.kaggle.com/benchmarks/tasks/akjdev/kelaska-compute',
+    });
+    const schedule = calls.find((call) => call.url.includes('BatchScheduleBenchmarkTaskRuns'));
+    expect(schedule?.body).toMatchObject({
+      task_slugs: [{ ownerSlug: 'akjdev', taskSlug: 'kelaska-compute' }],
+      model_version_slugs: [DEFAULT_BENCHMARK_MODEL_SLUG],
+    });
+    expect(calls.some((call) => call.url.includes('CreateBenchmarkTask'))).toBe(false);
+    expect(calls.some((call) => call.url.includes('SaveKernel'))).toBe(false);
+  });
+
+  it('reports creating while the task version is still being created', async () => {
+    stubKaggleFetch({
+      GetBenchmarkTask: { creation_state: 'BENCHMARK_TASK_VERSION_CREATION_STATE_RUNNING' },
+      ListBenchmarkTaskRuns: { runs: [] },
+    });
+    const wake = await loadWake();
+    await expect(wake.wakeKaggleCompute({ ...baseEnv })).resolves.toMatchObject({
+      started: false,
+      status: 'creating',
+    });
+  });
+
+  it('does not schedule over an active run', async () => {
+    const calls = stubKaggleFetch({
+      GetBenchmarkTask: {
+        creationState: 'BENCHMARK_TASK_VERSION_CREATION_STATE_COMPLETED',
+      },
+      ListBenchmarkTaskRuns: { runs: [{ state: 'BENCHMARK_TASK_RUN_STATE_RUNNING' }] },
+    });
+    const wake = await loadWake();
+    await expect(wake.wakeKaggleCompute({ ...baseEnv })).resolves.toMatchObject({
+      started: false,
+      status: 'running',
+    });
+    expect(calls.some((call) => call.url.includes('BatchScheduleBenchmarkTaskRuns'))).toBe(false);
+  });
+
+  it('pushes a new task version with the injected benchmark env when none exists', async () => {
+    const calls = stubKaggleFetch({
+      GetBenchmarkTask: { message: 'not found' },
+      ListBenchmarkTaskRuns: { runs: [] },
+      CreateBenchmarkTask: { url: '/benchmarks/tasks/akjdev/kelaska-compute/1' },
+    });
+    const wake = await loadWake();
+    const result = await wake.wakeKaggleCompute({ ...baseEnv });
+    expect(result).toMatchObject({ started: false, status: 'creating' });
+    const create = calls.find((call) => call.url.includes('CreateBenchmarkTask'));
+    expect(create).toBeDefined();
+    expect(create?.body).toMatchObject({
+      slug: 'kelaska-compute',
+      options: { datasetDataSources: ['akjdev/kelaska-runtime'] },
+    });
+    const notebook = JSON.parse(String(create?.body?.text)) as {
+      cells: Array<{ source: string[] }>;
+    };
+    const code = notebook.cells.map((cell) => cell.source.join('')).join('\n');
+    const payload = code.match(/b64decode\('([^']+)'\)/)?.[1];
+    const injected = JSON.parse(Buffer.from(payload!, 'base64').toString('utf8')) as Record<
+      string,
+      string
+    >;
+    expect(injected.KELASKA_BENCHMARK_RUN).toBe('1');
+    expect(injected.KELASKA_BENCHMARK_TASK_NAME).toBe('kelaska-compute');
+    expect(injected.KELASKA_MAX_RUNTIME).toBe('5400');
+    expect(injected.FOO).toBe('bar');
+  });
+
+  it('keeps GPU wakes on the SaveKernel kernel path', async () => {
+    const calls = stubKaggleFetch({
+      GetKernelSessionStatus: { status: 'COMPLETE' },
+      SaveKernel: { ref: 'akjdev/kelaska-gpu-worker' },
+    });
+    const wake = await loadWake();
+    const result = await wake.wakeKaggleCompute({
+      ...baseEnv,
+      KAGGLE_ENABLE_GPU: 'true',
+      KAGGLE_KERNEL_REF: 'akjdev/kelaska-gpu-worker',
+    });
+    expect(result).toMatchObject({ started: true, status: 'started' });
+    expect(calls.some((call) => call.url.includes('SaveKernel'))).toBe(true);
+    expect(calls.some((call) => call.url.includes('Benchmark'))).toBe(false);
   });
 });
