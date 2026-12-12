@@ -49,10 +49,29 @@ Isi `.env.local` lebih dulu dari
 ## Vercel-node mode (this branch: `deploy/kaggle`)
 
 The split deployment starts this kernel from the Vercel function
-(`POST /api/wake`, see [`../vercel/README.md`](../vercel/README.md)): the function
-pushes `kelaska-vercel-kernel.py` from this branch with `SAVE_AND_RUN_ALL`. **CPU
-is the default** — no GPU quota is spent unless the call carries `{"gpu": true}`,
-which starts the separate `gpu-worker` kernel. A manual run is also possible:
+(`POST /api/wake`, see [`../vercel/README.md`](../vercel/README.md)). **CPU app
+sessions** are started through the Kaggle Benchmarks scheduler
+(`CreateBenchmarkTask` + `BatchScheduleBenchmarkTaskRuns`): `api/wake.ts`
+converts this branch's `kelaska-vercel-kernel.py` (`# %%` → notebook, same
+converter as `make-notebook.mjs` below), injects `KELASKA_BENCHMARK_RUN=1`
+so the kernel wraps `main()` in a minimal `kbench.task` (the run file is
+what lets benchmarks creation complete), caps the loop with
+`KELASKA_MAX_RUNTIME` (default 5400 s — a benchmark run is a bounded
+execution, and the next wake schedules a fresh one), then schedules the run
+against `KAGGLE_BENCHMARK_MODEL_SLUG` (default `gemini-3.8-flash`; the
+kernel ignores the model chat). This replaced `SaveKernel` +
+`SAVE_AND_RUN_ALL` for the app kernel because committed batch sessions can
+stay `QUEUED` for hours while a scheduled benchmark run executes
+immediately. `KAGGLE_WAKE_SCHEME=kernel` restores the old path;
+`KAGGLE_BENCHMARK_REPUSH=1` forces a new task version (needed after rotating
+the injected Vercel secrets, since a completed version is otherwise re-run
+as-is). **GPU worker sessions stay on `SaveKernel`**: benchmarks runs have
+no GPU/machine-shape option, and an interactive `CreateKernelSession`
+GPU/TPU session — created instantly, unlike the batch queue — dies seconds
+later without a Jupyter websocket client whose signed proxy URL only a
+browser notebook session receives, so it cannot be provisioned or held from
+a Vercel function. No GPU quota is spent unless the call carries
+`{"gpu": true}`, which starts the separate `gpu-worker` kernel. A manual run is also possible:
 `KelasKA-Kaggle-Deploy.ipynb` is generated from the committed plain-Python source
 with
 

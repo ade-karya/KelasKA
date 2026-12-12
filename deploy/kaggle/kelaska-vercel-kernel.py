@@ -1530,6 +1530,22 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        if os.environ.get("KELASKA_BENCHMARK_RUN") == "1":
+            # Benchmarks wake (deploy/vercel api/wake.ts): Kaggle executes
+            # this notebook through its benchmarks scheduler instead of the
+            # batch kernel queue, which can sit in QUEUED for hours. The
+            # task run must produce a run file when the loop exits, so main()
+            # runs inside a minimal kbench task; the llm argument is unused
+            # (the app talks to its own configured providers). The loop cap
+            # comes from KELASKA_MAX_RUNTIME in the injected env.
+            import kaggle_benchmarks as kbench
+
+            @kbench.task(name=os.environ.get("KELASKA_BENCHMARK_TASK_NAME") or "kelaska_compute")
+            def _kelaska_app(llm):  # noqa: ANN001 - kbench injects the model chat
+                main()
+
+            _kelaska_app.run(kbench.llm)
+        else:
+            main()
     finally:
         cleanup()
