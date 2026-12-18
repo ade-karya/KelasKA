@@ -19,7 +19,6 @@ const SCANNED = [
   'app',
   'lib',
   'components',
-  // Next 16 renamed the edge gate: this fork ships `proxy.ts`, not `middleware.ts`.
   'proxy.ts',
   'instrumentation.ts',
   ...packageSourceDirs(),
@@ -248,7 +247,18 @@ describe('owner identity boundary', () => {
   });
 
   it('reads an incoming Authorization header only in the host methods directory', () => {
-    expect(offenders(AUTHORIZATION_READ, outsideHostMethods)).toEqual([]);
+    // Fork-owned native app and static SPA sessions redeem a Supabase bearer
+    // token at their own routes; they do not interpret an owner identity from it.
+    const forkBearerSessionRoutes = new Set([
+      join('app', 'api', 'auth', 'native', 'session', 'route.ts'),
+      join('app', 'api', 'auth', 'spa', 'session', 'route.ts'),
+    ]);
+    expect(
+      offenders(
+        AUTHORIZATION_READ,
+        outsideHostMethods.filter((file) => !forkBearerSessionRoutes.has(file)),
+      ),
+    ).toEqual([]);
   });
 
   it('keeps the built-in methods and resolution internals inside core identity', () => {

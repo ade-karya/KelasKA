@@ -4,7 +4,6 @@ import {
   DEPRECATED_PROVIDER_HEADERS,
   PROVIDER_MIGRATION_URL,
 } from '@/lib/config/provider-migration';
-import { isAgentRuntimeConfigured, isWorkbenchEnabled } from '@/lib/config/feature-flags';
 import { verifyAccessTokenEdge } from '@/lib/server/access-token-edge';
 import { cookiesAreSecure } from '@/lib/server/cookie-secure';
 import { AUTH_COOKIE, authEnabled, authPublicBaseUrl, authSecret } from '@/lib/server/auth/config';
@@ -13,6 +12,7 @@ import {
   anonymousOwnerForNavigation,
   type NavigationIdentity,
 } from '@/lib/server/identity/navigation';
+import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 
 /**
  * Let the request through, carrying the anonymous owner a page request
@@ -115,6 +115,13 @@ export async function proxy(request: NextRequest) {
   // This machine-only route verifies its own signed gateway request in Node.
   if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
 
+  if (
+    (pathname === '/workbench' || pathname.startsWith('/workbench/')) &&
+    !isWorkbenchEntryEnabled()
+  ) {
+    return new NextResponse('Not found', { status: 404 });
+  }
+
   // Accounts, when this deployment has them: signed-out browsers go to the
   // login page and signed-out API calls answer 401 before any handler runs.
   const authResponse = await enforceAuth(request);
@@ -139,17 +146,6 @@ export async function proxy(request: NextRequest) {
     }
     return next(request, identity);
   };
-
-  // Return an actual server-side 404 when either half of the workbench is off.
-  // Edge proxy cannot reliably inspect server-only deployment variables,
-  // so it enforces the public gate and leaves the complete runtime/database
-  // check to Node. A Node-hosted proxy uses the same gate as startup.
-  const canInspectServerRuntime = process.env.NEXT_RUNTIME !== 'edge';
-  const workbenchEnabled =
-    isWorkbenchEnabled() && (!canInspectServerRuntime || isAgentRuntimeConfigured());
-  if (!workbenchEnabled && (pathname === '/workbench' || pathname.startsWith('/workbench/'))) {
-    return new NextResponse('Not found', { status: 404 });
-  }
 
   // Accounts are the identity: no anonymous cookie is minted for them, and a
   // valid session already proves more than the shared access code does.

@@ -3,7 +3,7 @@ title: Hosting dan identitas
 description: Apa yang disimpan server, siapa pemiliknya, dan bagaimana host menambahkan akun, penyimpanan, serta hook produk.
 ---
 
-Halaman ini mengumpulkan apa yang dibutuhkan operator atau host yang menyematkan di luar langkah pertama: apa yang disimpan server dan siapa yang boleh membacanya, bagaimana aset diklaim kembali, pengaturan mana yang menghentikan server, bagaimana permintaan dikaitkan dengan pemilik, dan titik ekstensi yang didaftarkan host dari `instrumentation.ts`. Untuk pemasangan dan peningkatan, mulailah dari [Deployment](./deployment.mdx); untuk model, [Configuration](./configuration.mdx).
+Halaman ini mengumpulkan apa yang dibutuhkan operator atau host yang menyematkan di luar langkah pertama: apa yang disimpan server dan siapa yang boleh membacanya, bagaimana aset diklaim kembali, pengaturan mana yang menghentikan server, bagaimana permintaan dikaitkan dengan pemilik, dan titik ekstensi yang didaftarkan host saat startup melalui `lib/server/instrumentation-node.ts`. Untuk pemasangan dan peningkatan, mulailah dari [Deployment](./deployment.mdx); untuk model, [Configuration](./configuration.mdx).
 
 ## Docker Compose sebagai pemasangan pribadi
 
@@ -299,8 +299,8 @@ milik paket tersebut.
 
 ## Pemeriksaan saat mulai
 
-Konfigurasi tidak valid menghentikan server. Hook `register()` pada
-`instrumentation.ts` menolak untuk mulai pada:
+Konfigurasi tidak valid menghentikan server. `registerNode()` di
+`lib/server/instrumentation-node.ts` menolak untuk mulai pada:
 
 - `DATABASE_URL` yang tidak ada;
 - `ASSET_QUOTA_BYTES`, `ASSET_PENDING_TTL_MS`,
@@ -400,7 +400,7 @@ menghapusnya (sebuah klaim, pemilik yang dipensiunkan) tidak pernah memperbaruin
 manual, atau 400 hari menganggur) menghilangkan akses ke pustaka pemilik itu dari
 browser: identitas anonim tidak punya kunci lain, itulah sebabnya deployment Compose
 default ke mode satu pengguna dan host multi-pengguna sebaiknya memakai
-akun. Middleware membuatnya pada respons halaman
+akun. Proxy membuatnya pada respons halaman
 pemuatan pertama sebuah browser, sehingga setiap permintaan yang dikirim halaman menyajikan
 satu pemilik; handler rute yang dijangkau tanpa cookie valid membuatnya dengan cara yang sama,
 dan cookie yang valid tidak pernah diganti. Cookie ini tidak dapat menerbitkan. Host dapat mematikan fallback, dan
@@ -492,8 +492,8 @@ upaya terakhir menyertakan `singleUserAuthMethod()` (diekspor dari
 ### Mendaftarkan metode autentikasi pemilik
 
 Host dengan akunnya sendiri menulis satu metode per kredensial yang diterimanya dan mendaftarkannya
-sekali, dari `instrumentation.ts` `register()`, sebelum server melayani
-permintaan:
+sekali saat startup. Di `lib/server/instrumentation-node.ts`, tambahkan pendaftaran di
+`validateBootConfiguration()` sebelum `validateOwnerIdentityConfiguration()`:
 
 ```ts
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -539,9 +539,10 @@ configureOwnerAuthentication({
   pekerjaan yang hanya memegang id-nya (sebuah run agen, sebuah klaim). Fallback anonim
   ditanya lebih dulu, lalu metode-metodenya secara berurutan. Id yang tidak dikenali siapa pun adalah
   `user` tanpa peran.
-- Middleware membuat cookie anonim pada navigasi halaman setiap kali
-  `OWNER_SINGLE_USER` maupun `PERSISTENCE_SHARED_OWNER_ID` tidak disetel: ia dapat
-  berjalan di runtime Edge dan tidak dapat melihat pendaftaran ini. Cookie halaman di samping
+- Proxy Node.js memakai pengaturan environment untuk memutuskan apakah akan membuat
+  cookie, tanpa menanyakan metode autentikasi yang terdaftar. Secara bawaan ia membuat
+  cookie anonim pada navigasi halaman ketika `OWNER_SINGLE_USER`
+  maupun `PERSISTENCE_SHARED_OWNER_ID` tidak disetel. Cookie halaman di samping
   kredensial host adalah kandidat klaim seperti cookie anonim lainnya.
   - Dengan `anonymousFallback: false`, setel `OWNER_ANONYMOUS_PREMINT=false`: cookie
     itu tidak akan melayani permintaan apa pun, dan dengan `OWNER_CLAIM_TRIGGER=auto` ia
@@ -550,7 +551,7 @@ configureOwnerAuthentication({
   - Dengan fallback anonim menyala (default), pertahankan pra-pembuatan: tanpanya,
     permintaan API pertama setiap pengunjung anonim masing-masing membuat pemiliknya sendiri
     lagi. Untuk menghindari kandidat klaim di samping kredensial Anda, lewati
-    `anonymousOwnerForNavigation` di `middleware.ts` hanya untuk permintaan yang
+    `anonymousOwnerForNavigation` di `proxy.ts` hanya untuk permintaan yang
     diautentikasi sendiri oleh metode Anda (permintaan halaman yang membawa cookie sesi Anda, misalnya).
 - `issuesAnonymousOwners: true` dengan `clearCredential()` hanya untuk metode
   yang mengautentikasi principal anonim itu sendiri dengan cookie: nilai `Set-Cookie`
@@ -563,7 +564,7 @@ configureOwnerAuthentication({
   disimpan. Pemilik yang diselesaikan sama menjadi learner key runtime dan
   partisi aset `/api/persistence`, sehingga metode-metode itu mengaturnya juga.
 
-Pendaftaran diperiksa saat boot, dan masing-masing berikut melempar error dari `register()`
+Pendaftaran diperiksa saat boot, dan masing-masing berikut melempar error dari `registerNode()`
 sehingga server tidak mulai: panggilan kedua, panggilan setelah resolusi pemilik
 dimulai, daftar metode kosong, metode cacat atau bernama ganda, dan aturan
 `sharedTeam` di bawah. Untuk mempertahankan pemilik tim bersama di samping metode host,
@@ -598,7 +599,7 @@ diuji host**, bukan kode yang dikirim atau dipelihara Kelas Kecerdasan Artifisia
 `lib/server/identity/host/`: uji batas
 (`tests/server/identity/cookie-guard.test.ts`) gagal pada pembacaan header identitas
 gateway atau header `Authorization` yang masuk di tempat lain mana pun, termasuk berkas
-identitas inti. Daftarkan metodenya dari `instrumentation.ts`.
+identitas inti. Daftarkan metodenya saat startup seperti dijelaskan di atas.
 
 ```ts
 // lib/server/identity/host/gateway-jwt.ts (host code)
@@ -674,7 +675,7 @@ export const gatewayJwtMethod: OwnerAuthMethod = {
 ```
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
 const { gatewayJwtMethod } = await import('@/lib/server/identity/host/gateway-jwt');
 configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
@@ -829,8 +830,8 @@ Kolektor aset tidak mengambil kunci identitas; putaran kolektor yang berlomba de
 klaim atas entri yang sama dapat membuat PostgreSQL membatalkan salah satunya, dan klaim
 yang dibatalkan begitu juga menjawab `OWNER_BUSY`.
 
-Host mendaftarkan peserta untuk tabelnya sendiri yang dikunci pemilik dari
-`instrumentation.ts`:
+Host mendaftarkan peserta untuk tabelnya sendiri yang dikunci pemilik bersama
+metode autentikasi pemiliknya:
 
 ```ts
 const { registerClaimParticipant } = await import('@/lib/persistence/owner-claims');
@@ -864,9 +865,8 @@ sendiri) dan menolak akun yang digabungkan-hilang di metode autentikasinya. `OWN
 ## Hook ekstensi host
 
 Host dapat menambahkan perilaku produk di empat titik tanpa mem-fork sebuah rute. Hook-hook itu
-didaftarkan seperti metode autentikasi pemilik: sekali, dari `instrumentation.ts`
-`register()`, dan disegel pada penggunaan pertama (panggilan kedua, atau panggilan setelah
-server mulai memakainya, melempar error). Objek biasa maupun instans kelas sama-sama
+didaftarkan sekali saat startup bersama metode autentikasi pemilik, lalu disegel pada penggunaan
+pertama (panggilan kedua, atau panggilan setelah server mulai memakainya, melempar error). Objek biasa maupun instans kelas sama-sama
 bekerja; setiap hook dibaca sekali saat pendaftaran dan diikat ke objek yang diberikan.
 Hook yang salah ejaan ditolak alih-alih diam-diam tidak pernah dipanggil: objek biasa
 hanya boleh membawa kunci yang dikenal, dan instans kelas tidak boleh membawa metode publik
@@ -874,7 +874,7 @@ selain hook, jadi jaga helper kelas host tetap privat (`#helper`) atau
 daftarkan objek biasa. Tanpa apa pun yang terdaftar, setiap titik berperilaku tepat seperti dijelaskan di atas.
 
 ```ts
-// instrumentation.ts, inside register(), next to configureOwnerAuthentication
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration(), next to configureOwnerAuthentication
 const { configurePersistenceHooks, configureAssetByteStore } =
   await import('@/lib/server/persistence-hooks');
 
@@ -965,12 +965,12 @@ dengan byte langsung, seperti fallback bawaan; kolektor tidak pernah menandatang
 
 Generasi kursus berjalan di server (`POST /api/generation-runs`, dan
 `POST /api/generate-classroom` yang headless). Host yang mengukur penggunaan, menegakkan
-kuota, atau menyimpan jejak audit mendaftarkan hook run generasinya dengan cara yang sama,
-dari `register()`; pendaftarannya divalidasi dan disegel seperti hook
-di atas. Tanpa apa pun yang terdaftar, run berperilaku tepat seperti sebelumnya.
+kuota, atau menyimpan jejak audit mendaftarkan hook run generasinya saat startup.
+Pendaftarannya divalidasi dan disegel seperti hook di atas. Tanpa apa pun yang terdaftar,
+run berperilaku tepat seperti sebelumnya.
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
 
 configureGenerationRunHooks({

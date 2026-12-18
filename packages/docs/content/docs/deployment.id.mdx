@@ -174,6 +174,8 @@ Compose menghubungkan Kelas Kecerdasan Artifisial ke layanan rendering melalui `
 
 Lihat [Konfigurasi](./configuration.mdx) untuk konfigurasi model (`openmaic.yml` dan pengaturan model) dan setiap variabel lingkungan. Setidaknya satu model chat harus dikonfigurasi sebelum kursus dapat dibuat.
 
+Gateway permintaan Next.js (`proxy.ts`) berjalan di Node.js. Jika Anda membangun dengan `NEXT_PUBLIC_WORKBENCH_ENABLED=true` tetapi membiarkan `OPENMAIC_AGENT_RUNTIME_ENABLED` mati saat runtime, gateway mengembalikan `404` untuk `/workbench` dan sub-path-nya. Beranda tetap terbuka dalam mode Klasik dan `/workspace` mengalihkan ke `/`.
+
 ## Kontrol akses
 
 Demo bersama dapat menggunakan `ACCESS_CODE` untuk memasang gerbang kata sandi di depan seluruh situs. Lihat [Konfigurasi → ACCESS_CODE](./configuration.mdx#access_code--kata-sandi-untuk-seluruh-situs).

@@ -372,6 +372,7 @@ Kelas Kecerdasan Artifisial 把课程保存在服务端。课程文档、文件�
 | 共享团队 | `PERSISTENCE_SHARED_OWNER_ID=<id>`，并同时设置 `ACCESS_CODE` | 访问码背后的团队共用一个 |
 | 匿名（两者都不设置时的默认） | 无 | 每个浏览器 cookie 一个；换一个浏览器看到的是空课程库 |
 | 内置账号 | `AUTH_ENABLED=true`（Google 登录，在 `/admin` 审批） | 每个登录账号一个 |
+| 自有账号 | 在 `lib/server/instrumentation-node.ts` 中注册所有者认证方法 | 每个登录账号一个 |
 
 请在首次启动 1.2.0 之前设置好身份模式：1.1.x 以文件形式保存的课堂会导入给届时配置的所有者。各类部署的升级步骤见[从 1.1.x 升级](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
@@ -391,7 +392,7 @@ Kelas Kecerdasan Artifisial 把课程保存在服务端。课程文档、文件�
 ACCESS_CODE=your-secret-code
 ```
 
-请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`middleware.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
+请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`proxy.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
 
 <a id="lemonade-local-ai"></a>
 
@@ -937,10 +938,13 @@ KelasKA/
 │
 ├── render-service/             # MP4 视频导出渲染服务（Chromium + FFmpeg，独立容器）
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   引导式 Kelas KA 生成 SOP skill
-│       ├── SKILL.md            #   轻量路由层 + 确认规则
-│       └── references/         #   按需加载的 SOP 分段（生成、部署、二开等）
+├── skills/                     # 内置运行时技能与外部 Agent 集成技能（详见 skills/README.md）
+│   ├── agent-runtime/          #   Agent 工作台内置技能（课程规划、教学风格、编辑、DSL 等）
+│   ├── classroom/              #   课堂即时问答讲解技能
+│   ├── pbl/                    #   PBL v3 教学流程步骤技能
+│   └── openmaic/               #   外部 OpenClaw / ClawHub / IDE 引导式 SOP skill
+│       ├── SKILL.md            #     轻量路由层 + 确认规则
+│       └── references/         #     按需加载的 SOP 分段（生成、部署、二开等）
 │
 ├── configs/                    # 共享常量（形状、字体、快捷键、主题…）
 └── public/                     # 静态资源（logo、头像）
