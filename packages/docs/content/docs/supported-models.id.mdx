@@ -40,8 +40,8 @@ Semua ID preset:
 | ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr` |
 | Gambar | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
 | Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
-| Pencarian web | `tavily`, `exa`, `firecrawl`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
-| Pengambilan web | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `kimi`, `kimi-coding-plan` |
+| Pencarian web | `tavily`, `exa`, `firecrawl`, `jina`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
+| Pengambilan web | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `jina`, `kimi`, `kimi-coding-plan` |
 | Parsing dokumen | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind` |
 
 `azure`, `openai-compatible`, `searxng`, dan `mineru` memerlukan `baseUrl`; `alidocmind` mengautentikasi dengan `credentials` (pasangan key). Preset TTS, ASR, gambar, pencarian, dan dokumen yang di-host sendiri, preset pasangan key, serta Bedrock hanya dapat dikonfigurasi di `openmaic.yml`; lihat [Konfigurasi](./configuration.mdx).
@@ -172,6 +172,7 @@ Sebagian besar penyedia pencarian web tidak memiliki pemilih model, sehingga slo
 | Tavily       | `tavily`    | Tidak ada ID model preset. |
 | Exa          | `exa`       | Tidak ada ID model preset. |
 | Firecrawl    | `firecrawl`       | Tidak ada ID model preset. |
+| Jina AI      | `jina`            | Tidak ada ID model preset. |
 | Bocha        | `bocha`     | Tidak ada ID model preset. |
 | Brave Search | `brave`     | Tidak ada ID model preset. |
 | Baidu        | `baidu`     | Tidak ada ID model preset. |
@@ -215,7 +216,7 @@ Bila `openmaic.yml` ada, deklarasikan `providers.<id>: { preset: kimi }` dan tet
 
 ## Pengambilan web
 
-Slot `webFetch` secara bawaan memakai pembaca `builtin` tanpa key (Readability dan Turndown; PDF tetap menggunakan `document`). Baik `kimi` maupun `kimi-coding-plan` menggunakan ulang key dan basis API penyedianya untuk ekstraksi terkelola. Moonshot Open Platform menggunakan `/tools/fetch`, sedangkan Coding Plan menggunakan `/fetch`. `firecrawl` menggunakan key Firecrawl-nya sendiri, yang dibagi dengan pencarian web Firecrawl, dan memanggil `/v2/scrape`. Tidak ada fallback. Pilih pembaca di Layanan Model / Konfigurasi Model Kursus atau tetapkan `slots.webFetch` di `openmaic.yml`. Key Kimi dibagi dengan chat. Semua pembaca mempertahankan pemeriksaan sesi lokal dan alamat publik serta hasil yang tidak tepercaya.
+Slot `webFetch` secara bawaan memakai pembaca `builtin` tanpa key (Readability dan Turndown; PDF tetap menggunakan `document`). Baik `kimi` maupun `kimi-coding-plan` menggunakan ulang key dan basis API penyedianya untuk ekstraksi terkelola. Moonshot Open Platform menggunakan `/tools/fetch`, sedangkan Coding Plan menggunakan `/fetch`. `firecrawl` menggunakan key Firecrawl-nya sendiri, yang dibagi dengan pencarian web Firecrawl, dan memanggil `/v2/scrape`. `jina` menggunakan key Jina AI-nya sendiri, yang dibagi dengan pencarian web Jina AI (`https://s.jina.ai`), dan memanggil `POST https://r.jina.ai/`. Tidak ada fallback. Pilih pembaca di Layanan Model / Konfigurasi Model Kursus atau tetapkan `slots.webFetch` di `openmaic.yml`. Key Kimi dibagi dengan chat. Semua pembaca mempertahankan pemeriksaan sesi lokal dan alamat publik serta hasil yang tidak tepercaya.
 
 DeepSeek juga menawarkan ekstraksi Markdown terkelola melalui preset `deepseek`, dengan menggunakan ulang key chat dan basis API. Tetapkan `webFetch` secara eksplisit seperti ditunjukkan di atas. Ini menggunakan `/v1/tools/fetch`; basis gateway deployment yang eksplisit dipertahankan. Ini mempertahankan tenggat transport yang sama dan satu percobaan ulang kesalahan transport yang sama seperti Kimi, tanpa mencoba ulang kesalahan HTTP atau respons yang tidak valid.
 

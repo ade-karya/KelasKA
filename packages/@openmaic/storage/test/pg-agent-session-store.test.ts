@@ -423,10 +423,11 @@ describe('PgAgentSessionStore with PGlite', () => {
     await db.query(
       `UPDATE agent_sessions SET status = CASE WHEN id = 'running' THEN 'running' ELSE 'succeeded' END`,
     );
-    // Simulate a database from before version 4: no column, no recorded version.
+    // Simulate a database from before version 5 (open_question_seq; v4 upstream):
+    // no column, no recorded version.
     await db.query(`ALTER TABLE agent_sessions DROP COLUMN open_question_seq`);
     await db.query(
-      `DELETE FROM openmaic_schema_migrations WHERE store = 'agent-session' AND version = 4`,
+      `DELETE FROM openmaic_schema_migrations WHERE store = 'agent-session' AND version = 5`,
     );
 
     await ensureAgentSessionSchema(db);

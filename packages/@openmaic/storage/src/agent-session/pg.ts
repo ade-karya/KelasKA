@@ -308,12 +308,13 @@ $agent_session_owner_event_type_validation$;
 `;
 
 /**
- * Version 4: the event seq of the session's unanswered `user_question`, kept
- * on the session row so the owner list can say "waiting for your answer"
- * without reading any event log. Maintained by every event append (see
- * `insertEvent`); this backfill derives it once from the existing logs with the
- * same rule `postUserMessage` uses for an outstanding ask: the newest question
- * that no later non-blank user message follows.
+ * Version 5 (v4 upstream): the event seq of the session's unanswered
+ * `user_question`, kept on the session row so the owner list can say "waiting
+ * for your answer" without reading any event log. Maintained by every event
+ * append (see `insertEvent`); this backfill derives it once from the existing
+ * logs with the same rule `postUserMessage` uses for an outstanding ask: the
+ * newest question that no later non-blank user message follows.
+ * (The fork spent v4 on `driver_model`.)
  */
 const AGENT_SESSION_PG_OPEN_QUESTION_V5 = `
 ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS open_question_seq INTEGER;
@@ -337,16 +338,17 @@ WHERE s.id = pending.session_id AND s.open_question_seq IS NULL;
 `;
 
 /**
- * Version 5: one row per runner replica, the capacity word its heartbeat
- * refreshes (cap, busy slots, draining, when it last spoke). The claim loop
- * is cluster-wide — `claimNextSession` scans this shared store — so the
- * queue-wait signal a session's owner sees has to sum every live,
+ * Version 6 (v5 upstream): one row per runner replica, the capacity word its
+ * heartbeat refreshes (cap, busy slots, draining, when it last spoke). The
+ * claim loop is cluster-wide — `claimNextSession` scans this shared store — so
+ * the queue-wait signal a session's owner sees has to sum every live,
  * non-draining replica's slots, not one instance's cap. A replica that stops
  * speaking stops counting: its sessions are claimable again exactly as an
  * expired lease is, so no row is trusted past the lease TTL. A clean shutdown
  * deletes its row and owes no TTL wait.
+ * (The fork already records `open_question_seq` as v5.)
  */
-const AGENT_SESSION_PG_RUNNER_WORKERS_V5 = `
+const AGENT_SESSION_PG_RUNNER_WORKERS_V6 = `
 CREATE TABLE IF NOT EXISTS agent_runner_workers (
   worker_id      TEXT PRIMARY KEY,
   max_concurrent INTEGER NOT NULL,
@@ -398,9 +400,9 @@ export const AGENT_SESSION_PG_MIGRATIONS: SchemaMigrationSet = {
       transaction: true,
     },
     {
-      version: 5,
+      version: 6,
       name: 'runner_workers',
-      up: AGENT_SESSION_PG_RUNNER_WORKERS_V5,
+      up: AGENT_SESSION_PG_RUNNER_WORKERS_V6,
       transaction: true,
     },
   ],

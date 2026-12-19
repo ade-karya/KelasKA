@@ -472,7 +472,7 @@ BEGIN
   END IF;
 END
 $agent_session_owner_event_type_validation$;
-ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS locale TEXT;
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS locale TEXT;ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS driver_model JSONB;
 ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS open_question_seq INTEGER;
 
 UPDATE agent_sessions s

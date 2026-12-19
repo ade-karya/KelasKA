@@ -87,6 +87,15 @@ describe('video provider catalog', () => {
     expect(CATALOG_IDS).not.toContain('veo');
   });
 
+  it('keeps Hugging Face video on the legacy option path as a source-image animation', () => {
+    const provider = VIDEO_PROVIDERS['huggingface-video'];
+    expect(provider.requiresSourceImage).toBe(true);
+    expect(provider.videoCapabilities).toBeUndefined();
+    expect(provider.models.map((model) => model.id)).toEqual([
+      'zerogpu-aoti/wan2-2-fp8da-aoti-faster',
+    ]);
+  });
+
   it.each(CATALOG_IDS)(
     'dispatches %s to its adapter in connectivity and generation',
     async (id) => {
