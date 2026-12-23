@@ -178,6 +178,7 @@
     "videoQueued": "في انتظار قائمة التصيير...",
     "videoQueuePosition": "في الطابور، الموضع {{position}}",
     "videoWarnings": "{{assets}} من الموارد مفقودة و {{diagnostics}} من المشكلات في تقرير التصدير.",
+    "videoSkippedClips": "تعذّر تضمين {{count}} من مقاطع الفيديو؛ تحتفظ تلك الشرائح بصورتها الثابتة والتعليق الصوتي.",
     "videoMp4Success": "تم عرض الفيديو",
     "videoServiceUnavailable": "خدمة العرض غير مُهيأة — تم تنزيل ملف ZIP للمشروع للعرض محليًا.",
     "videoResolution": "الدقة",
@@ -864,7 +865,11 @@
     "mobileEmpty": "لا توجد ملاحظات على السبورة بعد",
     "mobileEmptyHint": "ستظهر هنا الاشتقاقات والمعادلات والرسوم التي يضيفها المعلم",
     "zoomIn": "تكبير",
-    "zoomOut": "تصغير"
+    "zoomOut": "تصغير",
+    "copyAllText": "نسخ كل النص",
+    "copySuccess": "تم نسخ كل النص إلى الحافظة",
+    "copyError": "فشل نسخ النص",
+    "copyEmpty": "لا يوجد نص لنسخه"
   },
   "quiz": {
     "title": "اختبار",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "فشل إنشاء المجلد",
     "folderRenameFailed": "فشلت إعادة تسمية المجلد",
     "folderDeleteFailed": "فشل حذف المجلد",
+    "folderCoursesDeleteFailed": "تم حذف {{deleted}} من أصل {{total}} دورة، ثم تعذّر حذف إحداها. المجلد والدورات المتبقية ما زالت موجودة.",
     "moveFailed": "فشل نقل الدورة",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "هذا المجلد فارغ",
     "emptyLibraryHint": "لا توجد دورات بعد — أنشئ واحدة بالأعلى أو استورد دورة.",
+    "libraryUnavailable": "تعذر تحميل الدورات",
+    "libraryRefreshFailed": "تعذر تحديث قائمة الدورات",
     "folderNameEmpty": "لا يمكن أن يكون اسم المجلد فارغًا",
     "deleteFolderOnly": "حذف المجلد فقط",
     "deleteFolderAndCourses": "حذف المجلد و {{count}} دورة",
@@ -1557,7 +1565,7 @@
     "asrProvider": "مزوّد ASR",
     "asrLanguage": "لغة التعرف",
     "browserNativeNote": "التعرف على الكلام المُدمج في المتصفح لا يحتاج تكوينًا وهو مجاني تمامًا",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS متوافق مع OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (سحابة علي بابا بايليان)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "لا توجد نتيجة نسخ",
     "baseUrlOptional": "العنوان الأساسي (اختياري)",
     "defaultValue": "الافتراضي",
-    "voiceMarin": "موصى به - أفضل جودة",
-    "voiceCedar": "موصى به - أفضل جودة",
     "voiceAlloy": "محايد، متوازن",
     "voiceAsh": "ثابت، احترافي",
     "voiceBallad": "أنيق، غنائي",
@@ -2638,6 +2644,10 @@
           "description": "يحتوي ملف PDF هذا على {{pages}} صفحة، وهذا يتجاوز حد التحليل البالغ {{maxPages}} صفحة. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط.",
           "descriptionWithoutCount": "يتجاوز ملف PDF هذا حد التحليل البالغ {{maxPages}} صفحة. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط.",
           "descriptionWithoutLimit": "يحتوي ملف PDF هذا على صفحات أكثر مما تقبله خدمة التحليل. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط."
+        },
+        "too_complex": {
+          "label": "الملف معقد جدًا",
+          "description": "يحتاج تحليل هذا الملف إلى ذاكرة أو وقت أكثر مما يسمح به الخادم. قسّمه إلى ملفات أصغر، أو اطلب من المسؤول إعداد خدمة تحليل."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "الخادم غير متاح مؤقتًا. يُرجى إعادة المحاولة بعد قليل.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "الفصول",

@@ -178,6 +178,7 @@
     "videoQueued": "Đang xếp hàng chờ kết xuất...",
     "videoQueuePosition": "Trong hàng đợi, vị trí {{position}}",
     "videoWarnings": "Thiếu {{assets}} tài nguyên và có {{diagnostics}} vấn đề trong báo cáo xuất.",
+    "videoSkippedClips": "Không thể đưa {{count}} đoạn video vào; các trang đó giữ hình tĩnh và lời giảng.",
     "videoMp4Success": "Đã kết xuất video",
     "videoServiceUnavailable": "Chưa cấu hình dịch vụ kết xuất — đã tải về tệp ZIP dự án để bạn kết xuất tại máy.",
     "videoResolution": "Độ phân giải",
@@ -864,7 +865,11 @@
     "mobileEmpty": "Chưa có nội dung trên bảng",
     "mobileEmptyHint": "Các bước suy luận, công thức và sơ đồ giáo viên thêm sẽ hiển thị ở đây",
     "zoomIn": "Phóng to",
-    "zoomOut": "Thu nhỏ"
+    "zoomOut": "Thu nhỏ",
+    "copyAllText": "Sao chép toàn bộ văn bản",
+    "copySuccess": "Đã sao chép toàn bộ văn bản vào khay nhớ tạm",
+    "copyError": "Sao chép văn bản thất bại",
+    "copyEmpty": "Không có văn bản để sao chép"
   },
   "quiz": {
     "title": "Câu đố",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "Không tạo được thư mục",
     "folderRenameFailed": "Không đổi được tên thư mục",
     "folderDeleteFailed": "Không xóa được thư mục",
+    "folderCoursesDeleteFailed": "Đã xóa {{deleted}}/{{total}} bài học, sau đó có bài học không xóa được. Thư mục và các bài học còn lại vẫn được giữ nguyên.",
     "moveFailed": "Không chuyển được bài học",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "Thư mục này đang trống",
     "emptyLibraryHint": "Chưa có bài học nào — tạo mới ở trên hoặc nhập một bài học vào.",
+    "libraryUnavailable": "Không thể tải bài học",
+    "libraryRefreshFailed": "Không thể làm mới danh sách bài học",
     "folderNameEmpty": "Tên thư mục không được để trống",
     "deleteFolderOnly": "Chỉ xóa thư mục",
     "deleteFolderAndCourses": "Xóa thư mục và {{count}} bài học",
@@ -1557,7 +1565,7 @@
     "asrProvider": "Nhà cung cấp nhận dạng giọng nói",
     "asrLanguage": "Ngôn ngữ nhận dạng",
     "browserNativeNote": "Nhận dạng giọng nói của trình duyệt không cần cấu hình gì và hoàn toàn miễn phí",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS tương thích OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "Không có kết quả nào",
     "baseUrlOptional": "Địa chỉ gốc (không bắt buộc)",
     "defaultValue": "Mặc định",
-    "voiceMarin": "Khuyên dùng — chất lượng tốt nhất",
-    "voiceCedar": "Khuyên dùng — chất lượng tốt nhất",
     "voiceAlloy": "Trung tính, cân bằng",
     "voiceAsh": "Điềm đạm, chuyên nghiệp",
     "voiceBallad": "Thanh lịch, giàu nhạc điệu",
@@ -2638,6 +2644,10 @@
           "description": "Tệp PDF này có {{pages}} trang, vượt quá giới hạn phân tích {{maxPages}} trang. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết.",
           "descriptionWithoutCount": "Tệp PDF này vượt quá giới hạn phân tích {{maxPages}} trang. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết.",
           "descriptionWithoutLimit": "Tệp PDF này có nhiều trang hơn mức dịch vụ phân tích chấp nhận. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết."
+        },
+        "too_complex": {
+          "label": "Tệp quá phức tạp",
+          "description": "Việc phân tích tệp này cần nhiều bộ nhớ hoặc thời gian hơn mức máy chủ cho phép. Hãy chia thành các tệp nhỏ hơn hoặc nhờ quản trị viên cấu hình dịch vụ phân tích."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau giây lát.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Lớp học",

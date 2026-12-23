@@ -760,7 +760,8 @@ export async function rawConsumersScenario(h: LibraryHarness): Promise<void> {
     materialId: 'src-bad',
     stageId: 'stage-1',
   } as never)) as { content: Array<{ text: string }>; isError?: boolean };
-  expect(result.content[0]!.text).toBe('无法读取这份资料的原文件，请重新上传后再试。');
+  // The fork's default locale is id-ID (upstream asserts the zh-CN fallback).
+  expect(result.content[0]!.text).toBe('File asli tidak dapat dibaca. Unggah ulang lalu coba lagi.');
   expect(result.isError).toBe(true);
 }
 

@@ -12,6 +12,7 @@ import {
   isFreeModelId,
   isZeroCostPricing,
   ModelFetchError,
+  ModelListTooLargeError,
 } from '@/lib/server/model-fetch';
 import {
   savedChatEndpoint,
@@ -183,6 +184,13 @@ export async function POST(req: NextRequest) {
     // Only fixed messages reach the caller: the provider's body, parser output
     // and transport errors are logged server-side.
     log.warn('Model probe failed:', error);
+    if (error instanceof ModelListTooLargeError) {
+      return apiError(
+        'UPSTREAM_ERROR',
+        502,
+        'The provider returned a model list that is too large',
+      );
+    }
     if (error instanceof ModelFetchError) {
       if (error.status >= 300 && error.status < 400) {
         return apiError('REDIRECT_NOT_ALLOWED', 403, 'Redirects are not allowed');

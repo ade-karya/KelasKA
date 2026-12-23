@@ -76,11 +76,7 @@ import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { resolveCourseChatBootstrap } from '@/lib/workbench/course-chat-bootstrap';
 import { startConversationWithFirstMessage } from '@/lib/workbench/first-message-session';
 import { createdCourseTabsToOpen } from '@/lib/workbench/created-course-tabs';
-import {
-  classroomHref,
-  isCourseReadOnly,
-  resolveCourseAccess,
-} from '@/lib/workbench/course-read-only';
+import { isCourseReadOnly, resolveCourseAccess } from '@/lib/workbench/course-read-only';
 import { fetchStageMeta, type StageMetaResult } from '@/lib/classroom/stage-meta-client';
 import { useRouter } from 'next/navigation';
 import { draftCourseTitle } from '@/lib/workbench/draft-course-title';
@@ -139,7 +135,7 @@ import {
 } from '@/lib/workbench/workspace-session-memory';
 import type { WorkbenchCourseSummary } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore, type WorkbenchMaterial } from '@/lib/workbench/session-store';
-import { renameWorkbenchSession } from '@/lib/workbench/session-store';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { commitSessionRename, createSessionRenameQueue } from '@/lib/workbench/session-title';
 import type { ElementRef } from '@/lib/workbench/element-refs';
 import type { CourseRef } from '@/lib/workbench/course-refs';
@@ -173,34 +169,20 @@ import { WorkspaceSearchPalette } from './WorkspaceSearchPalette';
 import { SettingsDialog } from '@/components/settings';
 import { isMacPlatform, isNewChatShortcut, isSearchShortcut } from '@/lib/workbench/shortcuts';
 import type { LibraryMaterial } from '@/lib/workbench/material-library-client';
-import { hostPageItems, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import {
+  hostPageItems,
+  shellDestination,
+  useClassroomHref,
+  useWorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 import type { MaterialSeed, MaterialSeedTarget } from '@/components/workbench/compose-extras';
 import { pendingQuestion } from '@/components/workbench/chat/question-card-state';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 
 const EMPTY_SESSIONS: ProHomeSessionItem[] = [];
 
-const SESSION_LIST_TIMEOUT_MS = 15_000;
 // A shell is replaceable navigation UI, not a persistence boundary. Keeping the
 // queue in this client module preserves one writer per session across remounts.
 const sessionRenameQueue = createSessionRenameQueue();
-
-async function fetchSessions(): Promise<ProHomeSessionItem[]> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), SESSION_LIST_TIMEOUT_MS);
-  try {
-    const response = await fetch('/api/agent/sessions', {
-      credentials: 'include',
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`${response.status}`);
-    const body: unknown = await response.json();
-    if (!Array.isArray(body)) throw new Error('invalid list response');
-    return body as ProHomeSessionItem[];
-  } finally {
-    clearTimeout(timeout);
-  }
-}
 
 function syncAttachedSessionTitle(sessionId: string, title: string | null): void {
   const store = useWorkbenchStore.getState();
@@ -222,6 +204,10 @@ export function WorkspaceShell() {
 function WorkspaceShellController({ initialPanes }: { readonly initialPanes: WorkspacePanes }) {
   const { t } = useI18n();
   const navigation = useWorkspacePaneNavigation(initialPanes);
+  const shellExtensions = useWorkbenchShellExtensions();
+  const newSessionView = shellDestination(shellExtensions, 'newSessionView')?.id;
+  // Without a valid creation page the default composer must remain reachable.
+  const homeView = newSessionView && shellDestination(shellExtensions, 'homeView')?.id;
 
   // Discover-only: course management lives in the navigation tree.
   const courses = useHomeDiscovery({ mode: 'discover-only' });
@@ -443,12 +429,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const render = useMemo(
     () =>
       resolveWorkspaceRender({
-        panes,
+        panes:
+          homeView && !panes.view && !panes.sessionId && !panes.courseId
+            ? withView(panes, homeView)
+            : panes,
         collapse: collapse.value,
         playback: playbackOn,
         draftConversation: draftCourseId !== null,
       }),
-    [panes, collapse.value, draftCourseId, playbackOn],
+    [homeView, panes, collapse.value, draftCourseId, playbackOn],
   );
 
   /**
@@ -511,11 +500,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       const snapshot = [...next];
       sessionsRef.current = snapshot;
       setSessions(snapshot);
-      // Sparse owner events carry only their own field. A status publication
-      // therefore has no authority over the title it happens to copy from the
-      // client's current row; only a complete list snapshot may repair the
-      // attached header here. Local renames and title events use their explicit
-      // paths below.
+      // Only a list the server answered may repair the attached header. Local
+      // renames use their explicit path below.
       if (source !== 'snapshot') return;
       const attachedId = useWorkbenchStore.getState().sessionId;
       const attached = snapshot.find((session) => session.id === attachedId);
@@ -526,10 +512,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
 
   useEffect(() => {
     const client = new OwnerSessionClient({
-      fetchSessions,
-      createEventSource: (url) => new FetchEventSource(url),
+      fetchSessions: workbenchSessions.listSessions,
       onSessions: publishOwnerSessions,
-      onSessionTitle: syncAttachedSessionTitle,
       onState: setSessionState,
     });
     ownerSessionClient.current = client;
@@ -895,7 +879,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * a host page since removed -- is dropped rather than leaving an empty main
    * area.
    */
-  const shellExtensions = useWorkbenchShellExtensions();
   const hostPages = useMemo(() => hostPageItems(shellExtensions), [shellExtensions]);
   /*
    * The guide course: seeded into the owner's library the first time it loads
@@ -994,7 +977,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             if (!isOriginCurrent()) return;
             decision = applySessionTitle(sessionId, title, settled);
           },
-          save: (title) => renameWorkbenchSession(sessionId, title),
+          save: async (title) => {
+            await workbenchSessions.renameSession(sessionId, title);
+            return title;
+          },
           isCurrent: () => {
             if (!isOriginCurrent() || !decision?.client || decision.revision === null) {
               return false;
@@ -1075,7 +1061,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const accessGateOpen = useAccessCodeGateOpen();
   const [tourRunning, setTourRunning] = useState(false);
   const showTour =
-    accessGateOpen && tourPending && (tourRunning || (render.home && tourFits && guideSettled));
+    !newSessionView &&
+    accessGateOpen &&
+    tourPending &&
+    (tourRunning || (render.home && tourFits && guideSettled));
   const currentTourSteps = useMemo(
     () => TOUR_STEPS.filter((step) => !step.needsGuide || !!guideCourseId),
     [guideCourseId],
@@ -1216,10 +1205,13 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   });
   const [startChatOutOfBlockedStable] = useState(() => () => startChatOutOfBlockedRef.current());
 
+  // Explicit creation is independent of editing the current classroom.
+  const openNewSession = newSessionView ? () => openView(newSessionView) : startNewConversation;
+
   // ⌘J / Ctrl+J: a new chat from anywhere, exactly as the rail's button.
-  const startNewConversationRef = useRef(startNewConversation);
+  const startNewConversationRef = useRef(openNewSession);
   useEffect(() => {
-    startNewConversationRef.current = startNewConversation;
+    startNewConversationRef.current = openNewSession;
   });
   useEffect(() => {
     const mac = isMacPlatform();
@@ -1245,7 +1237,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     const target: MaterialSeedTarget = panes.courseId
       ? { kind: 'chat', ownerKey: `draft:${panes.courseId}` }
       : { kind: 'home' };
-    startNewConversation();
+    if (target.kind === 'home') openNewSession();
+    else startNewConversation();
     materialSeedKeys.current += 1;
     setMaterialSeed({ key: materialSeedKeys.current, material, target });
   };
@@ -1578,10 +1571,9 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * The empty conversation: a composer with no session behind it yet.
    *
    * `start` is the whole creation path, and it runs on the user's first message —
-   * mint an idle session, then deliver that message through the ordinary message
-   * endpoint so its materials, element refs and `@`-named courses are not a
-   * special case (see `lib/workbench/first-message-session`). Opening a course
-   * therefore starts no run until the user actually asks for something.
+   * one command that creates the conversation with that message, its materials,
+   * element refs and `@`-named courses (see `lib/workbench/first-message-session`).
+   * Opening a course therefore starts no run until the user asks for something.
    */
   // A course not in the rail's list (someone else's, opened read-only) is
   // named by the document loaded in the classroom pane.
@@ -1621,7 +1613,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               // is the conversation's course; without it, an ordinary one.
               const { boundCourseId, ...rest } = message;
               const started = await startConversationWithFirstMessage({
-                ...(boundCourseId ? { stageId: boundCourseId } : {}),
+                ...(boundCourseId ? { courseId: boundCourseId } : {}),
                 ...rest,
               });
               // The rail should show the conversation that just came into being,
@@ -1646,7 +1638,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               return {
                 accepted: true,
                 elementRefsAccepted: started.elementRefsAccepted,
-                courseRefsAccepted: started.courseRefsAccepted,
               };
             },
           }
@@ -1662,7 +1653,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     ],
   );
 
-  // The owner list stream and attached conversation stream have independent
+  // The owner's list and the attached conversation stream have independent
   // clocks. Project the attached fold onto its own row so `session_end` removes
   // the spinner even when that frame wins the race. The id fence matters during navigation:
   // until attach() has switched the store, the previous chat must not lend its
@@ -1688,8 +1679,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     ],
   );
 
-  // Keep an observed status after the user leaves this chat. The owner event
-  // may still be in flight on its independent stream.
+  // Keep an observed status after the user leaves this chat. The list that says
+  // the same may still be on its way.
   useEffect(() => {
     ownerSessionClient.current?.updateSessions((current) => {
       const reconciled = reconcileAttachedSessionStatus(current, {
@@ -1778,10 +1769,11 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     !activeCourseMeta.meta.isOwner
       ? panes.courseId
       : null;
+  const classroomHref = useClassroomHref();
+  const strangerHref = strangerCourseId && classroomHref(strangerCourseId);
   useEffect(() => {
-    if (!strangerCourseId) return;
-    router.replace(classroomHref(strangerCourseId));
-  }, [router, strangerCourseId]);
+    if (strangerHref) router.replace(strangerHref);
+  }, [router, strangerHref]);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
   const readOnlyCourse = isCourseReadOnly({
     access: courseAccess,
@@ -1810,6 +1802,16 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   ) {
     setLoadedCourseNames((names) => new Map(names).set(loadedStageId, loadedStageName));
   }
+  // The open course took a name it was given elsewhere: the list, which names the
+  // tabs, still has the old one.
+  const shownCourseRef = useRef({ id: loadedStageId, name: loadedStageName });
+  useEffect(() => {
+    const before = shownCourseRef.current;
+    shownCourseRef.current = { id: loadedStageId, name: loadedStageName };
+    if (loadedStageId && before.id === loadedStageId && before.name !== loadedStageName) {
+      void reloadCourses();
+    }
+  }, [loadedStageId, loadedStageName, reloadCourses]);
 
   /* ── What a course is CALLED ───────────────────────────────────────────
      Tabs and in-chat links both need a name and a page count for an id, and
@@ -2066,7 +2068,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             isHome={render.home}
             onOpenMenu={() => setMobileNavOpen(true)}
             onGoHome={goHome}
-            onNewSession={startNewConversation}
+            onNewSession={openNewSession}
           />
           <WorkspaceMobileDrawer open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <WorkspaceRail
@@ -2090,7 +2092,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               }}
               onNewSession={() => {
                 setMobileNavOpen(false);
-                startNewConversation();
+                openNewSession();
               }}
               onGoHome={() => {
                 setMobileNavOpen(false);
@@ -2106,11 +2108,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
                 setMobileNavOpen(false);
                 setSettingsOpen(true);
               }}
-              onOpenGuide={() => {
-                setMobileNavOpen(false);
-                resetOnboarding('home');
-                goHome();
-              }}
+              onOpenGuide={
+                newSessionView
+                  ? undefined
+                  : () => {
+                      setMobileNavOpen(false);
+                      resetOnboarding('home');
+                      goHome();
+                    }
+              }
               activeView={render.view}
               onOpenView={(view) => {
                 setMobileNavOpen(false);
@@ -2137,7 +2143,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             onOpenSession={openSession}
             onOpenCourse={browseCourse}
             onOpenMaterial={openMaterial}
-            onNewSession={startNewConversation}
+            onNewSession={openNewSession}
             onOpenView={openView}
             onOpenSettings={() => setSettingsOpen(true)}
             coursesView={WORKSPACE_COURSES_VIEW}
@@ -2157,16 +2163,20 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             onToggleCollapsed={toggleRail}
             fadeIn={!railUnfoldedByDrag}
             onOpenSession={openSession}
-            onNewSession={startNewConversation}
+            onNewSession={openNewSession}
             onGoHome={goHome}
             onSessionDeleted={handleSessionDeleted}
             onRenameSession={renameSession}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
-            onOpenGuide={() => {
-              resetOnboarding('home');
-              goHome();
-            }}
+            onOpenGuide={
+              newSessionView
+                ? undefined
+                : () => {
+                    resetOnboarding('home');
+                    goHome();
+                  }
+            }
             activeView={render.view}
             onOpenView={openView}
             resizeHandle={
@@ -2219,6 +2229,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             covered={render.view !== null}
             fill={chatFills && !previewPaneOpen}
             width={chatWidth.value}
+            listedPrompt={sessions.find((session) => session.id === attachedSessionId)?.prompt}
             navigation={courseNavigation}
             materialSeed={materialSeed}
             onMaterialSeedConsumed={consumeMaterialSeed}
@@ -2337,7 +2348,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             pendingRuns={pendingRuns}
             onOpenCourse={browseCourse}
             onDeleteCourse={handleCourseDeleted}
-            onMakeCourse={goHome}
+            onMakeCourse={newSessionView ? openNewSession : goHome}
             onDiscardRun={discardPendingRun}
           />
         ) : render.view ? (
@@ -2345,7 +2356,12 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             data-testid={`workspace-host-view-${render.view}`}
             className="ws-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto"
           >
-            {hostPages.get(render.view)?.render?.()}
+            {hostPages.get(render.view)?.render?.({
+              openView,
+              ...(render.view === newSessionView && materialSeed?.target.kind === 'home'
+                ? { materialSeed, onMaterialSeedConsumed: consumeMaterialSeed }
+                : {}),
+            })}
           </main>
         ) : null}
 

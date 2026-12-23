@@ -54,9 +54,6 @@ const EXEMPT: Record<string, string> = {
   // Picker reads the owner only to list that owner's settings models; the
   // response mints no owner-scoped state to renew.
   [join('app', 'api', 'agent', 'models', 'route.ts')]: 'model picker lookup, no owner state',
-  // Pre-check for a picked settings model before `withRequestOwner` builds
-  // the real response, which forwards the resolution's cookies.
-  [join('app', 'api', 'agent', 'sessions', 'route.ts')]: 'pre-check; response goes through withRequestOwner',
 };
 
 describe('owner resolution cookies are forwarded', () => {

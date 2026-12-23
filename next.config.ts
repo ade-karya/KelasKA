@@ -33,6 +33,8 @@ const nextConfig: NextConfig = {
       'packages/@openmaic/generation/prompts-pbl/**',
       'packages/@openmaic/generation/templates/**',
       'packages/@openmaic/generation/snippets/**',
+      // Started as a process of its own, so nothing imports it.
+      'lib/document/local-parser/dist/process.mjs',
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',

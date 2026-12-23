@@ -178,6 +178,7 @@
     "videoQueued": "Menunggu antrean render...",
     "videoQueuePosition": "Dalam antrean, posisi {{position}}",
     "videoWarnings": "Ada {{assets}} materi yang hilang, dan {{diagnostics}} masalah dalam laporan ekspor.",
+    "videoSkippedClips": "{{count}} klip video tidak dapat disertakan; slide tersebut memakai gambar diam dan narasi.",
     "videoMp4Success": "Video sudah dirender",
     "videoServiceUnavailable": "Layanan render belum dikonfigurasi —— ZIP proyek sudah diunduh untuk render lokal.",
     "videoResolution": "Resolusi",
@@ -864,7 +865,11 @@
     "mobileEmpty": "Belum ada catatan papan tulis",
     "mobileEmptyHint": "Turunan, rumus, dan diagram yang ditambahkan guru akan muncul di sini",
     "zoomIn": "Perbesar",
-    "zoomOut": "Perkecil"
+    "zoomOut": "Perkecil",
+    "copyAllText": "Salin semua teks",
+    "copySuccess": "Semua teks disalin ke papan klip",
+    "copyError": "Gagal menyalin teks",
+    "copyEmpty": "Tidak ada teks untuk disalin"
   },
   "quiz": {
     "title": "Kuis",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "Gagal membuat folder",
     "folderRenameFailed": "Gagal mengganti nama folder",
     "folderDeleteFailed": "Gagal menghapus folder",
+    "folderCoursesDeleteFailed": "{{deleted}} dari {{total}} kursus terhapus, lalu satu kursus gagal dihapus. Folder dan kursus sisanya masih ada.",
     "moveFailed": "Gagal memindahkan kursus",
     "deleteFailed": "Gagal menghapus kelas",
     "persistenceUnavailable": "Persistensi tidak tersedia. Kelas yang tersimpan tidak dapat dimuat.",
     "emptyFolderHint": "Folder ini masih kosong",
     "emptyLibraryHint": "Belum ada kursus — buat di atas, atau impor kursus.",
+    "libraryUnavailable": "Gagal memuat daftar kursus",
+    "libraryRefreshFailed": "Gagal menyegarkan daftar kursus",
     "folderNameEmpty": "Nama folder tidak boleh kosong",
     "deleteFolderOnly": "Hapus folder saja",
     "deleteFolderAndCourses": "Hapus folder dan {{count}} kursus",
@@ -1557,7 +1565,7 @@
     "asrProvider": "Provider ASR",
     "asrLanguage": "Bahasa pengenalan",
     "browserNativeNote": "ASR bawaan browser tanpa konfigurasi, sepenuhnya gratis",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS kompatibel OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "Tidak ada hasil pengenalan",
     "baseUrlOptional": "Base URL (opsional)",
     "defaultValue": "Bawaan",
-    "voiceMarin": "Direkomendasikan - Kualitas terbaik",
-    "voiceCedar": "Direkomendasikan - Kualitas terbaik",
     "voiceAlloy": "Netral, seimbang",
     "voiceAsh": "Tenang, profesional",
     "voiceBallad": "Elegan, liris",
@@ -2638,6 +2644,10 @@
           "description": "PDF ini memiliki {{pages}} halaman, melebihi batas penguraian {{maxPages}} halaman. Pisahkan lalu unggah bagian-bagiannya, atau unggah hanya bab yang Anda butuhkan.",
           "descriptionWithoutCount": "PDF ini melebihi batas penguraian {{maxPages}} halaman. Pisahkan lalu unggah bagian-bagiannya, atau unggah hanya bab yang Anda butuhkan.",
           "descriptionWithoutLimit": "PDF ini memiliki lebih banyak halaman daripada yang diterima layanan penguraian. Pisahkan lalu unggah bagian-bagiannya, atau unggah hanya bab yang Anda butuhkan."
+        },
+        "too_complex": {
+          "label": "Berkas terlalu rumit",
+          "description": "Pemrosesan berkas ini membutuhkan memori atau waktu melebihi batas server. Pecah menjadi berkas yang lebih kecil, atau minta administrator mengonfigurasi layanan parsing."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "Sudah dirujuk",
       "remove": "Hapus {{name}}",
       "pillHint": "Pesan ini merujuk ke “{{name}}”",
-      "notAccepted": "Layanan sementara tidak tersedia, silakan coba lagi nanti.",
       "reference": "Rujuk “{{name}}”",
       "capped": "Hanya menampilkan {{count}} pertama, terus ketik untuk mempersempit",
       "classrooms": "Kelas",

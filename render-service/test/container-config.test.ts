@@ -44,7 +44,9 @@ describe('render-service container contract', () => {
 
   it('pins the browser, encoder, fonts, Node image, and producer dependency', () => {
     const dockerfile = read('Dockerfile');
-    expect(dockerfile).toContain('node:24.21.0-bookworm-slim');
+    expect(dockerfile).toContain(
+      'node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202',
+    );
     expect(dockerfile).toContain('CHROMIUM_VERSION=151.0.7922.71-1~deb12u1');
     expect(dockerfile).toContain('"chromium-common=${CHROMIUM_VERSION}"');
     expect(dockerfile).toContain('FFMPEG_VERSION=7:5.1.9-0+deb12u1');

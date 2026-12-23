@@ -178,6 +178,7 @@
     "videoQueued": "レンダリングキューで待機中...",
     "videoQueuePosition": "キュー待機中、{{position}} 番目",
     "videoWarnings": "{{assets}} 個の素材が不足しており、エクスポートレポートに {{diagnostics}} 件の問題があります。",
+    "videoSkippedClips": "{{count}} 本の動画を含められませんでした。該当スライドは静止画とナレーションのままです。",
     "videoMp4Success": "動画をレンダリングしました",
     "videoServiceUnavailable": "レンダーサービスが未設定です — ローカルレンダリング用にプロジェクト ZIP をダウンロードしました。",
     "videoResolution": "解像度",
@@ -864,7 +865,11 @@
     "mobileEmpty": "まだ板書はありません",
     "mobileEmptyHint": "先生が追加した導出・数式・図がここに表示されます",
     "zoomIn": "拡大",
-    "zoomOut": "縮小"
+    "zoomOut": "縮小",
+    "copyAllText": "すべてのテキストをコピー",
+    "copySuccess": "すべてのテキストをクリップボードにコピーしました",
+    "copyError": "テキストのコピーに失敗しました",
+    "copyEmpty": "コピーするテキストがありません"
   },
   "quiz": {
     "title": "クイズ",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "フォルダの作成に失敗しました",
     "folderRenameFailed": "フォルダの名前変更に失敗しました",
     "folderDeleteFailed": "フォルダの削除に失敗しました",
+    "folderCoursesDeleteFailed": "{{total}} 件中 {{deleted}} 件のコースを削除しましたが、削除できないコースがありました。フォルダと残りのコースはそのまま残っています。",
     "moveFailed": "コースの移動に失敗しました",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "このフォルダは空です",
     "emptyLibraryHint": "まだコースがありません。上で作成するか、コースをインポートしてください。",
+    "libraryUnavailable": "コースを読み込めませんでした",
+    "libraryRefreshFailed": "コース一覧を更新できませんでした",
     "folderNameEmpty": "フォルダ名は空にできません",
     "deleteFolderOnly": "フォルダのみ削除",
     "deleteFolderAndCourses": "フォルダと {{count}} 件のコースを削除",
@@ -1557,7 +1565,7 @@
     "asrProvider": "ASRプロバイダー",
     "asrLanguage": "認識言語",
     "browserNativeNote": "ブラウザネイティブASRは設定不要で完全無料です",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 互換 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS（Alibaba Cloud百錬）",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "文字起こし結果がありません",
     "baseUrlOptional": "ベースURL（任意）",
     "defaultValue": "デフォルト",
-    "voiceMarin": "おすすめ — 最高品質",
-    "voiceCedar": "おすすめ — 最高品質",
     "voiceAlloy": "ニュートラル、バランス型",
     "voiceAsh": "落ち着いた、プロフェッショナル",
     "voiceBallad": "エレガント、叙情的",
@@ -2638,6 +2644,10 @@
           "description": "この PDF は {{pages}} ページあり、解析できる上限の {{maxPages}} ページを超えています。分割してアップロードするか、必要な章だけをアップロードしてください。",
           "descriptionWithoutCount": "この PDF は解析できる上限の {{maxPages}} ページを超えています。分割してアップロードするか、必要な章だけをアップロードしてください。",
           "descriptionWithoutLimit": "この PDF のページ数は解析サービスの上限を超えています。分割してアップロードするか、必要な章だけをアップロードしてください。"
+        },
+        "too_complex": {
+          "label": "ファイルが複雑すぎます",
+          "description": "このファイルの解析には、サーバーの上限を超えるメモリまたは時間が必要です。小さなファイルに分割するか、解析サービスの設定を管理者に依頼してください。"
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "サーバーは一時的に利用できません。しばらくしてからもう一度お試しください。",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "クラス",

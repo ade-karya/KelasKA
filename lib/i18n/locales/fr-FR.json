@@ -178,6 +178,7 @@
     "videoQueued": "Dans la file d’attente de rendu...",
     "videoQueuePosition": "Dans la file, position {{position}}",
     "videoWarnings": "Rapport d’export : {{assets}} ressources manquantes et {{diagnostics}} problèmes.",
+    "videoSkippedClips": "Clips vidéo non inclus : {{count}}. Les diapositives concernées gardent leur image fixe et leur narration.",
     "videoMp4Success": "Vidéo générée",
     "videoServiceUnavailable": "Service de rendu non configuré. Le ZIP du projet a été téléchargé pour un rendu local.",
     "videoResolution": "Résolution",
@@ -258,10 +259,10 @@
       "geminiNativeRequired": "L’interaction avec Gemini nécessite Google natif. Ajoutez Google (préréglage google) dans Paramètres → Services de modèles, puis sélectionnez-le pour « Classe » dans Configuration des modèles de cours. Si la configuration est gérée, contactez votre administrateur.",
       "emptyAgentResponses": "Les agents n’ont renvoyé aucune réponse ; la discussion s’est arrêtée. Réessayez ou vérifiez les paramètres de votre modèle.",
       "streamInterrupted": "Le flux s’est interrompu de façon inattendue ; la discussion n’a pas abouti. Veuillez réessayer.",
-      "rateLimited": "Le modèle reçoit trop de requêtes en ce moment. Veuillez patienter un instant puis réessayer.",
-      "providerUnavailable": "Le service de modèle est temporairement indisponible. Veuillez réessayer dans un instant.",
       "teacherNoResponse": "L’enseignant n’a pas répondu. Veuillez réessayer.",
-      "teacherIncomplete": "L’enseignant n’a pas pu terminer sa réponse. Veuillez réessayer."
+      "teacherIncomplete": "L’enseignant n’a pas pu terminer sa réponse. Veuillez réessayer.",
+      "rateLimited": "Le modèle reçoit trop de requêtes en ce moment. Veuillez patienter un instant puis réessayer.",
+      "providerUnavailable": "Le service de modèle est temporairement indisponible. Veuillez réessayer dans un instant."
     },
     "elementReference": {
       "whiteboardChanged": "L’élément du tableau blanc a changé ou n’est plus disponible. Sélectionnez-le à nouveau ou retirez la référence avant d’envoyer.",
@@ -280,6 +281,7 @@
         "audioMetadata": "Audio (métadonnées uniquement)"
       }
     },
+    "interactiveMoreBelow": "Suite plus bas",
     "tabs": {
       "lecture": "Notes",
       "chat": "Discussion"
@@ -296,14 +298,12 @@
       "qa": "Q/R",
       "discussion": "DISC",
       "lecture": "COURS"
-    },
-    "interactiveMoreBelow": "Suite plus bas"
+    }
   },
   "actions": {
     "names": {
       "spotlight": "Mise en lumière",
       "laser": "Laser",
-      "play_video": "Play",
       "wb_open": "Ouvrir le tableau blanc",
       "wb_draw_text": "Texte au tableau",
       "wb_draw_shape": "Forme au tableau",
@@ -311,12 +311,13 @@
       "wb_draw_latex": "Formule au tableau",
       "wb_draw_table": "Tableau de données",
       "wb_draw_line": "Trait au tableau",
-      "wb_draw_code": "Code",
-      "wb_edit_code": "Edit Code",
       "wb_clear": "Effacer le tableau blanc",
       "wb_delete": "Supprimer l’élément",
       "wb_close": "Fermer le tableau blanc",
       "discussion": "Discussion",
+      "play_video": "Play",
+      "wb_draw_code": "Code",
+      "wb_edit_code": "Edit Code",
       "web_search": "Searched the web",
       "fetch_url": "Read a web page"
     },
@@ -330,17 +331,6 @@
       "result": "Terminé",
       "error": "Erreur"
     }
-  },
-  "canvas": {
-    "toggleSidebar": "Toggle sidebar",
-    "mute": "Mute",
-    "unmute": "Unmute",
-    "playbackSpeed": "Playback speed",
-    "prevScene": "Previous scene",
-    "nextScene": "Next scene",
-    "pause": "Pause",
-    "play": "Play",
-    "toggleChat": "Toggle chat"
   },
   "agentBar": {
     "readyToLearn": "Sommes-nous prêts à apprendre ensemble ?",
@@ -394,7 +384,6 @@
     }
   },
   "edit": {
-    "proMode": "Pro",
     "undo": "Annuler",
     "redo": "Rétablir",
     "courseHistory": {
@@ -823,26 +812,12 @@
       "elementRefHint": "Références d’éléments — choisissez les éléments à joindre au prochain message",
       "globalTools": "Outils globaux"
     },
+    "proMode": "Pro",
     "color": {
       "sampleFromScreen": "Sample a color from the screen"
     },
     "shapeCreate": {
       "hint": "Click to draw any shape, close the path to finish, press ESC or right-click to cancel, press ENTER to finish early"
-    }
-  },
-  "classroomComplete": {
-    "title": "Cours terminé",
-    "trailLabels": {
-      "slide": "pages",
-      "quiz": "quiz",
-      "interactive": "activités interactives",
-      "pbl": "projets"
-    },
-    "quizScoreLabel": "{{correct}} / {{total}} bonnes réponses",
-    "encouragement": {
-      "high": "Remarquable, vous maîtrisez le sujet.",
-      "mid": "Du bon travail, continuez ainsi.",
-      "low": "Un bon début. Revoyez le cours et retentez."
     }
   },
   "whiteboard": {
@@ -864,7 +839,11 @@
     "mobileEmpty": "Pas encore de notes au tableau",
     "mobileEmptyHint": "Les démonstrations, formules et schémas ajoutés par l’enseignant apparaîtront ici",
     "zoomIn": "Zoom avant",
-    "zoomOut": "Zoom arrière"
+    "zoomOut": "Zoom arrière",
+    "copyAllText": "Copier tout le texte",
+    "copySuccess": "Tout le texte copié dans le presse-papiers",
+    "copyError": "Échec de la copie du texte",
+    "copyEmpty": "Aucun texte à copier"
   },
   "quiz": {
     "title": "Quiz",
@@ -1167,54 +1146,57 @@
     "rename": "Renommer",
     "renamePlaceholder": "Saisissez le nom de la classe",
     "renameFailed": "Échec du renommage de la classe",
+    "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours.",
     "searchPlaceholder": "Rechercher un cours…",
     "searchAriaLabel": "Rechercher un cours",
     "clearSearch": "Effacer",
     "searchEmpty": "Aucun cours ne correspond à votre recherche",
-    "newFolderTitle": "Nouveau dossier",
-    "newFolderDesc": "Organisez les cours par sujet pour un accès plus facile.",
-    "newFolderInline": "Nouveau dossier",
-    "folderNameLabel": "Nom du dossier",
-    "folderNamePlaceholder": "Ex : Mathématiques, Anglais, Cours principaux",
-    "folderNameHint": "Caractères larges et étroits acceptés ; les espaces comptent.",
-    "folderNameExists": "Un dossier avec ce nom existe déjà.",
-    "folderCountLimit": "Limite de dossiers atteinte.",
-    "folderWidth": "Largeur {{width}}/{{max}}",
-    "folderCreate": "Créer",
-    "folderBadge": "Dossier",
-    "folderCourseCountUnit": "cours",
-    "deleteFolderTitle": "Supprimer le dossier « {{name}} »",
-    "deleteFolderEmptyDesc": "Ce dossier est vide. La suppression est irréversible.",
     "deleteFolderUngroupDesc": "Les cours restent dans « Mes cours », simplement non classés.",
-    "moveToFolder": "Déplacer vers un dossier",
-    "moveToFolderLabel": "Déplacer vers un dossier",
-    "ungrouped": "Non classés",
-    "searchResults": "Résultats de recherche",
-    "folderCreateFailed": "Échec de la création du dossier",
-    "folderRenameFailed": "Échec du renommage du dossier",
-    "folderDeleteFailed": "Échec de la suppression du dossier",
-    "moveFailed": "Échec du déplacement du cours",
-    "deleteFailed": "Failed to delete classroom",
-    "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
-    "emptyFolderHint": "Ce dossier est vide",
-    "emptyLibraryHint": "Aucun cours pour le moment — créez-en un ci-dessus, ou importez un cours.",
-    "folderNameEmpty": "Le nom du dossier ne peut pas être vide",
-    "deleteFolderOnly": "Supprimer le dossier uniquement",
     "deleteFolderAndCourses": "Supprimer le dossier et {{count}} cours",
     "deleteFolderAndCourses_other": "Supprimer le dossier et {{count}} cours",
     "deleteFolderConfirmRemove": "Cela supprime le dossier et ses cours, y compris l'historique des discussions.",
+    "deleteFolderEmptyDesc": "Ce dossier est vide. La suppression est irréversible.",
+    "deleteFolderOnly": "Supprimer le dossier uniquement",
+    "deleteFolderTitle": "Supprimer le dossier « {{name}} »",
+    "emptyFolderHint": "Ce dossier est vide",
+    "emptyLibraryHint": "Aucun cours pour le moment — créez-en un ci-dessus, ou importez un cours.",
+    "libraryUnavailable": "Impossible de charger les cours",
+    "libraryRefreshFailed": "Impossible d'actualiser les cours",
+    "folderBadge": "Dossier",
+    "folderCountLimit": "Limite de dossiers atteinte.",
+    "folderCourseCountUnit": "cours",
+    "folderCreate": "Créer",
+    "folderCreateFailed": "Échec de la création du dossier",
+    "folderDeleteFailed": "Échec de la suppression du dossier",
+    "folderCoursesDeleteFailed": "{{deleted}} cours sur {{total}} supprimés, puis un cours n’a pas pu l’être. Le dossier et les cours restants sont toujours là.",
+    "folderNameEmpty": "Le nom du dossier ne peut pas être vide",
+    "folderNameExists": "Un dossier avec ce nom existe déjà.",
+    "folderNameHint": "Caractères larges et étroits acceptés ; les espaces comptent.",
+    "folderNameLabel": "Nom du dossier",
+    "folderNamePlaceholder": "Ex : Mathématiques, Anglais, Cours principaux",
+    "folderRenameFailed": "Échec du renommage du dossier",
+    "folderWidth": "Largeur {{width}}/{{max}}",
+    "moveFailed": "Échec du déplacement du cours",
+    "moveToFolder": "Déplacer vers un dossier",
+    "moveToFolderLabel": "Déplacer vers un dossier",
+    "newFolderDesc": "Organisez les cours par sujet pour un accès plus facile.",
+    "newFolderInline": "Nouveau dossier",
+    "newFolderTitle": "Nouveau dossier",
+    "searchResults": "Résultats de recherche",
+    "ungrouped": "Non classés",
     "notFound": "Cours introuvable",
     "notFoundDesc": "Ce cours n’existe pas ou a été supprimé.",
     "loadUnavailable": "Impossible de charger ce cours",
     "loadUnavailableDesc": "Le cours n'a pas pu être récupéré. Vérifiez votre accès ou réessayez.",
-    "loadFailed": "Failed to load classroom",
-    "loadFailedWithDetail": "Failed to load classroom: {{detail}}",
     "backToHome": "Retour à l’accueil",
     "runOutlining": "Création du plan…",
     "runAwaitingConfirmation": "En attente de confirmation",
     "runGenerating": "Génération {{completed}}/{{total}}",
     "runPaused": "En pause",
-    "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours."
+    "deleteFailed": "Failed to delete classroom",
+    "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
+    "loadFailed": "Failed to load classroom",
+    "loadFailedWithDetail": "Failed to load classroom: {{detail}}"
   },
   "upload": {
     "courseMaterialFormats": "Formats pris en charge : {{formats}}",
@@ -1226,13 +1208,13 @@
     "courseMaterialCountLimit": "Vous pouvez envoyer jusqu’à 5 supports de cours",
     "courseMaterialTotalSizeLimit": "Les supports de cours peuvent totaliser jusqu’à {{size}}.",
     "unsupportedCourseMaterial": "{{parser}} ne prend pas en charge ce type de fichier. Formats pris en charge : {{formats}}",
-    "courseMaterialSizeLimit": "Documents, présentations, tableurs, images et texte brut, jusqu’à 50 Mo (les formats acceptés dépendent de l’extracteur choisi)",
     "unsupportedMaterialFormat": "Ce format n’est pas pris en charge par l’extracteur actuel. Changez d’extracteur ou choisissez un autre fichier.",
     "materialQuotaExceeded": "Votre espace de stockage des supports est plein. Supprimez des supports et réessayez.",
     "materialUploadFailed": "Échec de l'envoi de {{name}}. Veuillez réessayer.",
     "materialTooLarge": "{{name}} est trop volumineux : un support peut faire au plus {{size}}.",
     "courseMaterialDocumentLimit": "Documents et images : jusqu’à {{size}} par fichier",
-    "courseMaterialBundleLimit": "Jusqu’à {{count}} fichiers par cours, {{size}} au total"
+    "courseMaterialBundleLimit": "Jusqu’à {{count}} fichiers par cours, {{size}} au total",
+    "courseMaterialSizeLimit": "Documents, présentations, tableurs, images et texte brut, jusqu’à 50 Mo (les formats acceptés dépendent de l’extracteur choisi)"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Cette voix enregistrée doit être clonée à nouveau. Importez un enregistrement de référence adapté dans les paramètres vocaux, sélectionnez la nouvelle voix, puis lancez une nouvelle génération. Réessayer cette génération en pause conserve la voix initiale.",
@@ -1368,9 +1350,9 @@
       "system": "Système"
     },
     "apiKey": "Clé d’API",
-    "apiKeyDesc": "Configurez votre clé d’API",
     "credentialStorageHint": "Encrypted on this instance's server",
     "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "apiKeyDesc": "Configurez votre clé d’API",
     "apiBaseUrl": "URL du point d’accès de l’API",
     "apiBaseUrlDesc": "Configurez l’URL du point d’accès de votre API",
     "apiKeyRequired": "La clé d’API ne peut pas être vide",
@@ -1440,8 +1422,6 @@
       "siliconflow": "SiliconFlow",
       "doubao": "Doubao",
       "openrouter": "OpenRouter",
-      "coarena": "Coarena",
-      "crowllm": "CrowLLM",
       "grok": "Grok",
       "tencent-hunyuan": "Tencent Hunyuan",
       "xiaomi": "Xiaomi MiMo",
@@ -1457,9 +1437,11 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "opencode": "OpenCode CLI",
       "builtin": "Lecteur intégré",
-      "chatgpt-plan": "Forfait ChatGPT"
+      "chatgpt-plan": "Forfait ChatGPT",
+      "coarena": "Coarena",
+      "crowllm": "CrowLLM",
+      "opencode": "OpenCode CLI"
     },
     "chatgptPlan": {
       "usageLimit": "Kelas KA a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
@@ -1557,7 +1539,7 @@
     "asrProvider": "Fournisseur de reconnaissance vocale",
     "asrLanguage": "Langue de reconnaissance",
     "browserNativeNote": "La reconnaissance vocale native du navigateur ne demande aucune configuration et est entièrement gratuite",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS compatible OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1584,8 +1566,6 @@
     "voxcpmAutoVoiceDescription": "Utiliser la personnalité de l’agent comme consigne de voix",
     "voxcpmUnavailable": "Indisponible",
     "voxcpmClone": "Cloner",
-    "voxcpmPromptBadge": "Prompt",
-    "voxcpmReferenceAudioFallback": "reference audio",
     "voxcpmCloneUnsupportedDetail": "Le moteur actuel ne prend pas en charge le clonage",
     "voxcpmNoCustomVoices": "Aucune voix personnalisée pour l’instant",
     "voxcpmCloneSaveOnly": "Enregistrée uniquement pour ce moteur",
@@ -1640,7 +1620,6 @@
     "providerBrowserNative": "Reconnaissance vocale native du navigateur",
     "providerQwenASR": "Qwen ASR (Alibaba Cloud Bailian)",
     "providerFunASRASR": "FunASR (local)",
-    "providerGoogleASR": "Gemini Transcribe (cloud)",
     "providerLemonadeASR": "Lemonade ASR (local)",
     "providerAzureASR": "Azure STT",
     "providerUnpdf": "unpdf (intégré)",
@@ -1670,8 +1649,6 @@
     "noTranscriptionResult": "Aucun résultat de transcription",
     "baseUrlOptional": "URL de base (facultative)",
     "defaultValue": "Par défaut",
-    "voiceMarin": "Recommandée - meilleure qualité",
-    "voiceCedar": "Recommandée - meilleure qualité",
     "voiceAlloy": "Neutre, équilibrée",
     "voiceAsh": "Posée, professionnelle",
     "voiceBallad": "Élégante, lyrique",
@@ -1962,10 +1939,24 @@
     "tokenPlan": {
       "nav": "Forfait de jetons",
       "selectPlan": "Choisir un fournisseur",
+      "region": "Site",
+      "regionHintDomestic": "Forfaits pour les comptes du site de Chine continentale.",
+      "regionHintInternational": "Forfaits pour les comptes du site international.",
       "apiKey": "Clé d’API",
       "updateKey": "Mettre à jour la clé",
       "modelsCount": "{{n}} modèles",
       "offeredNote": "Modèles proposés par ce forfait. Choisissez ceux que vous voulez voir dans la barre de génération : leur disponibilité dépend de votre niveau de forfait, et les modèles non pris en charge produiront une erreur au moment de la génération.",
+      "quotaTitle": "Quota du forfait",
+      "quotaRemaining": "{{percent}} % restant",
+      "quotaCalls": "{{used}} / {{total}} appels utilisés",
+      "quotaUnlimited": "Illimité",
+      "quotaExhausted": "Épuisé",
+      "quotaUnknown": "Reste inconnu",
+      "quotaResetsAt": "Réinitialisation {{time}}",
+      "quotaResetUnknown": "Heure de réinitialisation indisponible",
+      "quotaNoReset": "Paiement à l'usage : pas de période de réinitialisation.",
+      "deploymentUsage": "Utilisation du déploiement",
+      "deploymentUsageNote": "Appels du serveur, tous espaces de travail confondus",
       "statusConnected": "Connecté",
       "applyModelsNote": "La connexion applique aux étapes du cours les modèles recommandés par cette offre ; si cela remplace ce qu’une étape utilise actuellement (un modèle que vous avez choisi ou le défaut du serveur), une confirmation vous est demandée.",
       "saveKey": "Connecter le forfait",
@@ -1978,11 +1969,17 @@
       "planUnavailable": "Modèle non divulgué",
       "planNoteEditable": "Ceci est la configuration par défaut ; le modèle de chaque nœud peut être modifié dans la configuration des modèles de cours.",
       "capImage": "Génération d'images",
+      "capImageShort": "Image",
       "capLlm": "Génération de texte",
+      "capLlmShort": "Chat LLM",
       "capTts": "Synthèse vocale",
+      "capTtsShort": "Voix",
       "capVideo": "Génération de vidéo",
+      "capVideoShort": "Vidéo",
       "capWebSearch": "Recherche web",
+      "capWebSearchShort": "Recherche web",
       "capWebFetch": "Récupération web",
+      "capWebFetchShort": "Lecture web",
       "capAsr": "Reconnaissance vocale",
       "capDocument": "Analyse de documents",
       "saved": "Paramètres de connexion enregistrés",
@@ -1992,30 +1989,6 @@
       "applyBody": "{{name}} recommande ses propres modèles pour ces étapes. Les utiliser remplace ce que chacune utilise actuellement, défauts du serveur compris :",
       "applyKeep": "Garder ma configuration",
       "applyRecommended": "Utiliser la configuration recommandée",
-      "enable": "Activer",
-      "statusDisabled": "Connecté (désactivé)",
-      "enableThisPlan": "Activer ce forfait",
-      "enableThisPlanHint": "Désactivé, ce forfait n'apparaît plus dans la configuration des modèles de cours.",
-      "region": "Site",
-      "regionHintDomestic": "Forfaits pour les comptes du site de Chine continentale.",
-      "regionHintInternational": "Forfaits pour les comptes du site international.",
-      "quotaTitle": "Quota du forfait",
-      "quotaRemaining": "{{percent}} % restant",
-      "quotaCalls": "{{used}} / {{total}} appels utilisés",
-      "quotaUnlimited": "Illimité",
-      "quotaExhausted": "Épuisé",
-      "quotaUnknown": "Reste inconnu",
-      "quotaResetsAt": "Réinitialisation {{time}}",
-      "quotaResetUnknown": "Heure de réinitialisation indisponible",
-      "quotaNoReset": "Paiement à l'usage : pas de période de réinitialisation.",
-      "deploymentUsage": "Utilisation du déploiement",
-      "deploymentUsageNote": "Appels du serveur, tous espaces de travail confondus",
-      "capImageShort": "Image",
-      "capLlmShort": "Chat LLM",
-      "capTtsShort": "Voix",
-      "capVideoShort": "Vidéo",
-      "capWebSearchShort": "Recherche web",
-      "capWebFetchShort": "Lecture web",
       "subtitle": "Connectez un abonnement pour utiliser ses modèles et services.",
       "connectedCount": "Connectés ({{n}})",
       "availableCount": "Disponibles ({{n}})",
@@ -2074,7 +2047,11 @@
       "moreModels": "+{{n}} autres",
       "alsoProvides": "La même clé fournit aussi {{list}}.",
       "modelsRouting": "Modèles et routage par défaut",
-      "viewStats": "Voir les statistiques"
+      "viewStats": "Voir les statistiques",
+      "enable": "Activer",
+      "statusDisabled": "Connecté (désactivé)",
+      "enableThisPlan": "Activer ce forfait",
+      "enableThisPlanHint": "Désactivé, ce forfait n'apparaît plus dans la configuration des modèles de cours."
     },
     "skills": {
       "nav": "Skills",
@@ -2180,7 +2157,6 @@
     "asrTestSuccess": "Reconnaissance vocale réussie",
     "availableModels": "Modèles disponibles",
     "azureDeploymentHint": "Saisissez ci-dessus le point d’accès de votre Azure OpenAI, puis ajoutez chaque nom de déploiement Azure comme un modèle.",
-    "crowllmLimitsHint": "Les limites affichées à côté de chaque modèle sont calquées sur les modèles first-party sous-jacents que revend CrowLLM — CrowLLM ne publie aucune limite de contexte, de sortie ni de vision, ce sont donc des estimations. Le raisonnement est proposé via des ids *-thinking séparés.",
     "cancelEdit": "Annuler",
     "capabilities": {
       "streaming": "Diffusion en continu",
@@ -2206,7 +2182,6 @@
     "deleteModel": "Supprimer",
     "deleteProvider": "Supprimer le fournisseur",
     "deleteProviderConfirm": "Voulez-vous vraiment supprimer ce fournisseur ?",
-    "removeModel": "Remove {{id}}",
     "documentParsingSettings": "Analyse des documents",
     "doubaoAccessKey": "Clé d’accès",
     "doubaoAppId": "Identifiant d’application",
@@ -2236,6 +2211,12 @@
     "mineruSelfHostFormatsNote": "L’analyse des PDF et des images nécessite les extensions mineru[pipeline] ou mineru[core] sur votre serveur MinerU. Une installation légère de mineru-api peut ne traiter que les documents bureautiques.",
     "modelId": "Identifiant du modèle",
     "modelIdPlaceholder": "par exemple, gpt-4o",
+    "contextWindowTokens": "Fenêtre de contexte (tokens)",
+    "contextWindowTokensPlaceholder": "ex. 1000000",
+    "contextWindowHint": "Facultatif. Ne s'applique qu'aux modèles inconnus du catalogue intégré ; la compaction et la vérification du budget de contexte l'utilisent. Laissez vide pour la valeur par défaut.",
+    "contextWindowInvalid": "Saisissez un nombre entier positif de tokens, ou laissez vide.",
+    "supportsImages": "Prend en charge les images",
+    "supportsImagesHint": "Facultatif. S’applique uniquement aux modèles absents du catalogue intégré ; permet à l’agent de voir des images telles que les aperçus de scène.",
     "modelSelectedViaVoice": "Le modèle est déterminé par la voix choisie",
     "modelServices": {
       "configured": "Configuré",
@@ -2322,12 +2303,12 @@
       "modelWhenInUse": "Utilisé une fois ce service sélectionné dans la configuration des modèles du cours.",
       "planServer": "Configuré par le serveur",
       "providerIdHint": "Enregistré sous « {{id}} »",
+      "providerNameNeedsLatin": "Le nom doit contenir au moins une lettre a–z ou un chiffre pour être enregistré comme identifiant.",
       "openaiCompatible": "Compatible OpenAI",
       "notNarration": "Ce service n'est pas la narration de l'espace de travail.",
       "useForNarration": "Utiliser pour la narration",
       "fetchNotSaved": "Les modèles ont été trouvés mais n'ont pas pu être enregistrés. Réessayez.",
-      "regionalEndpointHint": "Azure Speech n'accepte que le point de terminaison officiel de la région de votre ressource : {{template}}.",
-      "providerNameNeedsLatin": "Le nom doit contenir au moins une lettre a–z ou un chiffre pour être enregistré comme identifiant."
+      "regionalEndpointHint": "Azure Speech n'accepte que le point de terminaison officiel de la région de votre ressource : {{template}}."
     },
     "modelSettings": {
       "card": {
@@ -2509,6 +2490,18 @@
         "unconfirmed": "Le serveur n'a pas confirmé l'importation."
       }
     },
+    "serverConfiguredAddOwn": "Pour utiliser vos propres identifiants, ajoutez un fournisseur distinct.",
+    "webFetchSettings": "Récupération web",
+    "webFetchHint": "Choisissez comment lire les pages web. Les services hébergés reçoivent les URL publiques autorisées dans la session. Les résultats restent non fiables et aucun autre lecteur n’est utilisé en cas d’échec.",
+    "webFetchApiKey": "Clé API",
+    "webFetchSharedKeyHint": "Cette clé sert aussi au chat avec ce fournisseur. La modifier ou la supprimer affecte le chat.",
+    "autoConfirmRecommended": "Confirmer automatiquement les réponses recommandées",
+    "autoConfirmRecommendedDesc": "Quand l’agent pose une question avec une option recommandée, elle est choisie après un court compte à rebours si vous ne répondez pas. Toute interaction l’arrête.",
+    "voxcpmPromptBadge": "Prompt",
+    "voxcpmReferenceAudioFallback": "reference audio",
+    "providerGoogleASR": "Gemini Transcribe (cloud)",
+    "crowllmLimitsHint": "Les limites affichées à côté de chaque modèle sont calquées sur les modèles first-party sous-jacents que revend CrowLLM — CrowLLM ne publie aucune limite de contexte, de sortie ni de vision, ce sont donc des estimations. Le raisonnement est proposé via des ids *-thinking séparés.",
+    "removeModel": "Remove {{id}}",
     "model": "Configuration du modèle",
     "save": "Enregistrer",
     "providerTypes": {
@@ -2574,20 +2567,7 @@
     "alidocmindAccessKeyId": "Identifiant de clé d’accès",
     "alidocmindAccessKeySecret": "Secret de clé d’accès",
     "enableThisProvider": "Activer ce service",
-    "enableThisProviderHint": "Désactivé, ce service n'apparaît plus dans la configuration des modèles de cours.",
-    "serverConfiguredAddOwn": "Pour utiliser vos propres identifiants, ajoutez un fournisseur distinct.",
-    "webFetchSettings": "Récupération web",
-    "webFetchHint": "Choisissez comment lire les pages web. Les services hébergés reçoivent les URL publiques autorisées dans la session. Les résultats restent non fiables et aucun autre lecteur n’est utilisé en cas d’échec.",
-    "webFetchApiKey": "Clé API",
-    "webFetchSharedKeyHint": "Cette clé sert aussi au chat avec ce fournisseur. La modifier ou la supprimer affecte le chat.",
-    "autoConfirmRecommended": "Confirmer automatiquement les réponses recommandées",
-    "autoConfirmRecommendedDesc": "Quand l’agent pose une question avec une option recommandée, elle est choisie après un court compte à rebours si vous ne répondez pas. Toute interaction l’arrête.",
-    "contextWindowTokens": "Fenêtre de contexte (tokens)",
-    "contextWindowTokensPlaceholder": "ex. 1000000",
-    "contextWindowHint": "Facultatif. Ne s'applique qu'aux modèles inconnus du catalogue intégré ; la compaction et la vérification du budget de contexte l'utilisent. Laissez vide pour la valeur par défaut.",
-    "contextWindowInvalid": "Saisissez un nombre entier positif de tokens, ou laissez vide.",
-    "supportsImages": "Prend en charge les images",
-    "supportsImagesHint": "Facultatif. S’applique uniquement aux modèles absents du catalogue intégré ; permet à l’agent de voir des images telles que les aperçus de scène."
+    "enableThisProviderHint": "Désactivé, ce service n'apparaît plus dans la configuration des modèles de cours."
   },
   "workspace": {
     "knowledgeBase": {
@@ -2638,6 +2618,10 @@
           "description": "Ce PDF compte {{pages}} pages, au-delà de la limite d’analyse de {{maxPages}} pages. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires.",
           "descriptionWithoutCount": "Ce PDF dépasse la limite d’analyse de {{maxPages}} pages. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires.",
           "descriptionWithoutLimit": "Ce PDF compte plus de pages que le service d’analyse n’en accepte. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires."
+        },
+        "too_complex": {
+          "label": "Fichier trop complexe",
+          "description": "L’analyse de ce fichier demande plus de mémoire ou de temps que le serveur n’en autorise. Divisez-le en fichiers plus petits ou demandez à votre administrateur de configurer un service d’analyse."
         }
       },
       "status": {
@@ -2735,6 +2719,7 @@
     "sceneCount_one": "{{count}} 页",
     "sceneCount_other": "{{count}} 页",
     "courseLinkHint": "在右侧打开《{{name}}》",
+    "courseLinkOpen": "Ouvrir",
     "courseLinkMore": "还有 {{count}} 节课堂",
     "courseMention": {
       "search": "Rechercher des classes et des documents",
@@ -2749,7 +2734,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Le serveur est temporairement indisponible. Veuillez réessayer dans un instant.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Classes",
@@ -2774,8 +2758,6 @@
     "loadFailed": "Couldn't load",
     "retry": "Retry",
     "untitledSession": "Untitled chat",
-    "pagePosition": "Page {{index}} of {{total}}",
-    "exitPro": "Exit Pro",
     "navAria": "Workspace navigation",
     "homeAria": "Back to home",
     "currentSession": "Current chat",
@@ -2784,7 +2766,7 @@
     "learningMode": "Apprendre",
     "editingMode": "Modifier",
     "editingUnavailableGenerating": "La modification est indisponible pendant la génération du cours.",
-    "fullscreenLearning": "Apprendre en plein écran",
+    "editGuide": "Guide d’édition",
     "time": {
       "justNow": "Just now",
       "minutesAgo": "{{count}}m ago",
@@ -2801,8 +2783,6 @@
       "awaitingAnswer": "En attente de votre réponse"
     },
     "backToWorkspace": "Back to workspace",
-    "searchPlaceholder": "Filter by name",
-    "searchAria": "Search {{section}}",
     "searchEmpty": "No matches",
     "showMore": "Show {{count}} more",
     "showLess": "Show less",
@@ -2815,6 +2795,8 @@
     "expandNavInto": "Expand navigation · {{section}}",
     "collapseChat": "Collapse conversation",
     "expandChat": "Conversation",
+    "talkAboutCourse": "Modifier avec l’IA",
+    "talkAboutCourseHint": "Ouvrir une nouvelle conversation sur ce cours",
     "collapseClassroom": "Collapse classroom",
     "expandClassroom": "Classroom",
     "readOnlyBadge": "Read-only",
@@ -2824,7 +2806,6 @@
     "coursePausedDesc": "Une page n'a pas pu être générée. Relancez-la dans la classe ; le cours s'ouvrira ici à la fin de la génération.",
     "viewGenerationProgress": "Voir la progression",
     "openToRetry": "Ouvrir pour relancer",
-    "courseGeneratingRowHint": "Disponible à la fin de la génération",
     "noCourseTitle": "No course open",
     "noCourseHint": "Open one from a course link in the conversation, or pick one from the list on the left — the conversation stays put",
     "resizeChatAria": "Drag to resize the conversation pane",
@@ -2833,7 +2814,6 @@
     "autoSaved": "Enregistré",
     "collapsedTitle": "Both panes are collapsed",
     "collapsedHint": "Use the tabs on the left to bring the conversation or the classroom back",
-    "moreUtilities": "More",
     "rowMore": "Plus d’actions pour {{name}}",
     "folderDeleteHint": "Les cours qu’il contient retournent au niveau supérieur. Rien n’est supprimé.",
     "dropToUnfile": "Déposez ici pour sortir du dossier",
@@ -2847,15 +2827,10 @@
     "confirmDelete": "Confirmer la suppression",
     "deleting": "Suppression…",
     "deleteFailed": "Suppression impossible. Réessayez.",
-    "tabsAria": "Chats and courses",
     "courseTabsAria": "Open courses",
     "courseTabClose": "Close tab: {{name}}",
     "courseTabRunning": "Generating",
     "foldersUnavailable": "Les dossiers ne sont pas disponibles dans cette version",
-    "courseLinkOpen": "Ouvrir",
-    "editGuide": "Guide d’édition",
-    "talkAboutCourse": "Modifier avec l’IA",
-    "talkAboutCourseHint": "Ouvrir une nouvelle conversation sur ce cours",
     "composer": {
       "attach": "Joindre un support",
       "mentionCourse": "引用课堂",
@@ -3025,7 +3000,15 @@
     "mobile": {
       "openMenu": "Ouvrir la navigation",
       "closeMenu": "Fermer la navigation"
-    }
+    },
+    "pagePosition": "Page {{index}} of {{total}}",
+    "exitPro": "Exit Pro",
+    "fullscreenLearning": "Apprendre en plein écran",
+    "searchPlaceholder": "Filter by name",
+    "searchAria": "Search {{section}}",
+    "courseGeneratingRowHint": "Disponible à la fin de la génération",
+    "moreUtilities": "More",
+    "tabsAria": "Chats and courses"
   },
   "profile": {
     "title": "Profil",
@@ -3053,25 +3036,6 @@
     "language": "Langue",
     "model": "Modèle"
   },
-  "proMode": {
-    "attach": "Joindre un support",
-    "mentionCourse": "引用课堂",
-    "loadSkill": "加载 skill",
-    "skillMenuTitle": "选择课程设计技能",
-    "skillsLoading": "正在加载 skill…",
-    "noSkillsAvailable": "暂无可用 skill",
-    "userSkillsGroup": "我的 Skill",
-    "builtinSkillsGroup": "内置 Skill",
-    "skillsLoadFailed": "Skill 加载失败，点击重试",
-    "retrySkills": "重试",
-    "noSkillMatch": "没有匹配“{{query}}”的 Skill",
-    "badgeAria": "Mode Pro",
-    "badgeEnter": "Mode Pro",
-    "badgeExit": "Revenir au mode classique",
-    "launchPlaceholder": "Décrivez l'expérience d'apprentissage que vous souhaitez créer",
-    "launchSend": "Lancer la création",
-    "mentionCourseOrMaterial": "Mentionner une classe ou un document de la base de connaissances"
-  },
   "accessCode": {
     "title": "Saisissez le code d’accès",
     "placeholder": "Code d’accès",
@@ -3086,6 +3050,16 @@
       "error": {
         "materialExtraction": null
       }
+    }
+  },
+  "classroomEnd": {
+    "close": "Revenir à la dernière page",
+    "learned": "{{count}} pages terminées",
+    "result": "{{correct}} / {{total}} correctes",
+    "actions": {
+      "reviewWrong": "Voir les erreurs",
+      "doQuiz": "Faire le quiz",
+      "restart": "Recommencer"
     }
   },
   "sandbox": {
@@ -4074,15 +4048,77 @@
       }
     }
   },
-  "classroomEnd": {
-    "close": "Revenir à la dernière page",
-    "learned": "{{count}} pages terminées",
-    "result": "{{correct}} / {{total}} correctes",
-    "actions": {
-      "reviewWrong": "Voir les erreurs",
-      "doQuiz": "Faire le quiz",
-      "restart": "Recommencer"
+  "mobileClassroom": {
+    "soundSettings": "Paramètres audio",
+    "playSound": "Activer le son",
+    "materials": "Supports de cours",
+    "classroom": "Classe",
+    "directory": "Sommaire",
+    "lecture": "Notes",
+    "volume": "Volume",
+    "mute": "Muet",
+    "roundtable": "Participants",
+    "captions": "Sous-titres",
+    "controls": "Commandes de lecture",
+    "send": "Envoyer",
+    "join": "Rejoindre",
+    "skip": "Passer",
+    "play": "Lire",
+    "pause": "Pause",
+    "pblDesktop": "L’aperçu n’est pas disponible sur téléphone. Ouvrez ce projet sur un ordinateur pour l’essayer.",
+    "chat": "Discussion",
+    "askTeacher": "Poser une question…",
+    "viewInNotes": "Voir dans les notes",
+    "viewInChat": "Voir dans le chat",
+    "fullSpeech": "Message complet",
+    "me": "Moi",
+    "listening": "À l’écoute",
+    "whiteboardTitle": "Tableau du cours"
+  },
+  "canvas": {
+    "toggleSidebar": "Toggle sidebar",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "playbackSpeed": "Playback speed",
+    "prevScene": "Previous scene",
+    "nextScene": "Next scene",
+    "pause": "Pause",
+    "play": "Play",
+    "toggleChat": "Toggle chat"
+  },
+  "classroomComplete": {
+    "title": "Cours terminé",
+    "trailLabels": {
+      "slide": "pages",
+      "quiz": "quiz",
+      "interactive": "activités interactives",
+      "pbl": "projets"
+    },
+    "quizScoreLabel": "{{correct}} / {{total}} bonnes réponses",
+    "encouragement": {
+      "high": "Remarquable, vous maîtrisez le sujet.",
+      "mid": "Du bon travail, continuez ainsi.",
+      "low": "Un bon début. Revoyez le cours et retentez."
     }
+  },
+  "proMode": {
+    "attach": "Joindre un support",
+    "mentionCourse": "引用课堂",
+    "loadSkill": "加载 skill",
+    "skillMenuTitle": "选择课程设计技能",
+    "skillsLoading": "正在加载 skill…",
+    "noSkillsAvailable": "暂无可用 skill",
+    "userSkillsGroup": "我的 Skill",
+    "builtinSkillsGroup": "内置 Skill",
+    "skillsLoadFailed": "Skill 加载失败，点击重试",
+    "retrySkills": "重试",
+    "noSkillMatch": "没有匹配“{{query}}”的 Skill",
+    "badgeAria": "Mode Pro",
+    "badgeEnter": "Mode Pro",
+    "badgeExit": "Revenir au mode classique",
+    "launchPlaceholder": "Décrivez l'expérience d'apprentissage que vous souhaitez créer",
+    "launchSend": "Lancer la création",
+    "mentionCourseOrMaterial": "Mentionner une classe ou un document de la base de connaissances"
   },
   "auth": {
     "signIn": "Sign in",
@@ -4236,32 +4272,5 @@
     "offline": "The class backend is offline. New requests will be queued.",
     "queued": "{{count}} request(s) waiting for the class backend.",
     "gpuStarting": "The GPU machine is starting; this can take a few minutes."
-  },
-  "mobileClassroom": {
-    "soundSettings": "Paramètres audio",
-    "playSound": "Activer le son",
-    "materials": "Supports de cours",
-    "classroom": "Classe",
-    "directory": "Sommaire",
-    "lecture": "Notes",
-    "volume": "Volume",
-    "mute": "Muet",
-    "roundtable": "Participants",
-    "captions": "Sous-titres",
-    "controls": "Commandes de lecture",
-    "send": "Envoyer",
-    "join": "Rejoindre",
-    "skip": "Passer",
-    "play": "Lire",
-    "pause": "Pause",
-    "pblDesktop": "L’aperçu n’est pas disponible sur téléphone. Ouvrez ce projet sur un ordinateur pour l’essayer.",
-    "chat": "Discussion",
-    "askTeacher": "Poser une question…",
-    "viewInNotes": "Voir dans les notes",
-    "viewInChat": "Voir dans le chat",
-    "fullSpeech": "Message complet",
-    "me": "Moi",
-    "listening": "À l’écoute",
-    "whiteboardTitle": "Tableau du cours"
   }
 }

@@ -81,6 +81,7 @@ import { assembleRunnerTools, buildRunnerCoursePrompt } from './runner-contract'
 import { buildMaterialTools } from './material-tools';
 import { defaultLocale, supportedLocaleOf, type Locale } from '@/lib/i18n/types';
 import { supportedLocales } from '@/lib/i18n/locales';
+import { recoverConversationTitle } from './conversation-title-task';
 import { startExtractionWatcher, type ExtractionWatcher } from './extraction-watcher';
 import { buildMaterialLibraryTools, type MaterialLibraryChange } from './material-library-tools';
 import { buildRosterTools, ROSTER_TOOLS_PROMPT } from './roster-tools';
@@ -123,7 +124,7 @@ import {
 } from './tool-call-integrity';
 import { getAgentSessionStore, withAgentSessionClaim } from './store';
 import { findDeletedUserSkill } from './user-skills';
-import { listAgentUserMessages, readAgentMessageLog } from './user-messages';
+import { AgentMessageLogReader, listAgentUserMessages } from './user-messages';
 import { subscribeAgentEventWakeup } from './event-notify-bus';
 import { getBackgroundDocumentStore } from './owner-scoped-documents';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
@@ -1664,12 +1665,15 @@ async function executeSession(
     if (deletedSkill)
       installedSkills = installedSkills.filter((skill) => skill.id !== deletedSkill.id);
 
+    // Kept for the whole run: every drain continues from where this read ended
+    // instead of reading the log from its first event again.
+    const messageLog = new AgentMessageLogReader(store, id);
     const {
       messages: loggedMessages,
       detachedSkills,
       openingMessageSeq,
       lastInterruptedReason,
-    } = await readAgentMessageLog(store, id);
+    } = await messageLog.refresh();
     let deliveredThrough = meta.deliveredUserMessageSeq ?? 0;
     // Each durable message's interface language (#1880), filled as the run
     // reads messages; `localeThrough` decides which one is in effect.
@@ -2598,7 +2602,7 @@ async function executeSession(
       // These reads deliberately avoid a shared transaction: a message added
       // between them is left for the next serialized drain, while the lease
       // snapshot prevents steering after ownership has already changed.
-      const all = await listAgentUserMessages(store, id);
+      const { messages: all } = await messageLog.refresh();
       const current = await store.getSession(id);
       if (awaitingLearner()) return 0;
       if (!leaseMatches(current, WORKER_ID, attempt)) {
@@ -3139,6 +3143,7 @@ export function startAgentRunner(
           // Process-local fence in addition to the store's lease exclusion.
           if (ctx.running.has(meta.id)) return true;
           log.info(`claiming ${meta.id} (attempt ${meta.attempt})`);
+          if (!meta.title) recoverConversationTitle(meta.id, meta.ownerId);
           void runSession(ctx, meta).catch((error) => {
             log.error(`runSession ${meta.id} crashed`, error);
             ctx.running.delete(meta.id);

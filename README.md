@@ -41,7 +41,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> | <a href="./README-zh.md">Simplified Chinese</a>
+  <a href="./README.md">English</a> | <a href="./README-zh.md">简体中文</a>
   <br/>
   <a href="https://kelaska.riau.ai/">Live Demo</a> · <a href="#-quick-start">Quick Start</a> · <a href="#lemonade-local-ai">Lemonade</a> · <a href="#funasr-local-asr">FunASR</a> · <a href="#-features">Features</a> · <a href="#-use-cases">Use Cases</a> · <a href="#-agent-workbench-integration">OpenClaw</a>
 </p>
@@ -50,6 +50,7 @@
 
 > _Kelas Kecerdasan Artifisial is built on the open-source [OpenMAIC](https://github.com/THU-MAIC/OpenMAIC) project. The release entries below are the upstream releases the fork tracks._
 
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport fix** — the shared provider transport now limits the decompressed size of provider responses. A patch release on top of 1.7.0 with no configuration, database or API changes; every deployment should upgrade.
 - **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **A redesigned four-stage PBL classroom & runnable programming projects you can generate yourself** — each project milestone now runs in four learner-paced stages (discuss and decide, review the plan, write and test the code, recap with a quiz) with a mentor, a planner and a coder, whiteboard explanations, code highlighting, an avatar-sized assistant and replies you can pause, resume or interrupt; in the Workbench the agent builds runnable programming projects, checks them in an offline sandbox and publishes them once they pass. Also adds local PPTX extraction, ElevenLabs voice cloning, MiniMax-M4 and Xiaomi MiMo Token Plan presets, and per-model image and video checks (read **Breaking Changes** before upgrading).
 - **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): **Workbench attachments, context-limit recovery, per-model video validation & stability fixes** — adds a workbench attachment strip with thumbnails and any-file paste/drop, "Start a new chat" recovery when a conversation hits the context limit, and GLM-5.4 / MiniMax Flash effort controls; removes retired image models and validates Seedance and Kling video options per model (read **Behavior Changes** before upgrading), alongside classroom failure toasts, Pi director loop protection, graceful agent-runtime shutdown, multi-replica PBL sandbox maintenance, and malformed-table rendering fixes.
 - **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion & explanation boards, durable video export queue, and package-only slide rendering** — adds a guided PBL tutor companion with project explanation boards, opt-in PostgreSQL video export queuing (`RENDER_DURABLE_QUEUE`), Token Plan quota visibility, workbench voice dictation, and MiniMax voice management; removes the legacy in-app slide renderers and retires legacy provider environment variables and headers (read **Breaking Changes** before upgrading).
@@ -289,9 +290,79 @@ Keep the server running as a long-running process (a process manager or a
 container): course generation runs inside it and continues after the browser
 leaves the page. Without Docker, run the standalone build under PM2:
 `pm2 startOrReload ecosystem.config.cjs && pm2 save` (see
-[Server install](#server-install-installsh)). See the
+[Server install](#server-install-installsh)).
+
+By default this one process is everything: it serves the web app, runs the
+background workers and serves the Runtime HTTP API that the web app itself uses
+(see [`runtime/README.md`](runtime/README.md)). The API listens on `127.0.0.1`
+and writes its address and a local token to `data/runtime/connection.json`,
+readable by its owner only.
+
+To run the workers and the API in a separate Node process from a source
+checkout, put this in `.env.local` and start `bun run runtime` in a second terminal
+from the same directory:
+
+```bash
+OPENMAIC_RUNTIME_MODE=external
+OPENMAIC_RUNTIME_PORT=4000
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
+OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
+```
+
+Give both processes the same database, persistent `data/` directory, instance
+secret, model configuration, storage settings and feature flags. Keep the
+Runtime running: while it is away, creating and following courses answers 503,
+and works again once it is back. Remove `OPENMAIC_RUNTIME_MODE` to return to one
+process. More in the [deployment guide](packages/docs/content/docs/deployment.en.mdx#the-runtime).
+
+The `openmaic` command line uses the same API to create courses without the web
+app:
+
+```bash
+bun run openmaic serve                                     # runs the runtime, unless one (or the web server) is running
+bun run openmaic generate "Teach photosynthesis" --follow  # in a second terminal
+bun run openmaic runs confirm <id>                         # confirms the outline
+```
+
+A generation goes on in the runtime when the command is closed;
+`bun run openmaic runs follow <id>` shows it again. `bun run openmaic courses` and
+`bun run openmaic folders` list and organize the course library of the
+installation, and `bun run openmaic sessions` talks to the agent of the workbench.
+See [`cli/README.md`](cli/README.md).
+
+Use a process manager or container to keep the server and any separate worker
+running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
 configuration and for upgrading from 1.1.x.
+
+### Windows
+
+The steps above also work on Windows (tested on Windows 11, x64), with these
+differences. The commands are for PowerShell, including the Windows PowerShell
+5.1 that comes with Windows.
+
+- **Copying the examples:** `cp` works in PowerShell. In the Command Prompt use `copy`.
+- **Database:** `bun run db:up` needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
+  Without it, install PostgreSQL 18 yourself and set its `DATABASE_URL` in `.env.local`.
+- **Production build:** put `DATABASE_URL` in `.env.local` instead of in front of
+  the command, and run the two commands one after the other:
+
+  ```powershell
+  bun run build
+  bun run start
+  ```
+
+- **A random key,** where a step says `openssl rand -base64 48`:
+
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+  ```
+
+- **`bun` cannot be loaded because running scripts is disabled:** run the
+  script through `bun.bat`, or set the execution policy for the current process
+  with `Set-ExecutionPolicy -Scope Process Bypass`.
+- **Garbled Chinese when you save or pipe the output of a command:** run
+  `[Console]::OutputEncoding = [Text.Encoding]::UTF8` in that window first.
 
 ### Docker Deployment
 
@@ -696,7 +767,7 @@ If the executables are unavailable, the local extractor is skipped. A configured
 
 ### Optional: MP4 Video Export (Render Service)
 
-The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 22, so it runs in an isolated `render-service` container rather than the app.
+The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
 
 It's opt-in. Start it with the `video-export` compose profile:
 

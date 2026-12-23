@@ -20,6 +20,7 @@ import { ensureLegacyClassroomImportSchema } from '@/lib/persistence/legacy-clas
 import { ensureAuthSchema } from '@/lib/persistence/auth-accounts';
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureWorkspaceModelConfigSchema } from '@/lib/persistence/workspace-model-config';
 import { ensureUserApiKeyStatusSchema } from '@/lib/persistence/user-api-keys';
@@ -108,6 +109,7 @@ async function createServerPersistenceProvider(
       await ensureUserApiKeyStatusSchema(locked);
       await ensureWorkspaceModelConfigSchema(locked);
       await ensureOwnerAgentSchema(locked);
+      await ensureRuntimeCommandSchema(locked);
     });
     const withTransaction = nodePostgresTransaction(queryable);
     const byteStore = configuredLazyAssetByteStore(queryable);

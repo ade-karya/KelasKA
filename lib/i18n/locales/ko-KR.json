@@ -178,6 +178,7 @@
     "videoQueued": "렌더링 대기열에서 대기 중...",
     "videoQueuePosition": "대기열에서 {{position}}번째",
     "videoWarnings": "{{assets}}개의 에셋이 누락되었고 내보내기 보고서에 {{diagnostics}}개의 문제가 있습니다.",
+    "videoSkippedClips": "동영상 {{count}}개를 포함하지 못했습니다. 해당 슬라이드는 정지 화면과 내레이션으로 유지됩니다.",
     "videoMp4Success": "동영상이 렌더링되었습니다",
     "videoServiceUnavailable": "렌더 서비스가 구성되지 않았습니다 — 로컬 렌더링용 프로젝트 ZIP을 다운로드했습니다.",
     "videoResolution": "해상도",
@@ -864,7 +865,11 @@
     "mobileEmpty": "아직 판서가 없습니다",
     "mobileEmptyHint": "선생님이 추가한 풀이, 수식, 도표가 여기에 표시됩니다",
     "zoomIn": "확대",
-    "zoomOut": "축소"
+    "zoomOut": "축소",
+    "copyAllText": "모든 텍스트 복사",
+    "copySuccess": "모든 텍스트가 클립보드에 복사되었습니다",
+    "copyError": "텍스트 복사 실패",
+    "copyEmpty": "복사할 텍스트가 없습니다"
   },
   "quiz": {
     "title": "퀴즈",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "폴더 만들기에 실패했습니다",
     "folderRenameFailed": "폴더 이름 변경에 실패했습니다",
     "folderDeleteFailed": "폴더 삭제에 실패했습니다",
+    "folderCoursesDeleteFailed": "강의 {{total}}개 중 {{deleted}}개를 삭제한 뒤 삭제하지 못한 강의가 있습니다. 폴더와 나머지 강의는 그대로 있습니다.",
     "moveFailed": "강의 이동에 실패했습니다",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "이 폴더가 비어 있습니다",
     "emptyLibraryHint": "아직 강의가 없습니다. 위에서 만들거나 강의를 가져오세요.",
+    "libraryUnavailable": "강의를 불러오지 못했습니다",
+    "libraryRefreshFailed": "강의 목록을 새로 고치지 못했습니다",
     "folderNameEmpty": "폴더 이름은 비워둘 수 없습니다",
     "deleteFolderOnly": "폴더만 삭제",
     "deleteFolderAndCourses": "폴더와 강의 {{count}}개 삭제",
@@ -1557,7 +1565,7 @@
     "asrProvider": "ASR 제공업체",
     "asrLanguage": "인식 언어",
     "browserNativeNote": "브라우저 기본 ASR은 별도 설정이 필요 없으며 완전히 무료입니다",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 호환 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "변환 결과가 없습니다",
     "baseUrlOptional": "Base URL (선택 사항)",
     "defaultValue": "기본값",
-    "voiceMarin": "추천 - 최고 품질",
-    "voiceCedar": "추천 - 최고 품질",
     "voiceAlloy": "중립적, 균형 잡힌",
     "voiceAsh": "안정적, 전문적",
     "voiceBallad": "우아하고 서정적인",
@@ -2638,6 +2644,10 @@
           "description": "이 PDF는 {{pages}}페이지로, 분석 한도인 {{maxPages}}페이지를 초과합니다. 파일을 나누어 업로드하거나 필요한 장만 업로드하세요.",
           "descriptionWithoutCount": "이 PDF는 분석 한도인 {{maxPages}}페이지를 초과합니다. 파일을 나누어 업로드하거나 필요한 장만 업로드하세요.",
           "descriptionWithoutLimit": "이 PDF는 분석 서비스가 처리할 수 있는 페이지 수를 초과합니다. 파일을 나누어 업로드하거나 필요한 장만 업로드하세요."
+        },
+        "too_complex": {
+          "label": "파일이 너무 복잡함",
+          "description": "이 파일을 분석하려면 서버가 허용하는 것보다 많은 메모리나 시간이 필요합니다. 더 작은 파일로 나누거나 관리자에게 분석 서비스 설정을 요청하세요."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "서버를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "수업",

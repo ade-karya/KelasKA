@@ -107,7 +107,7 @@ https://github.com/user-attachments/assets/f4a2f1be-6615-4330-aea1-b86ccf42045e
 
 ### 环境要求
 
-- **Node.js** >= 22.19
+- **Node.js** >= 24
 - **pnpm** >= 10
 - **PostgreSQL** 16——课程保存在服务端。本地开发可用 `pnpm db:up` 在 Docker 中启动一个。
 
@@ -286,6 +286,28 @@ pnpm build && DATABASE_URL=postgres://... pnpm start
 
 请让服务作为常驻进程运行（进程管理器或容器）：课程生成在其中进行，浏览器离开页面后仍会继续。必需配置和从 1.1.x 升级的步骤见[部署指南](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
+### Windows
+
+以上步骤在 Windows 上同样适用（在 Windows 11 x64 上测试过），只有下面几处不同。命令按 PowerShell 写，系统自带的 Windows PowerShell 5.1 也能用。
+
+- **复制示例文件**：PowerShell 里可以直接用 `cp`，命令提示符（cmd）里请用 `copy`。
+- **数据库**：`pnpm db:up` 需要 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)。不想装的话，自行安装 PostgreSQL 16，并在 `.env.local` 里设置对应的 `DATABASE_URL`。
+- **生产环境构建**：把 `DATABASE_URL` 写进 `.env.local`，不要写在命令前面，然后依次执行：
+
+  ```powershell
+  pnpm build
+  pnpm start
+  ```
+
+- **生成随机密钥**：文档中写着 `openssl rand -base64 48` 的地方，改用：
+
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+  ```
+
+- **提示“无法加载文件 pnpm.ps1，因为在此系统上禁止运行脚本”**：把 `pnpm` 换成 `pnpm.cmd`。
+- **保存命令输出或用管道传给别的命令时中文乱码**：先在该窗口执行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`。
+
 ### Docker 部署
 
 ```bash
@@ -341,7 +363,7 @@ docker build \
 ```
 
 这些参数不会加速 Docker Hub 拉取，包括 Dockerfile frontend 和
-`node:22-alpine` 基础镜像。若这些步骤较慢，需要单独配置 Docker daemon 的
+`node:24-alpine` 基础镜像。若这些步骤较慢，需要单独配置 Docker daemon 的
 registry mirror。同一个 BuildKit builder 会在常规缓存清理前跨构建复用 pnpm
 store；缓存只用于提升性能，不是正确完成构建的必要条件。
 
@@ -474,7 +496,7 @@ slots:
 
 ### 可选：MP4 视频导出（渲染服务）
 
-“导出视频”菜单在浏览器内构建一个自包含的 [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) 项目。要把它变成 MP4 需要 Chromium + FFmpeg（Node 22），因此运行在独立的 `render-service` 容器中，而不在应用内。
+“导出视频”菜单在浏览器内构建一个自包含的 [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) 项目。要把它变成 MP4 需要 Chromium + FFmpeg（Node 24），因此运行在独立的 `render-service` 容器中，而不在应用内。
 
 它是可选的，通过 `video-export` compose profile 启动：
 

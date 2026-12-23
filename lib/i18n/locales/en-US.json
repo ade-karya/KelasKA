@@ -178,6 +178,7 @@
     "videoQueued": "Waiting in render queue...",
     "videoQueuePosition": "In queue, position {{position}}",
     "videoWarnings": "{{assets}} asset(s) missing and {{diagnostics}} issue(s) in the export report.",
+    "videoSkippedClips": "{{count}} video clip(s) couldn't be included; those slides keep their still image and narration.",
     "videoMp4Success": "Video rendered",
     "videoServiceUnavailable": "Render service not configured — downloaded the project ZIP for local rendering.",
     "videoResolution": "Resolution",
@@ -864,7 +865,11 @@
     "mobileEmpty": "No board notes yet",
     "mobileEmptyHint": "Derivations, formulas and diagrams the teacher adds will appear here",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "copyAllText": "Copy all text",
+    "copySuccess": "Copied all text to clipboard",
+    "copyError": "Failed to copy text",
+    "copyEmpty": "No text to copy"
   },
   "quiz": {
     "title": "Quiz",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "Failed to create folder",
     "folderRenameFailed": "Failed to rename folder",
     "folderDeleteFailed": "Failed to delete folder",
+    "folderCoursesDeleteFailed": "Deleted {{deleted}} of {{total}} courses, then one could not be deleted. The folder and the remaining courses are still there.",
     "moveFailed": "Failed to move course",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "This folder is empty",
     "emptyLibraryHint": "No courses yet — create one above, or import a course.",
+    "libraryUnavailable": "Couldn't load courses",
+    "libraryRefreshFailed": "Couldn't refresh courses",
     "folderNameEmpty": "Folder name cannot be empty",
     "deleteFolderOnly": "Delete folder only",
     "deleteFolderAndCourses": "Delete folder and {{count}} course",
@@ -1557,7 +1565,7 @@
     "asrProvider": "ASR Provider",
     "asrLanguage": "Recognition Language",
     "browserNativeNote": "Browser Native ASR requires no configuration and is completely free",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI-compatible TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "No transcription result",
     "baseUrlOptional": "Base URL (Optional)",
     "defaultValue": "Default",
-    "voiceMarin": "Recommended - Best Quality",
-    "voiceCedar": "Recommended - Best Quality",
     "voiceAlloy": "Neutral, Balanced",
     "voiceAsh": "Steady, Professional",
     "voiceBallad": "Elegant, Lyrical",
@@ -2638,6 +2644,10 @@
           "description": "This PDF has {{pages}} pages, more than the {{maxPages}}-page parsing limit. Split it and upload the parts, or upload only the chapters you need.",
           "descriptionWithoutCount": "This PDF is over the {{maxPages}}-page parsing limit. Split it and upload the parts, or upload only the chapters you need.",
           "descriptionWithoutLimit": "This PDF has more pages than the parsing service accepts. Split it and upload the parts, or upload only the chapters you need."
+        },
+        "too_complex": {
+          "label": "File too complex",
+          "description": "Parsing this file takes more memory or time than the server allows. Split it into smaller files, or ask your administrator to configure a parsing service."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "Already referenced",
       "remove": "Remove {{name}}",
       "pillHint": "This message references {{name}}",
-      "notAccepted": "The server is temporarily unavailable. Please try again shortly.",
       "reference": "Reference {{name}}",
       "capped": "Showing the first {{count}} — keep typing to narrow it down",
       "classrooms": "Classrooms",

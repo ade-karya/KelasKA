@@ -178,6 +178,7 @@
     "videoQueued": "En espera en la cola de renderizado...",
     "videoQueuePosition": "En la cola, posición {{position}}",
     "videoWarnings": "{{assets}} recurso(s) faltante(s) y {{diagnostics}} problema(s) en el reporte de exportación.",
+    "videoSkippedClips": "No se pudieron incluir {{count}} clip(s) de video; esas diapositivas conservan su imagen fija y narración.",
     "videoMp4Success": "Video renderizado",
     "videoServiceUnavailable": "Servicio de renderizado no configurado — se descargó el ZIP del proyecto para renderizar en tu equipo.",
     "videoResolution": "Resolución",
@@ -864,7 +865,11 @@
     "mobileEmpty": "Aún no hay notas en el pizarrón",
     "mobileEmptyHint": "Las deducciones, fórmulas y diagramas que agregue el docente aparecerán aquí",
     "zoomIn": "Acercar",
-    "zoomOut": "Alejar"
+    "zoomOut": "Alejar",
+    "copyAllText": "Copiar todo el texto",
+    "copySuccess": "Todo el texto copiado al portapapeles",
+    "copyError": "Error al copiar el texto",
+    "copyEmpty": "No hay texto para copiar"
   },
   "quiz": {
     "title": "Cuestionario",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "Error al crear la carpeta",
     "folderRenameFailed": "Error al renombrar la carpeta",
     "folderDeleteFailed": "Error al eliminar la carpeta",
+    "folderCoursesDeleteFailed": "Se eliminaron {{deleted}} de {{total}} cursos y luego uno no se pudo eliminar. La carpeta y los demás cursos siguen ahí.",
     "moveFailed": "Error al mover el curso",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "Esta carpeta está vacía",
     "emptyLibraryHint": "Aún no hay cursos — crea uno arriba o importa un curso.",
+    "libraryUnavailable": "No se pudieron cargar los cursos",
+    "libraryRefreshFailed": "No se pudieron actualizar los cursos",
     "folderNameEmpty": "El nombre de la carpeta no puede estar vacío",
     "deleteFolderOnly": "Solo eliminar carpeta",
     "deleteFolderAndCourses": "Eliminar carpeta y {{count}} curso",
@@ -1557,7 +1565,7 @@
     "asrProvider": "Proveedor ASR",
     "asrLanguage": "Idioma de reconocimiento",
     "browserNativeNote": "El ASR nativo del navegador no requiere configuración y es totalmente gratuito",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS compatible con OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "Sin resultado de transcripción",
     "baseUrlOptional": "URL base (opcional)",
     "defaultValue": "Predeterminado",
-    "voiceMarin": "Recomendada - mejor calidad",
-    "voiceCedar": "Recomendada - mejor calidad",
     "voiceAlloy": "Neutral, equilibrada",
     "voiceAsh": "Firme, profesional",
     "voiceBallad": "Elegante, lírica",
@@ -2638,6 +2644,10 @@
           "description": "Este PDF tiene {{pages}} páginas y supera el límite de análisis de {{maxPages}} páginas. Divídelo antes de subirlo o sube solo los capítulos que necesites.",
           "descriptionWithoutCount": "Este PDF supera el límite de análisis de {{maxPages}} páginas. Divídelo antes de subirlo o sube solo los capítulos que necesites.",
           "descriptionWithoutLimit": "Este PDF tiene más páginas de las que acepta el servicio de análisis. Divídelo antes de subirlo o sube solo los capítulos que necesites."
+        },
+        "too_complex": {
+          "label": "Archivo demasiado complejo",
+          "description": "Analizar este archivo requiere más memoria o tiempo de lo que permite el servidor. Divídelo en archivos más pequeños o pide a tu administrador que configure un servicio de análisis."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "El servidor no está disponible temporalmente. Vuelve a intentarlo en un momento.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Aulas",

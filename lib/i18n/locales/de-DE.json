@@ -178,6 +178,7 @@
     "videoQueued": "Warte in der Rendering-Warteschlange...",
     "videoQueuePosition": "In der Warteschlange, Position {{position}}",
     "videoWarnings": "Exportbericht — fehlende Ressourcen: {{assets}}, Probleme: {{diagnostics}}.",
+    "videoSkippedClips": "Nicht enthaltene Videoclips: {{count}}. Die betroffenen Folien behalten Standbild und Sprechtext.",
     "videoMp4Success": "Video gerendert",
     "videoServiceUnavailable": "Renderdienst nicht konfiguriert — das Projekt-ZIP wurde zum lokalen Rendern heruntergeladen.",
     "videoResolution": "Auflösung",
@@ -864,7 +865,11 @@
     "mobileEmpty": "Noch kein Tafelanschrieb",
     "mobileEmptyHint": "Herleitungen, Formeln und Skizzen der Lehrkraft erscheinen hier",
     "zoomIn": "Vergrößern",
-    "zoomOut": "Verkleinern"
+    "zoomOut": "Verkleinern",
+    "copyAllText": "Gesamten Text kopieren",
+    "copySuccess": "Gesamter Text in Zwischenablage kopiert",
+    "copyError": "Text konnte nicht kopiert werden",
+    "copyEmpty": "Kein Text zum Kopieren vorhanden"
   },
   "quiz": {
     "title": "Quiz",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "Ordner konnte nicht erstellt werden",
     "folderRenameFailed": "Ordner konnte nicht umbenannt werden",
     "folderDeleteFailed": "Ordner konnte nicht gelöscht werden",
+    "folderCoursesDeleteFailed": "{{deleted}} von {{total}} Kursen gelöscht, dann konnte einer nicht gelöscht werden. Der Ordner und die übrigen Kurse sind noch vorhanden.",
     "moveFailed": "Kurs konnte nicht verschoben werden",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "Dieser Ordner ist leer",
     "emptyLibraryHint": "Noch keine Kurse — erstelle oben einen oder importiere einen Kurs.",
+    "libraryUnavailable": "Kurse konnten nicht geladen werden",
+    "libraryRefreshFailed": "Kurse konnten nicht aktualisiert werden",
     "folderNameEmpty": "Der Ordnername darf nicht leer sein",
     "deleteFolderOnly": "Nur Ordner löschen",
     "deleteFolderAndCourses": "Ordner und {{count}} Kurs löschen",
@@ -1557,7 +1565,7 @@
     "asrProvider": "ASR-Anbieter",
     "asrLanguage": "Erkennungssprache",
     "browserNativeNote": "Browserintegrierte ASR erfordert keine Konfiguration und ist vollständig kostenlos",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI-kompatibles TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "Kein Transkriptionsergebnis",
     "baseUrlOptional": "Basis-URL (optional)",
     "defaultValue": "Standard",
-    "voiceMarin": "Empfohlen – Beste Qualität",
-    "voiceCedar": "Empfohlen – Beste Qualität",
     "voiceAlloy": "Neutral, ausgewogen",
     "voiceAsh": "Ruhig, professionell",
     "voiceBallad": "Elegant, lyrisch",
@@ -2638,6 +2644,10 @@
           "description": "Dieses PDF hat {{pages}} Seiten und überschreitet das Analyselimit von {{maxPages}} Seiten. Teilen Sie es auf und laden Sie die Teile hoch, oder laden Sie nur die benötigten Kapitel hoch.",
           "descriptionWithoutCount": "Dieses PDF überschreitet das Analyselimit von {{maxPages}} Seiten. Teilen Sie es auf und laden Sie die Teile hoch, oder laden Sie nur die benötigten Kapitel hoch.",
           "descriptionWithoutLimit": "Dieses PDF hat mehr Seiten, als der Analysedienst verarbeitet. Teilen Sie es auf und laden Sie die Teile hoch, oder laden Sie nur die benötigten Kapitel hoch."
+        },
+        "too_complex": {
+          "label": "Datei zu komplex",
+          "description": "Das Auswerten dieser Datei benötigt mehr Speicher oder Zeit, als der Server zulässt. Teilen Sie sie in kleinere Dateien auf oder bitten Sie Ihren Administrator, einen Auswertungsdienst einzurichten."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Der Server ist vorübergehend nicht verfügbar. Bitte versuche es gleich noch einmal.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Kursräume",

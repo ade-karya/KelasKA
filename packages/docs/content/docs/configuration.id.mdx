@@ -622,7 +622,7 @@ Impor PPTX masih eksperimental, dan output hasil penguraiannya belum sepenuhnya 
 
 ### Peluncuran SDK Exporter
 
-`OPENMAIC_ENABLE_EXPORTER_SDK` adalah flag runtime server yang default-nya mati. Setel ke `true` atau `1` pada instance yang harus memakai `@openmaic/exporter` untuk ekspor PPTX, Resource Pack, HTML mandiri, dan ZIP kelas. Untuk rollback, hapus flag itu atau setel ke `false` untuk memakai jalur ekspor asli aplikasi.
+Aplikasi memakai `@openmaic/exporter` secara bawaan untuk ekspor PPTX, Resource Pack, HTML mandiri, ZIP HTML offline, dan ZIP kelas. Untuk kembali ke eksportir asli, setel variabel runtime server `OPENMAIC_ENABLE_EXPORTER_SDK=false` atau `0`. Hapus atau setel `true` atau `1` untuk memakai SDK lagi.
 
 Restart instance aplikasi dan segarkan halaman untuk menerapkan salah satu perubahan. Build yang sama dapat berjalan dengan salah satu pengaturan. Untuk Docker Compose, setel variabel di `.env.local` dan terapkan dengan `docker compose up -d --force-recreate openmaic`.
 

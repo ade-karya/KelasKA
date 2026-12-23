@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => ({
   requestFullFetch: vi.fn(),
   updateSessions: vi.fn(),
   updateSessionTitle: vi.fn(),
-  renameWorkbenchSession: vi.fn(),
+  renameSession: vi.fn(),
   toastError: vi.fn(),
   classroomMounts: 0,
   classroomProps: null as Record<string, unknown> | null,
@@ -58,7 +58,6 @@ const mocks = vi.hoisted(() => ({
   },
   ownerClient: null as null | {
     emitSessionStatus: (sessionId: string) => void;
-    emitSessionTitle: (sessionId: string, title: string | null) => void;
     reconcileSessions: (rows: readonly MockSessionRow[]) => void;
   },
   unconfirmedSessionTitles: new Map<string, string | null>(),
@@ -129,7 +128,13 @@ vi.mock('@/lib/workbench/session-store', async (importOriginal) => {
       (selector: (value: Record<string, unknown>) => unknown) => selector(state()),
       { getState: state },
     ),
-    renameWorkbenchSession: mocks.renameWorkbenchSession,
+  };
+});
+vi.mock('@/lib/workbench/session-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/workbench/session-client')>();
+  return {
+    ...actual,
+    workbenchSessions: { ...actual.workbenchSessions, renameSession: mocks.renameSession },
   };
 });
 vi.mock('@/lib/store/stage', () => ({
@@ -160,7 +165,6 @@ vi.mock('@/lib/workbench/owner-session-client', () => ({
     constructor(
       private readonly options: {
         onSessions: (rows: readonly MockSessionRow[], source?: 'incremental' | 'snapshot') => void;
-        onSessionTitle?: (sessionId: string, title: string | null) => void;
         onState: (state: 'loading' | 'ready' | 'error') => void;
       },
     ) {}
@@ -198,14 +202,6 @@ vi.mock('@/lib/workbench/owner-session-client', () => ({
     emitSessionStatus(sessionId: string) {
       this.sessions = this.sessions.map((session) =>
         session.id === sessionId ? { ...session, status: 'succeeded' as const } : session,
-      );
-      this.options.onSessions(this.sessions);
-    }
-    emitSessionTitle(sessionId: string, title: string | null) {
-      if (this.titleMutations.has(sessionId)) return;
-      this.options.onSessionTitle?.(sessionId, title);
-      this.sessions = this.sessions.map((session) =>
-        session.id === sessionId ? { ...session, title } : session,
       );
       this.options.onSessions(this.sessions);
     }
@@ -274,8 +270,14 @@ vi.mock('@/components/workbench/workspace/MaterialLibraryPage', () => ({
 }));
 vi.mock('@/components/workbench/workspace/ResizeHandle', () => ({ ResizeHandle: () => null }));
 
+import { Images, Plus } from 'lucide-react';
+import {
+  WorkbenchShellExtensionsProvider,
+  type WorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 import { WorkspaceShell } from '@/components/workbench/workspace/WorkspaceShell';
 import { COURSE_TABS_STORAGE_KEY } from '@/lib/workbench/workspace-course-tabs';
+import { runtimeRefusal, sessionReceipt } from '../helpers/session-command-answers';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -346,7 +348,7 @@ beforeEach(() => {
   mocks.requestFullFetch.mockClear();
   mocks.updateSessions.mockClear();
   mocks.updateSessionTitle.mockClear();
-  mocks.renameWorkbenchSession.mockReset();
+  mocks.renameSession.mockReset();
   mocks.toastError.mockReset();
   mocks.setSessionTitle.mockReset();
   mocks.setSessionTitle.mockImplementation((title: string | null) => {
@@ -356,7 +358,6 @@ beforeEach(() => {
   mocks.startFirstMessage.mockResolvedValue({
     sessionId: 'session-new',
     elementRefsAccepted: true,
-    courseRefsAccepted: true,
   });
   vi.stubGlobal(
     'fetch',
@@ -437,6 +438,82 @@ const chatWith = async (id: string) => {
     }),
   );
 };
+
+describe('registered home and launch pages', () => {
+  const host: WorkbenchShellExtensions = {
+    homeView: 'gallery',
+    newSessionView: 'compose',
+    navItems: [
+      {
+        id: 'gallery',
+        label: 'Gallery',
+        icon: Images,
+        render: ({ openView }) =>
+          createElement('button', { onClick: () => openView('compose') }, 'Browse'),
+      },
+      {
+        id: 'compose',
+        label: 'Compose',
+        icon: Plus,
+        render: ({ materialSeed }) =>
+          createElement('main', null, materialSeed?.material.name ?? 'Start here'),
+      },
+    ],
+  };
+
+  const mount = () =>
+    render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: host },
+        createElement(WorkspaceShell),
+      ),
+    );
+  it('routes home, launch, shortcuts and source handovers without mounting a second composer', async () => {
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await mount();
+    expect(mocks.homeProps).toBeNull();
+    expect(mocks.railProps!.onOpenGuide).toBeUndefined();
+    const page = (id: string) =>
+      container!.querySelector('[data-testid="workspace-host-view-' + id + '"]');
+    expect(page('gallery')?.textContent).toBe('Browse');
+    await act(async () => page('gallery')!.querySelector('button')!.click());
+    expect(page('compose')?.textContent).toBe('Start here');
+    await act(async () => (mocks.railProps!.onGoHome as () => void)());
+    expect(page('gallery')).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }));
+    });
+    expect(page('compose')).not.toBeNull();
+    await chatWith('A');
+    expect(page('compose')?.textContent).toBe('A.pdf');
+    expect(mocks.homeProps).toBeNull();
+  });
+
+  it('keeps the standard composer accessible if the configured creation page is absent', async () => {
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: { ...host, newSessionView: 'missing' } },
+        createElement(WorkspaceShell),
+      ),
+    );
+    expect(mocks.homeProps).not.toBeNull();
+    expect(mocks.railProps!.onOpenGuide).toBeTypeOf('function');
+  });
+
+  it('keeps classroom edits and their attachments in the conversation beside the open course', async () => {
+    serve();
+    await mount();
+    await chatWith('B');
+    expect(container!.textContent).toContain('B.pdf');
+    expect(container!.textContent).not.toContain('Start here');
+    expect(mocks.classroomMounts).toBe(1);
+  });
+});
 
 describe('chat with this material, twice beside a classroom', () => {
   it('starts the second conversation clean: only its own source, no earlier text', async () => {
@@ -522,12 +599,7 @@ describe('a home conversation created while the knowledge base was opened', () =
       container!.querySelector<HTMLButtonElement>('[data-testid="pro-launch-start"]')!.click(),
     );
     expect(fetchCalls.filter((call) => call.method === 'POST')).toHaveLength(1);
-    return () =>
-      act(async () =>
-        created.resolve(
-          Response.json({ id: 'session-created', stageId: 'stage-created', status: 'queued' }),
-        ),
-      );
+    return () => act(async () => created.resolve(sessionReceipt('session-created')));
   }
 
   it('opens the conversation when the composer is still there', async () => {
@@ -589,14 +661,14 @@ describe('Escapes on the knowledge base page', () => {
   });
 
   it('stop the run on screen, as before', async () => {
-    serve(async () => new Response(null, { status: 202 }));
+    serve(async () => sessionReceipt('ses-live'));
     await render();
     await doubleEscape();
-    expect(cancels()).toEqual([{ url: '/api/agent/sessions/ses-live/cancel', method: 'POST' }]);
+    expect(cancels()).toEqual([{ url: '/api/v1/sessions/ses-live/cancel', method: 'POST' }]);
   });
 
   it('never stop the run the page covers', async () => {
-    serve(async () => new Response(null, { status: 202 }));
+    serve(async () => sessionReceipt('ses-live'));
     await render();
     await openLibrary();
     await doubleEscape();
@@ -605,11 +677,10 @@ describe('Escapes on the knowledge base page', () => {
 });
 
 describe('a draft message still on its way when the next hand-over arrives', () => {
-  type Started = { sessionId: string; elementRefsAccepted: boolean; courseRefsAccepted: boolean };
+  type Started = { sessionId: string; elementRefsAccepted: boolean };
   const started = (sessionId: string): Started => ({
     sessionId,
     elementRefsAccepted: true,
-    courseRefsAccepted: true,
   });
   const textarea = () => container!.querySelector<HTMLElement>(COMPOSER_INPUT)!;
   const sendButton = () =>
@@ -736,11 +807,7 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     mocks.routerPush.mockClear();
     mocks.routerReplace.mockClear();
 
-    await act(async () =>
-      created.resolve(
-        Response.json({ id: 'session-A', stageId: 'stage-created', status: 'queued' }),
-      ),
-    );
+    await act(async () => created.resolve(sessionReceipt('session-A')));
     expect([...mocks.routerPush.mock.calls, ...mocks.routerReplace.mock.calls]).toEqual([]);
     expect(container!.textContent).toContain('B.pdf');
     expect(composerText(textarea())).toBe('');
@@ -748,7 +815,7 @@ describe('a draft message still on its way when the next hand-over arrives', () 
 });
 
 describe('a request still on its way when the teacher switches conversation', () => {
-  type Started = { sessionId: string; elementRefsAccepted: boolean; courseRefsAccepted: boolean };
+  type Started = { sessionId: string; elementRefsAccepted: boolean };
   type StartInput = {
     text: string;
     materials: { materialId: string }[];
@@ -757,7 +824,6 @@ describe('a request still on its way when the teacher switches conversation', ()
   const started = (sessionId: string): Started => ({
     sessionId,
     elementRefsAccepted: true,
-    courseRefsAccepted: true,
   });
   const textarea = () => container!.querySelector<HTMLElement>(COMPOSER_INPUT)!;
   const sendButton = () =>
@@ -795,8 +861,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await followPanes();
     expect(mocks.store.sessionId).toBe('session-B');
   };
-  const sentToB = () =>
-    fetchCalls.filter((call) => call.url === '/api/agent/sessions/session-B/messages');
+  const sentToB = () => fetchCalls.filter((call) => call.url === '/api/v1/sessions/session-B/send');
 
   let uploads: Map<string, ReturnType<typeof deferred<Response>>>;
   let messageBodies: { url: string; body: { text?: string; materialIds?: string[] } }[];
@@ -828,13 +893,13 @@ describe('a request still on its way when the teacher switches conversation', ()
         cancelAnswers.push(answer);
         return answer.promise;
       }
-      if (url.endsWith('/messages')) {
+      if (url.endsWith('/send')) {
         messageBodies.push({ url, body: JSON.parse(String(init?.body)) });
         const answer = deferred<Response>();
         messageAnswers.push(answer);
         return answer.promise;
       }
-      return new Response(null, { status: 202 });
+      return sessionReceipt('session-S');
     });
     // The library B's document is picked from.
     const served = globalThis.fetch;
@@ -931,23 +996,6 @@ describe('a request still on its way when the teacher switches conversation', ()
     await sendInB();
   });
 
-  it('the same once the session exists and only the first message is still on its way', async () => {
-    const sendingA = deferred<Started>();
-    await sendAboutA((input) => {
-      input.onCreated?.('session-A');
-      return sendingA.promise;
-    });
-    await openB();
-    await draftInB();
-
-    await act(async () => sendingA.resolve(started('session-A')));
-    await followPanes();
-    expect(attachedTo('session-A')).toBe(false);
-    expect(composerText(textarea())).toBe(B_DRAFT);
-    expect(container!.textContent).toContain('b-notes.pdf');
-    await sendInB();
-  });
-
   it('a late failure is reported but never refills B', async () => {
     const sendingA = deferred<Started>();
     await sendAboutA(() => sendingA.promise);
@@ -991,15 +1039,13 @@ describe('a request still on its way when the teacher switches conversation', ()
     await render();
     await type(textarea(), 'About S');
     await send();
-    expect(messageBodies.map((call) => call.url)).toEqual([
-      '/api/agent/sessions/session-S/messages',
-    ]);
+    expect(messageBodies.map((call) => call.url)).toEqual(['/api/v1/sessions/session-S/send']);
     await openB();
     expect(stopButton()).toBeNull();
     await type(textarea(), 'Typing in B');
 
     await act(async () =>
-      messageAnswers[0].resolve(Response.json({ error: 'send S failed' }, { status: 500 })),
+      messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
     expect(mocks.toastError).toHaveBeenCalledWith('send S failed');
     expect(composerText(textarea())).toBe('Typing in B');
@@ -1011,9 +1057,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await render();
     await type(textarea(), 'About S');
     await send();
-    expect(messageBodies.map((call) => call.url)).toEqual([
-      '/api/agent/sessions/session-S/messages',
-    ]);
+    expect(messageBodies.map((call) => call.url)).toEqual(['/api/v1/sessions/session-S/send']);
     // The pane moves to B at once; the store still holds S.
     mocks.attach.mockImplementation(() => {});
     await act(async () => (mocks.railProps!.onOpenSession as (id: string) => void)('session-B'));
@@ -1021,7 +1065,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(stopButton()).toBeNull();
 
     await act(async () =>
-      messageAnswers[0].resolve(Response.json({ error: 'send S failed' }, { status: 500 })),
+      messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
     expect(mocks.toastError).toHaveBeenCalledWith('send S failed');
     expect(composerText(textarea())).toBe('');
@@ -1051,9 +1095,7 @@ describe('a request still on its way when the teacher switches conversation', ()
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
       );
     });
-    expect(messageBodies.map((call) => call.url)).toEqual([
-      '/api/agent/sessions/session-S/messages',
-    ]);
+    expect(messageBodies.map((call) => call.url)).toEqual(['/api/v1/sessions/session-S/send']);
     expect(composerText(textarea())).toBe('For B');
 
     // B attaches: the same draft now goes to B.
@@ -1062,8 +1104,8 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(sendButton()!.disabled).toBe(false);
     await send();
     expect(messageBodies.map((call) => call.url)).toEqual([
-      '/api/agent/sessions/session-S/messages',
-      '/api/agent/sessions/session-B/messages',
+      '/api/v1/sessions/session-S/send',
+      '/api/v1/sessions/session-B/send',
     ]);
     expect(messageBodies.at(-1)!.body.text).toBe('For B');
   });
@@ -1199,16 +1241,14 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       container!.querySelector<HTMLButtonElement>('[data-testid="workbench-stop"]')!.click(),
     );
-    expect(fetchCalls.some((call) => call.url === '/api/agent/sessions/session-S/cancel')).toBe(
-      true,
-    );
+    expect(fetchCalls.some((call) => call.url === '/api/v1/sessions/session-S/cancel')).toBe(true);
     expect(stopButton()!.hasAttribute('disabled')).toBe(true);
 
     // B is running too: its STOP is its own, pressable at once.
     await openB();
     expect(stopButton()!.hasAttribute('disabled')).toBe(false);
 
-    await act(async () => cancelAnswers[0].resolve(new Response(null, { status: 202 })));
+    await act(async () => cancelAnswers[0].resolve(sessionReceipt('session-S')));
     expect(stopButton()!.hasAttribute('disabled')).toBe(false);
     expect(stopButton()!.getAttribute('data-stopping')).toBeNull();
   });
@@ -1267,7 +1307,7 @@ describe('an empty conversation opened for a course', () => {
 
     expect(sentWith()).toMatchObject({
       text: '@stage-1 name make page 2 simpler',
-      stageId: 'stage-1',
+      courseId: 'stage-1',
       courseRefs: [expect.objectContaining({ stageId: 'stage-1' })],
     });
   });
@@ -1280,7 +1320,7 @@ describe('an empty conversation opened for a course', () => {
 
     const sent = sentWith();
     expect(sent.text).toBe('a lesson about tides');
-    expect(sent).not.toHaveProperty('stageId');
+    expect(sent).not.toHaveProperty('courseId');
     expect(sent.courseRefs).toEqual([]);
   });
 
@@ -1319,7 +1359,7 @@ describe('an empty conversation opened for a course', () => {
     );
     expect(composerText(textarea())).toBe('@stage-2 name compare');
     await send();
-    expect(sentWith()).toMatchObject({ stageId: 'stage-2' });
+    expect(sentWith()).toMatchObject({ courseId: 'stage-2' });
   });
 
   it('New chat names no course', async () => {
@@ -1335,7 +1375,6 @@ describe('an empty conversation opened for a course', () => {
         return {
           sessionId: 'session-new',
           elementRefsAccepted: true,
-          courseRefsAccepted: true,
         };
       },
     );

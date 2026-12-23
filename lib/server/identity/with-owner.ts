@@ -3,6 +3,7 @@ import { LEGACY_IMPORT_HEADER } from '@/lib/persistence/legacy-import-bindings';
 
 import { apiKeyGateResponse } from '@/lib/server/auth/api-key-gate';
 
+import { anonymousCookieOfAnother } from './anonymous-cookie';
 import { resolveRequestOwner } from './resolve';
 import { resolveResponseSetCookies } from './set-cookie';
 import type { OwnerAuthRequest, OwnerPrincipal } from './types';
@@ -198,8 +199,10 @@ export async function withRequestOwner(
   const { principal, responseHeaders } = resolution;
   try {
     // A response that clears the anonymous cookie (a claim, a retired owner)
-    // must not also renew it, whatever order the handler merged them in.
-    return resolveResponseSetCookies(await handler(principal, responseHeaders));
+    // must not also renew it, whatever order the handler merged them in, nor
+    // clear one that names another identity than the retired one.
+    const answer = await handler(principal, responseHeaders);
+    return resolveResponseSetCookies(answer, anonymousCookieOfAnother(req.headers, principal));
   } catch (error) {
     const authorization = modelAuthorizationResponse(error);
     if (authorization) {

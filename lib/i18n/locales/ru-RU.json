@@ -178,6 +178,7 @@
     "videoQueued": "Ожидание в очереди рендеринга...",
     "videoQueuePosition": "В очереди, позиция {{position}}",
     "videoWarnings": "Отсутствует ресурсов: {{assets}}; проблем в отчёте об экспорте: {{diagnostics}}.",
+    "videoSkippedClips": "Не удалось включить видеоклипы: {{count}}. На этих слайдах остаются статичное изображение и озвучка.",
     "videoMp4Success": "Видео отрендерено",
     "videoServiceUnavailable": "Сервис рендеринга не настроен — ZIP проекта загружен для локального рендеринга.",
     "videoResolution": "Разрешение",
@@ -864,7 +865,11 @@
     "mobileEmpty": "На доске пока ничего нет",
     "mobileEmptyHint": "Здесь появятся выводы, формулы и схемы, которые добавит преподаватель",
     "zoomIn": "Увеличить",
-    "zoomOut": "Уменьшить"
+    "zoomOut": "Уменьшить",
+    "copyAllText": "Копировать весь текст",
+    "copySuccess": "Весь текст скопирован в буфер обмена",
+    "copyError": "Не удалось скопировать текст",
+    "copyEmpty": "Нет текста для копирования"
   },
   "quiz": {
     "title": "Тест",
@@ -1193,11 +1198,14 @@
     "folderCreateFailed": "Не удалось создать папку",
     "folderRenameFailed": "Не удалось переименовать папку",
     "folderDeleteFailed": "Не удалось удалить папку",
+    "folderCoursesDeleteFailed": "Удалено курсов: {{deleted}} из {{total}}, затем один курс удалить не удалось. Папка и остальные курсы сохранены.",
     "moveFailed": "Не удалось переместить курс",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "Эта папка пуста",
     "emptyLibraryHint": "Курсов пока нет — создайте выше или импортируйте курс.",
+    "libraryUnavailable": "Не удалось загрузить курсы",
+    "libraryRefreshFailed": "Не удалось обновить список курсов",
     "folderNameEmpty": "Название папки не может быть пустым",
     "deleteFolderOnly": "Удалить только папку",
     "deleteFolderAndCourses": "Удалить папку и {{count}} курс",
@@ -1557,7 +1565,7 @@
     "asrProvider": "Провайдер ASR",
     "asrLanguage": "Язык распознавания",
     "browserNativeNote": "Встроенный ASR браузера не требует настройки и полностью бесплатен",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS, совместимый с OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1670,8 +1678,6 @@
     "noTranscriptionResult": "Нет результата транскрибирования",
     "baseUrlOptional": "Base URL (необязательно)",
     "defaultValue": "По умолчанию",
-    "voiceMarin": "Рекомендуется — лучшее качество",
-    "voiceCedar": "Рекомендуется — лучшее качество",
     "voiceAlloy": "Нейтральный, сбалансированный",
     "voiceAsh": "Спокойный, профессиональный",
     "voiceBallad": "Элегантный, лиричный",
@@ -2638,6 +2644,10 @@
           "description": "В этом PDF {{pages}} стр. — больше лимита обработки в {{maxPages}} стр. Разделите файл и загрузите части или загрузите только нужные главы.",
           "descriptionWithoutCount": "Этот PDF превышает лимит обработки в {{maxPages}} стр. Разделите файл и загрузите части или загрузите только нужные главы.",
           "descriptionWithoutLimit": "В этом PDF больше страниц, чем принимает сервис обработки. Разделите файл и загрузите части или загрузите только нужные главы."
+        },
+        "too_complex": {
+          "label": "Файл слишком сложный",
+          "description": "Для обработки этого файла нужно больше памяти или времени, чем допускает сервер. Разделите его на файлы меньшего размера или попросите администратора настроить сервис обработки."
         }
       },
       "status": {
@@ -2749,7 +2759,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Сервер временно недоступен. Повторите попытку чуть позже.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Кабинеты",
