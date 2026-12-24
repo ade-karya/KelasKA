@@ -1,19 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import {
   isSameOriginJsonRequest,
   isSecureRequest,
   readRawBody,
   sendApiError,
-  sendApiSuccess,
   sendJson,
   sendMethodNotAllowed,
 } from '../_lib/http.js';
-import { createAccessToken } from '../../lib/server/access-token.js';
-import { ACCESS_TOKEN_MAX_AGE_SECONDS } from '../../lib/server/access-token-shared.js';
 
 export const config = { api: { bodyParser: false } };
+
+const ACCESS_TOKEN_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -27,7 +26,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   const accessCode = process.env.ACCESS_CODE?.trim();
   if (!accessCode) {
-    sendApiSuccess(res, { valid: true });
+    sendJson(res, 200, { success: true, valid: true });
     return;
   }
 
@@ -60,7 +59,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const token = createAccessToken(accessCode);
+  const timestamp = Date.now().toString();
+  const signature = createHmac('sha256', accessCode).update(timestamp).digest('hex');
+  const token = `${timestamp}.${signature}`;
   const secure = isSecureRequest(req, process.env);
   const attributes = [
     `openmaic_access=${encodeURIComponent(token)}`,
