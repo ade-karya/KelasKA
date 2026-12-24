@@ -71,6 +71,7 @@ import {
   teachingTurn,
   withTeachingRequest,
 } from '@/lib/server/pbl-v3/runner-tools';
+import { fourStageStudyProject } from '@/lib/server/pbl-v3/project-package';
 import { digest, filesFingerprint, stageKey } from '@/lib/server/pbl-v3/runtime';
 import { stageArtifactOnDisk, type ProduceStage } from '@/lib/server/pbl-v3/stage-artifact';
 import type { RoleBinding, Study } from '@/lib/server/pbl-v3/store';
@@ -384,6 +385,58 @@ const live = (facts: Record<string, unknown>) =>
   JSON.stringify({ stageKey: 'greeting:2', ...facts });
 
 describe('the request a teaching turn sends', () => {
+  it('budgets rendered headings, link labels, diagram descriptions and visible code across a tool call', async () => {
+    const markdown = [
+      '## 两条路径',
+      '查看[计划](#pbl-file=PLAN.md)：**先检查**。',
+      '```mermaid\nflowchart LR\naccDescr: 检查之后保存\nA --> B\n```',
+      '```python\nsave(item)\n```',
+    ].join('\n\n');
+    const plain = '两条路径\n\n查看计划：先检查。\n\n检查之后保存\n\nsave(item)';
+    const stream = vi.fn<StreamFn>();
+    const send = withTeachingRequest(
+      stream,
+      window({ replyLength: { target: 80, ceiling: 120 } }),
+      () => '',
+    );
+    for (const text of [markdown, plain]) {
+      await send(model, {
+        messages: [user('question'), call('read_file', 'file', text), result('read_file')],
+      });
+    }
+    const tails = stream.mock.calls.map(([, request]) => requestStateTail(request));
+    expect(tails[0]).toEqual(tails[1]);
+    expect(tails[0]).toContain('93 remaining');
+  });
+
+  it('counts learner-facing prose once across tools, retry and continuation; a fresh question starts over', async () => {
+    const history = window({
+      replyLength: { target: 80, ceiling: 120 },
+      interruptedReply: { text: ['看[计划](pbl-file:PLAN.md)', '旧句'], tools: [] },
+      deliveredReply: '续句',
+    });
+    const stream = vi.fn<StreamFn>();
+    const send = withTeachingRequest(stream, history, () => '');
+    const context: Context = {
+      messages: [
+        user('earlier'),
+        say('前'.repeat(120)),
+        user('question'),
+        call('read_file', 'file', '看[计划](pbl-file:PLAN.md)'),
+        result('read_file'),
+        assistant([{ type: 'thinking', thinking: 'unseen'.repeat(200) }]),
+      ],
+    };
+    await send(model, context);
+    expect(requestStateTail(stream.mock.calls[0]![1])).toContain('113 remaining');
+    await withTeachingRequest(
+      stream,
+      window({ replyLength: history.replyLength }),
+      () => '',
+    )(model, { ...context, messages: [...context.messages, user('new question')] });
+    expect(requestStateTail(stream.mock.calls[1]![1])).toContain('120 remaining');
+    expect(stream.mock.calls[0]![2]).toBeUndefined();
+  });
   it('narrows the transcript to the step and puts the changing facts in the tail', async () => {
     const earlier = [user('I chose a formatted string.', 0), say('Good, that is recorded.')];
     const input = user('Please write the plan.', 5);
@@ -612,7 +665,9 @@ describe('what the host records when a teaching turn ends', () => {
     startedBy: 'entry' | 'learner' = 'entry',
     alreadyOpen = false,
     milestoneIndex = 0,
+    revisedDecision = false,
   ) {
+    if (revisedDecision) course = fourStageStudyProject(course);
     const state = startOrchestration(course.definition).state;
     const milestones = course.definition.milestones;
     const milestoneId = milestones[milestoneIndex]!.id;
@@ -634,7 +689,13 @@ describe('what the host records when a teaching turn ends', () => {
     }
     disk = { ...files, ...saved };
     for (const path of absent) delete disk[path];
-    if (alreadyOpen) state.collected[milestoneId]!.openedStages = [stageIndex];
+    if (revisedDecision) {
+      const current = state.collected[milestoneId]!;
+      current.preserveExistingWork = true;
+      state.position.stageIndex = stageIndex === PLAN ? 1 : 2;
+      if (current.plan) current.plan.workspaceRevisionId = filesFingerprint(disk);
+    }
+    if (alreadyOpen) state.collected[milestoneId]!.openedStages = [state.position.stageIndex];
     row = {
       id: 'study',
       owner_id: 'owner',
@@ -865,6 +926,61 @@ describe('what the host records when a teaching turn ends', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  describe('reopening after the author changes a decision', () => {
+    it.each([PLAN, CODE])('preserves saved work during the opening only (%i)', async (stage) => {
+      const [path, text] = work(stage);
+      saved[path] = text;
+      const opening = await turn(stage, 'entry', false, 0, true);
+      expect(opening.initialContext).toContain('Preserve learner edits');
+      await expect(write(opening, path, 'overwrite')).rejects.toThrow('Preserve this saved file');
+      if (stage === CODE) {
+        await expect(remove(opening, path)).rejects.toThrow('Preserve this saved file');
+        await expect(rename(opening, path, 'src/moved.py')).rejects.toThrow(
+          'Preserve this saved file',
+        );
+      }
+      expect(disk[path]).toBe(text);
+      expect(await opening.continuation(answered)).toBeNull();
+      await opening.settle(answered);
+      expect(events()).toEqual([stageOpened(stage === PLAN ? 1 : 2)]);
+
+      const reply = await turn(stage, 'learner', true, 0, true);
+      await write(reply, path, 'requested change');
+      expect(disk[path]).toBe('requested change');
+    });
+
+    it.each([PLAN, CODE])('still produces missing work (%i)', async (stage) => {
+      const [path, text] = work(stage);
+      const opening = await turn(stage, 'entry', false, 0, true);
+      expect(await opening.continuation(answered)).toContain('has not been written');
+      await write(opening, path, text);
+      expect(await opening.continuation(answered)).toBeNull();
+    });
+
+    it('never counts a change to a protected file as learner code', async () => {
+      course = { ...course, definition: { ...course.definition, protectedPaths: ['src/app.py'] } };
+      saved['src/app.py'] = 'changed server';
+      const opening = await turn(CODE, 'entry', false, 0, true);
+      await expect(write(opening, 'src/app.py', 'overwrite')).rejects.toThrow(
+        'Preserve this saved file',
+      );
+      expect(await opening.continuation(answered)).toContain('has not been written');
+    });
+
+    it('keeps existing work protected when an automatic turn is recovered after opening', async () => {
+      saved['src/greeting.py'] = WRITTEN_CODE;
+      const opening = await turn(CODE, 'entry', true, 0, true);
+      await expect(write(opening, 'src/greeting.py', 'overwrite')).rejects.toThrow(
+        'Preserve this saved file',
+      );
+    });
+
+    it('does not start an automatic rewrite if the workspace could not be inspected', async () => {
+      mocks.sandbox.readTexts.mockRejectedValueOnce(new Error('unavailable'));
+      await expect(turn(CODE, 'entry', false, 0, true)).rejects.toThrow('unavailable');
+    });
+  });
+
   describe('whether the turn has a reply', () => {
     it('is settled by text the learner can read, in every step', async () => {
       for (const index of [TEACH, DECIDE, PLAN, CODE, TESTS, RECAP]) {
@@ -951,7 +1067,7 @@ describe('what the host records when a teaching turn ends', () => {
         expect(instruction).toMatch(/^Runtime continuation: /);
         expect(instruction).toContain(`${file} has not been written in this step yet`);
         // The reply stands; the instruction is to do the work, not to say it again.
-        expect(instruction).toContain('already visible to the learner');
+        expect(instruction).toContain('already contains an explanation');
         // The files decide, not what the transcript shows.
         for (const transcript of [
           [entered, say('Let me check.'), call('read_file'), result('read_file')],

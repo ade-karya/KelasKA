@@ -453,21 +453,11 @@ describe('agent driver CLI dua provider + thinking varian', () => {
     try {
       const models = await import('@/lib/server/agent-runtime/opencode-models');
       models.writeActiveModelOverride('opencode-go:gpt-6-luna', { effort: 'low' });
-      mocks.resolveModel.mockResolvedValue({
-        model: {},
-        modelInfo: { contextWindow: 256_000, outputWindow: 32_000 },
+      const resolved = await resolve();
+      expect(resolved.connection).toMatchObject({
         modelString: 'opencode-go:gpt-6-luna',
         providerId: 'opencode-go',
         modelId: 'gpt-6-luna',
-        apiKey: '',
-        baseUrl: 'https://opencode.ai/zen/go/v1',
-        thinkingConfig: { mode: 'enabled', effort: 'low' },
-      });
-      const { resolveAgentDriverModel } =
-        await import('@/lib/server/agent-runtime/agent-driver-model');
-      const resolved = await resolveAgentDriverModel();
-      expect(mocks.resolveModel).toHaveBeenCalledWith({
-        modelString: 'opencode-go:gpt-6-luna',
         thinkingConfig: { mode: 'enabled', effort: 'low' },
       });
       expect(resolved.isCliDriver).toBe(true);
@@ -505,19 +495,11 @@ describe('agent driver CLI dua provider + thinking varian', () => {
           thinking: { mode: 'enabled', effort: 'low' },
         }),
       );
-      mocks.resolveModel.mockResolvedValue({
-        model: {},
-        modelInfo: { contextWindow: 256_000, outputWindow: 32_000 },
+      const resolved = await resolve('user:alice');
+      expect(resolved.connection).toMatchObject({
         modelString: 'opencode:deepseek-v4.1-flash-free',
         providerId: 'opencode',
         modelId: 'deepseek-v4.1-flash-free',
-        apiKey: '',
-        baseUrl: 'https://opencode.ai/zen/v1',
-        thinkingConfig: { mode: 'enabled', effort: 'low' },
-      });
-      const resolved = await resolve('user:alice');
-      expect(mocks.resolveModel).toHaveBeenCalledWith({
-        modelString: 'opencode:deepseek-v4.1-flash-free',
         thinkingConfig: { mode: 'enabled', effort: 'low' },
       });
       expect(resolved.isCliDriver).toBe(true);
@@ -674,19 +656,11 @@ describe('agent driver Codex SDK (transport lokal)', () => {
       const models = await import('@/lib/server/agent-runtime/opencode-models');
       const saved = models.writeActiveModelOverride('codex:gpt-5.6-codex', { effort: 'low' });
       expect(saved).toMatchObject({ modelString: 'codex:gpt-5.6-codex', api: 'codex-sdk' });
-      mocks.resolveModel.mockResolvedValue({
-        model: {},
-        modelInfo: { contextWindow: 400_000, outputWindow: 128_000 },
+      const resolved = await resolve();
+      expect(resolved.connection).toMatchObject({
         modelString: 'codex:gpt-5.6-codex',
         providerId: 'codex',
         modelId: 'gpt-5.6-codex',
-        apiKey: '',
-        baseUrl: undefined,
-        thinkingConfig: { mode: 'enabled', effort: 'low' },
-      });
-      const resolved = await resolve();
-      expect(mocks.resolveModel).toHaveBeenCalledWith({
-        modelString: 'codex:gpt-5.6-codex',
         thinkingConfig: { mode: 'enabled', effort: 'low' },
       });
       expect(resolved).toMatchObject({

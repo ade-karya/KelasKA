@@ -4,8 +4,10 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   runtimeEnabled: true,
   getSession: vi.fn(),
+  locked: vi.fn((): unknown[] => [{ status: 'running', locale: null }]),
   setManualSessionTitle: vi.fn(),
   softDeleteSession: vi.fn(),
+  clusterCapacity: vi.fn(),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -25,8 +27,16 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
     getSession: mocks.getSession,
     setManualSessionTitle: mocks.setManualSessionTitle,
     softDeleteSession: mocks.softDeleteSession,
+    clusterCapacity: mocks.clusterCapacity,
   }),
+  agentSessionStoreIn: () => ({ setManualSessionTitle: mocks.setManualSessionTitle }),
 }));
+vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
+  getSessionMaterialQueryable: async () => ({}),
+}));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(mocks.locked),
+);
 
 import { DELETE, GET, PATCH } from '@/app/api/agent/sessions/[id]/route';
 
@@ -51,6 +61,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.runtimeEnabled = true;
   mocks.getSession.mockResolvedValue({ id: 'session-1', ownerId: 'owner-1', status: 'running' });
+  mocks.clusterCapacity.mockResolvedValue({
+    totalSlots: 2,
+    busySlots: 0,
+    freeSlots: 2,
+    liveWorkers: 1,
+  });
   mocks.setManualSessionTitle.mockImplementation(
     async (id: string, ownerId: string, title: string | null) => ({ id, ownerId, title }),
   );
@@ -62,6 +78,27 @@ describe('GET one agent session', () => {
     const response = await call();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ id: 'session-1', status: 'running' });
+  });
+
+  it('rides the cluster queue-wait word on the session resource', async () => {
+    mocks.clusterCapacity.mockResolvedValue({
+      totalSlots: 4,
+      busySlots: 4,
+      freeSlots: 0,
+      liveWorkers: 2,
+    });
+    const response = await call();
+    expect(response.status).toBe(200);
+    // Zero free slots cluster-wide: a queued request waits behind work its
+    // owner-scoped rail cannot see (#2557).
+    await expect(response.json()).resolves.toMatchObject({ id: 'session-1', queueWait: true });
+  });
+
+  it('reads a capacity failure as no queue wait, never a 500', async () => {
+    mocks.clusterCapacity.mockRejectedValueOnce(new Error('capacity read failed'));
+    const response = await call();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ id: 'session-1', queueWait: false });
   });
 
   it('does not expose a foreign session', async () => {
@@ -122,13 +159,14 @@ describe('PATCH agent session title', () => {
     expect(await response.text()).toBe('Not found');
   });
 
-  it('hides any session rejected by the owner-scoped store as not found', async () => {
-    mocks.setManualSessionTitle.mockResolvedValue(null);
+  it('hides a session the owner does not have as not found', async () => {
+    mocks.locked.mockReturnValueOnce([]);
 
     const response = await patch(JSON.stringify({ title: 'Hidden' }));
     expect(response.status).toBe(404);
     expect(await response.text()).toBe('Not found');
     expect(response.headers.get('set-cookie')).toContain('anonymous_id=test');
+    expect(mocks.setManualSessionTitle).not.toHaveBeenCalled();
   });
 });
 

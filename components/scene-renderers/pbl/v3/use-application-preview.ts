@@ -1,11 +1,28 @@
 'use client';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
 import { pblRequest } from './request';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { SandboxRequestError } from '@/components/sandbox/client';
+
+// A message can bring a check forward, but cannot replace a workbench grant.
+interface PreviewSchedule {
+  checkBy: number;
+  channel?: BroadcastChannel;
+  rearm?: () => void;
+  revoked?: boolean;
+  exchangedAt?: number;
+  nextAttempt?: number;
+}
+
+function suggestDeadline(schedule: PreviewSchedule, deadline: number, current?: number) {
+  if (deadline >= schedule.checkBy || schedule.revoked) return;
+  schedule.checkBy = deadline;
+  if (deadline < (current ?? Infinity)) schedule.rearm?.();
+}
 
 interface ApplicationLaunch {
   studyId: string;
@@ -50,7 +67,7 @@ async function waitForApplication(
         );
       } catch (error) {
         if (
-          (input.action === 'status' || (observeAfterLaunch && input.action === 'open')) &&
+          (input.action === 'status' || (retryStudyContention && input.action === 'open')) &&
           error instanceof SandboxRequestError &&
           [502, 503, 504].includes(error.status) &&
           temporaryRetries < 2
@@ -71,15 +88,18 @@ async function waitForApplication(
           await new Promise((resolve) => setTimeout(resolve, 500));
           continue;
         }
+        if (!(error instanceof SandboxRequestError)) throw error;
+        // A workspace owner is an explicit admission hold. Its release or a newer
+        // workbench snapshot ends the wait; elapsed time is not a launch failure.
+        const workspaceHeld =
+          retryStudyContention &&
+          (input.action === 'status' || input.action === 'open') &&
+          error.reason === 'WORKSPACE_COMMAND_ACTIVE';
         if (
-          !(error instanceof SandboxRequestError) ||
-          (error.reason !== 'ENVIRONMENT_BUSY' &&
-            !(
-              retryStudyContention &&
-              (error.reason === 'STUDY_BUSY' ||
-                (input.action === 'status' && error.reason === 'WORKSPACE_COMMAND_ACTIVE'))
-            )) ||
-          contention >= contentionRetries
+          !workspaceHeld &&
+          (contention >= contentionRetries ||
+            (error.reason !== 'ENVIRONMENT_BUSY' &&
+              !(retryStudyContention && error.reason === 'STUDY_BUSY')))
         )
           throw error;
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -113,6 +133,7 @@ export function useApplicationPreview(
   workbench: LearningWorkbench | null,
   dirty: boolean,
   autoOpen = true,
+  previewChecksum?: string,
 ) {
   const { t } = useI18n();
   const panelId = useId();
@@ -125,6 +146,7 @@ export function useApplicationPreview(
   const standaloneFrontend = view?.application?.standaloneFrontend === true;
   const [frontend, setFrontend] = useState<{
     binding: string;
+    previewChecksum?: string;
     runId?: string;
     canReconnect?: boolean;
     refresh?: boolean;
@@ -138,6 +160,7 @@ export function useApplicationPreview(
   // is observed, keep input paused until the current process has been verified.
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const [frameVersion, setFrameVersion] = useState(0);
+  const [visibleProcessFrame, setVisibleProcessFrame] = useState<number | null>(null);
   const observedSource = useRef<string | undefined>(undefined);
   const recoveredExit = useRef<string | null>(null);
   // A dispatched launch may finish after its fetch is cancelled or fails.
@@ -147,9 +170,11 @@ export function useApplicationPreview(
   // embedded launch can supersede a candidate's process continuity evidence.
   const embeddedLaunch = useRef<number | null>(null);
   const documentLaunch = useRef<number | null>(null);
+  const bootstrapGrant = useRef<ApplicationObservation['preview']>(undefined);
   const unresolvedLaunch = useRef<{
     binding: string;
     request: ApplicationLaunch;
+    interruptedByWorkspace?: boolean;
   } | null>(null);
   const applicationDeclared = !!view?.application;
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -221,9 +246,13 @@ export function useApplicationPreview(
   // Issue the first grant when the app can use it. A grant renewed before its
   // first mount would keep the expired bootstrap fragment in the document URL.
   const frontendRunId = observation?.runId;
+  // A compatible publication replaces only the standalone document. Keep the
+  // current frame visible until its replacement loads, even with unsaved edits.
+  const publicationChanged = !!frontendState && frontendState.previewChecksum !== previewChecksum;
   const replaceFrontend =
     !!frontendState?.grant &&
-    (frontendState.refresh ||
+    (publicationChanged ||
+      frontendState.refresh ||
       (!frontendState.canReconnect && frontendState.runId !== frontendRunId));
   const needsFrontend =
     standaloneFrontend &&
@@ -231,7 +260,7 @@ export function useApplicationPreview(
     open &&
     !unavailable &&
     observation?.state === 'running' &&
-    (!frontendState || (replaceFrontend && !frontendState.error));
+    (!frontendState || publicationChanged || (replaceFrontend && !frontendState.error));
   useEffect(() => {
     if (!needsFrontend || !frontendStudy || !frontendEnvironment || frontendEpoch === undefined)
       return;
@@ -250,7 +279,7 @@ export function useApplicationPreview(
       .then((result) => {
         if (!result.preview) throw new Error(frontendUnavailable);
         if (!abort.signal.aborted) {
-          setFrontend({ binding, runId: frontendRunId, grant: result.preview });
+          setFrontend({ binding, previewChecksum, runId: frontendRunId, grant: result.preview });
           if (replaceFrontend) setFrameVersion((value) => value + 1);
         }
       })
@@ -259,7 +288,12 @@ export function useApplicationPreview(
         const retryable =
           !(error instanceof SandboxRequestError) || error.status >= 500 || error.status === 429;
         if (!retryable || !retryFrontendOnce())
-          setFrontend((current) => ({ ...current, binding, error: error.message }));
+          setFrontend((current) => ({
+            ...current,
+            binding,
+            previewChecksum,
+            error: error.message,
+          }));
       });
     return () => abort.abort();
   }, [
@@ -272,6 +306,7 @@ export function useApplicationPreview(
     frontendRunId,
     replaceFrontend,
     frontendAttempt,
+    previewChecksum,
     retryFrontendOnce,
   ]);
   useEffect(() => {
@@ -324,6 +359,7 @@ export function useApplicationPreview(
       // Retain a dispatched receipt for reconciliation after readiness returns;
       // the binding reset above discards it when the environment really changes.
     } else {
+      if (unresolvedLaunch.current) unresolvedLaunch.current.interruptedByWorkspace = true;
       setAwaitingConfirmation(true);
       setRefreshNeeded((intent) => intent ?? 'check');
     }
@@ -368,14 +404,41 @@ export function useApplicationPreview(
     const timer = setTimeout(() => setExpiredAt(deadline), Math.max(0, deadline - Date.now()));
     return () => clearTimeout(timer);
   }, [document]);
-  const frontendUrl = frontendState?.grant?.url;
-  const frontendDeadline = frontendState?.grant?.expiresAt;
+  const renewalRun =
+    visibleProcessFrame === frameVersion &&
+    !launchPaused &&
+    !refreshNeeded &&
+    recordedRun === observation?.runId &&
+    runtime?.runState === 'running' &&
+    runtime.sourceSequence === observedSource.current
+      ? observation?.runId
+      : undefined;
+  const renewalSource = renewalRun ? runtime?.sourceSequence : undefined;
+  const renewableDocument = standaloneFrontend || renewalRun ? document : undefined;
+  const documentUrl = renewableDocument?.url;
+  const documentDeadline = renewableDocument?.expiresAt;
+  const url = document?.url;
+  const scheduleRef = useRef<PreviewSchedule>({ checkBy: Infinity });
+  useLayoutEffect(() => {
+    const schedule: PreviewSchedule = { checkBy: Infinity };
+    scheduleRef.current = schedule;
+    if (!url || unavailable || !window.BroadcastChannel) return;
+    // Embedded tabs share a partitioned cookie per preview origin. Never share
+    // the URL fragment or use a peer's deadline to grant or extend access.
+    const channel = new BroadcastChannel('preview:' + new URL(url).origin);
+    schedule.channel = channel;
+    channel.onmessage = ({ data }) => {
+      if (Number.isSafeInteger(data) && data > 0)
+        suggestDeadline(schedule, data, previewDeadline.current);
+    };
+    return () => channel.close();
+  }, [binding, frameVersion, url, unavailable]);
   useEffect(() => {
     if (
       !open ||
       unavailable ||
-      !frontendUrl ||
-      frontendDeadline === undefined ||
+      !documentUrl ||
+      documentDeadline === undefined ||
       !frontendStudy ||
       !frontendEnvironment ||
       frontendEpoch === undefined
@@ -383,19 +446,39 @@ export function useApplicationPreview(
       return;
     const abort = new AbortController();
     const hostDocument = window.document;
-    const renewAt = frontendDeadline - 60_000;
+    const plan = scheduleRef.current;
+    plan.nextAttempt ??= renewalRun ? 0 : Date.now() + 15_000;
+    const checkBy = () => Math.min(documentDeadline, plan.checkBy);
+    const renewAt = () => checkBy() - 60_000;
     let timer: ReturnType<typeof setTimeout>;
     let renewing = false;
-    let consecutiveFailures = 0;
+    // Leave time for another exchange on a short lease. Keep a floor for
+    // repeated identical caps and the existing backoff on an expired page.
+    const retryDelay = () => {
+      const remaining = checkBy() - Date.now();
+      if (remaining <= 0) return 15_000;
+      const reserve = Math.min(5_000, Math.ceil(remaining / 2));
+      return Math.min(15_000, Math.max(1_000, remaining - reserve));
+    };
     const schedule = (delay: number) => {
       clearTimeout(timer);
       timer = setTimeout(() => void refreshGrant(), delay);
     };
+    // A passive refresh never brings an expired or superseded process page back.
+    const stale = () =>
+      abort.signal.aborted ||
+      plan !== scheduleRef.current ||
+      plan.revoked ||
+      (renewalRun !== undefined &&
+        (hostDocument.visibilityState === 'hidden' ||
+          previewDeadline.current !== documentDeadline ||
+          documentDeadline <= Date.now() ||
+          replacementNeeded.current));
     const refreshGrant = async () => {
-      if (abort.signal.aborted || renewing || hostDocument.visibilityState === 'hidden') return;
+      if (stale() || renewing || hostDocument.visibilityState === 'hidden') return;
       renewing = true;
       try {
-        const { preview: grant } = await pblRequest<ApplicationObservation>(
+        const result = await pblRequest<ApplicationObservation>(
           '/api/pbl/v3/application',
           {
             studyId: frontendStudy,
@@ -403,75 +486,122 @@ export function useApplicationPreview(
             epoch: frontendEpoch,
             revision: 0,
             id: crypto.randomUUID(),
-            action: 'frontend',
+            ...(renewalRun ? { action: 'renew', runId: renewalRun } : { action: 'frontend' }),
           },
           AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
+          renewalSource !== undefined ? { [APPLICATION_SOURCE_HEADER]: renewalSource } : undefined,
         );
+        if (
+          stale() ||
+          (renewalRun &&
+            (result.runId !== renewalRun || result.state !== 'running' || result.sourceChanged))
+        )
+          return;
+        const grant = result.preview;
         if (!grant) throw new Error('Preview authorization unavailable');
         const fresh = new URL(grant.url);
-        if (fresh.origin !== new URL(frontendUrl).origin) throw new Error('Preview origin changed');
+        if (fresh.origin !== new URL(documentUrl).origin) throw new Error('Preview origin changed');
         const response = await fetch(new URL('/__openmaic_renew', fresh.origin), {
           method: 'POST',
           credentials: 'include',
           body: fresh.hash.slice(1),
           signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
         });
-        if (response.status === 403) return;
+        if (stale()) return;
+        if (response.status === 403) {
+          plan.revoked = true;
+          setExpiredAt(documentDeadline);
+          return;
+        }
         if (!response.ok) throw new Error('Preview authorization unavailable');
+        // The exchange supersedes earlier hints. Keep any that arrive while
+        // decoding the response, including changes made by another tab.
+        plan.exchangedAt = Date.now();
+        plan.checkBy = Infinity;
         const { expiresAt } = await response.json();
-        if (abort.signal.aborted) return;
+        if (stale()) return;
         if (
           !Number.isSafeInteger(expiresAt) ||
           expiresAt <= Date.now() ||
           expiresAt > grant.expiresAt
         )
           throw new Error('Invalid preview authorization');
+        plan.nextAttempt = Date.now() + 15_000;
+        plan.channel?.postMessage(expiresAt);
         // The existing iframe URL remains the document identity. Only its
         // gateway cookie and deadline are replaced.
-        setFrontend((current) =>
-          current?.binding === binding &&
-          current.grant?.url === frontendUrl &&
-          current.grant.expiresAt === frontendDeadline
-            ? { ...current, grant: { ...current.grant, expiresAt } }
-            : current,
-        );
-        consecutiveFailures = 0;
-        if (expiresAt === frontendDeadline) schedule(15_000);
+        if (renewalRun) {
+          setObservation((current) =>
+            current?.runId === renewalRun &&
+            current.preview?.url === documentUrl &&
+            current.preview.expiresAt === documentDeadline
+              ? { ...current, preview: { ...current.preview, expiresAt } }
+              : current,
+          );
+        } else {
+          setFrontend((current) =>
+            current?.binding === binding &&
+            current.grant?.url === documentUrl &&
+            current.grant.expiresAt === documentDeadline
+              ? { ...current, grant: { ...current.grant, expiresAt } }
+              : current,
+          );
+        }
+        if (expiresAt === documentDeadline) schedule(retryDelay());
       } catch (error) {
-        if (
-          !abort.signal.aborted &&
-          ++consecutiveFailures < 4 &&
-          !(
-            error instanceof SandboxRequestError &&
-            ([401, 403].includes(error.status) ||
-              ['ENVIRONMENT_UNAVAILABLE', 'ENVIRONMENT_CHANGED', 'WORKSPACE_STOPPED'].includes(
-                error.reason ?? '',
-              ))
-          )
-        )
-          schedule(15_000);
+        if (stale()) return;
+        if (error instanceof SandboxRequestError) {
+          if (
+            [401, 403].includes(error.status) ||
+            ['ENVIRONMENT_UNAVAILABLE', 'ENVIRONMENT_CHANGED', 'WORKSPACE_STOPPED'].includes(
+              error.reason ?? '',
+            )
+          ) {
+            plan.revoked = true;
+            setExpiredAt(documentDeadline);
+            return;
+          }
+          if (renewalRun && error.status >= 400 && error.status < 500 && error.status !== 429)
+            return;
+        }
+        // A failed early check must not cancel renewal of the original grant.
+        if (Date.now() < documentDeadline) schedule(retryDelay());
       } finally {
         renewing = false;
       }
     };
     const onVisible = () => {
-      if (hostDocument.visibilityState === 'visible' && Date.now() >= renewAt) {
-        consecutiveFailures = 0;
+      if (hostDocument.visibilityState === 'visible' && Date.now() >= renewAt())
         void refreshGrant();
-      }
     };
-    schedule(Math.max(15_000, renewAt - Date.now()));
+    // A newly uncovered process page may have less than one retry interval left.
+    // Keep short gateway deadlines from immediately scheduling another successful renewal.
+    plan.rearm = () => {
+      if (renewing || plan.revoked) return;
+      const now = Date.now();
+      const cooldown = Math.min((plan.nextAttempt ?? 0) - now, retryDelay());
+      schedule(Math.max(0, cooldown, renewAt() - now));
+    };
+    plan.rearm();
     hostDocument.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
+      plan.rearm = undefined;
       abort.abort();
       clearTimeout(timer);
       hostDocument.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [
     open,
     unavailable,
-    frontendUrl,
-    frontendDeadline,
+    documentUrl,
+    frameVersion,
+    documentDeadline,
+    renewalRun,
+    renewalSource,
     frontendStudy,
     frontendEnvironment,
     frontendEpoch,
@@ -615,7 +745,10 @@ export function useApplicationPreview(
           replacementNeeded.current = true;
           embeddedLaunch.current = serial;
         }
-        const dispatch = (launch: { binding: string; request: ApplicationLaunch }) => {
+        const dispatch = (
+          launch: { binding: string; request: ApplicationLaunch },
+          recover = recovery === 'automatic',
+        ) => {
           assertCurrent();
           unresolvedLaunch.current = launch;
           return waitForApplication(
@@ -626,11 +759,37 @@ export function useApplicationPreview(
               // Even a late response acknowledges this exact launch, not a newer one.
               if (unresolvedLaunch.current === launch) unresolvedLaunch.current = null;
             },
-            recovery === 'automatic' || (standaloneFrontend && launch.request.action === 'open'),
+            recover || (standaloneFrontend && launch.request.action === 'open'),
             standaloneFrontend,
           );
         };
         let result = await dispatch(resumable ?? { binding, request });
+        // A matching cancellation settles this open, whether it arrives directly or
+        // on receipt replay. Admission on the fresh open fences active workspace work.
+        // Older hosts need the interrupted workbench snapshot to identify the run.
+        const recorded = lastRecordedRun.current;
+        const cancelledRunId =
+          result.commandState === 'cancelled'
+            ? (result.cancelledRunId ??
+              (resumable?.interruptedByWorkspace && recorded.state === 'cancelled'
+                ? recorded.id
+                : undefined))
+            : undefined;
+        if (
+          request.action === 'open' &&
+          request.sourceSequence !== undefined &&
+          result.state === 'stopped' &&
+          cancelledRunId === request.id
+        ) {
+          if (launchPausedRef.current) {
+            setRefreshNeeded('check');
+            return;
+          }
+          result = await dispatch(
+            { binding, request: { ...request, id: crypto.randomUUID() } },
+            true,
+          );
+        }
         const recordedAtProbe = lastRecordedRun.current.id;
         if (
           result.state === 'running' &&
@@ -703,6 +862,7 @@ export function useApplicationPreview(
             setObservation((current) => ({ ...result, preview: current?.preview }));
           } else if (result.preview) {
             documentLaunch.current = serial;
+            bootstrapGrant.current = result.preview;
             setExpiredAt(null);
             setObservation(result);
             setFrameVersion((value) => value + 1);
@@ -838,38 +998,64 @@ export function useApplicationPreview(
     load,
   ]);
   const renew = useCallback(
-    (expiresAt: number) => {
+    (expiresAt: number, startedAt?: number) => {
+      const plan = scheduleRef.current;
       if (
-        !Number.isFinite(expiresAt) ||
+        !currentBinding ||
+        unavailable ||
+        plan.revoked ||
+        !url ||
+        !Number.isSafeInteger(expiresAt) ||
         expiresAt <= Date.now() ||
-        expiresAt > Date.now() + 300_000
+        expiresAt > Date.now() + PREVIEW_GRANT_TTL_MS
       )
         return;
-      if (standaloneFrontend) {
-        setFrontend((current) =>
-          current?.grant && current.binding === binding && expiresAt > current.grant.expiresAt
-            ? { ...current, grant: { ...current.grant, expiresAt } }
-            : current,
-        );
+      if (!standaloneFrontend) plan.channel?.postMessage(expiresAt);
+      // Only input started after the last owner exchange can extend its
+      // process page. Overlapping or unmarked notices may still wake it early.
+      const followsExchange =
+        plan.exchangedAt === undefined ||
+        (typeof startedAt === 'number' && startedAt > plan.exchangedAt && startedAt <= Date.now());
+      if (standaloneFrontend || !followsExchange || expiresAt <= (previewDeadline.current ?? 0)) {
+        suggestDeadline(plan, expiresAt, previewDeadline.current);
         return;
       }
       setObservation((current) =>
-        current?.preview && expiresAt > current.preview.expiresAt
+        current?.runId === frontendRunId &&
+        current?.preview?.url === url &&
+        expiresAt > current.preview.expiresAt
           ? { ...current, preview: { ...current.preview, expiresAt } }
           : current,
       );
     },
-    [binding, standaloneFrontend],
+    [currentBinding, unavailable, url, frontendRunId, standaloneFrontend],
   );
   const documentReady = useCallback(
-    (version: number, canReconnect = false) => {
+    (version: number, canReconnect = false, expiresAt?: number) => {
       if (version !== frameVersion) return;
+      if (expiresAt && Number.isSafeInteger(expiresAt))
+        scheduleRef.current.channel?.postMessage(expiresAt);
       if (standaloneFrontend && canReconnect)
         setFrontend((current) =>
           current?.grant && !current.canReconnect ? { ...current, canReconnect: true } : current,
         );
-      if (documentLaunch.current !== null && documentLaunch.current === embeddedLaunch.current)
+      if (
+        replacementNeeded.current &&
+        documentLaunch.current !== null &&
+        documentLaunch.current === embeddedLaunch.current
+      ) {
         replacementNeeded.current = false;
+        const original = bootstrapGrant.current;
+        bootstrapGrant.current = undefined;
+        // The gateway may have capped the first cookie to the remaining cloud
+        // lease. A later ready message must not shorten a renewed document.
+        if (typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt > 0)
+          setObservation((current) =>
+            original && current?.preview === original && expiresAt < original.expiresAt
+              ? { ...current, preview: { ...current.preview, expiresAt } }
+              : current,
+          );
+      }
     },
     [frameVersion, standaloneFrontend],
   );
@@ -971,6 +1157,11 @@ export function useApplicationPreview(
     pending,
     observation: currentBinding && !unavailable ? observation : null,
     document: currentBinding && !unavailable ? document : undefined,
+    // A process page stays mounted while its replacement is being obtained.
+    // A failure from that retained iframe belongs to the launch that issued it.
+    documentFailureApplies:
+      standaloneFrontend ||
+      (!awaitingConfirmation && !stoppedRunId && documentLaunch.current === embeddedLaunch.current),
     standaloneFrontend,
     frontendPending: needsFrontend,
     reloadFrontend: () => {
@@ -990,6 +1181,7 @@ export function useApplicationPreview(
       disabled || pending || needsFrontend || (!error && (awaitingConfirmation || !!stoppedRunId)),
     frameVersion,
     documentReady,
+    setVisibleProcessFrame,
     documentScope: `${binding}:${unavailable}`,
     setTrigger,
     close,

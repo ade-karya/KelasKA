@@ -124,6 +124,9 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Uji UI Compose berjalan di JVM lewat Robolectric (tanpa emulator):
+        // resource Android (tema, drawable, string) ikut di-merge ke classpath uji.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -159,8 +162,15 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // Activity kosong untuk createComposeRule() pada uji UI Robolectric.
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // Uji UI native di JVM: Compose test rule + Robolectric (SDK 34).
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

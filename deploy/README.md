@@ -151,8 +151,10 @@ kernel exits itself on an idle lease or after 11h40m. The Worker's
 value below Kaggle's 12 h cap; the kernel's own `MAX_RUNTIME_SECONDS` uses the
 same number.
 
-APP_MODE also runs **OmniRoute** (`npm i omniroute`, pinned in
-`deploy/omniroute.version`) as the app's primary chat gateway. It is packaged
+The app-mode kernel on the deploy/kaggle branch also runs **OmniRoute**
+(`npm i omniroute`, pinned in `deploy/omniroute.version`) as the app's primary
+chat gateway. (This branch's kernel is GPU-only since 2026-12-10 and owns
+only the GPU tunnel token; see `deploy/kaggle/README.md`.) It is packaged
 once with `deploy/scripts/package-omniroute.sh`, uploaded as
 `<model-dataset>/omniroute` (never installed at boot), copied to
 `/kaggle/temp/omniroute`, and started with its dashboard on
@@ -226,11 +228,12 @@ endpoint, then exchanges its token for an HttpOnly app cookie through
 `POST /api/auth/spa/session` on the live session. It is a foundation, not the
 full UI — the 11 server-gated pages still have to be ported.
 
-The app half of this mode is `deploy/kaggle/kelaska-gpu.py` with
-`KELASKA_APP_MODE=1`: it installs the prebuilt standalone app from
-`<model-dataset>/app` (see `deploy/scripts/package-kaggle-app.sh`) on `:3000`,
+The app half of this mode is the deploy/kaggle branch kernel with
+`KELASKA_APP_MODE=1`: it installs the prebuilt standalone app from the model
+dataset (`app.bin`, see `deploy/scripts/package-kaggle-app.sh`) on `:3000`,
 starts a second tunnel for `SESSION_APP_ORIGIN`, and keeps `/health` red until
-both the app and all GPU services answer.
+both the app and all GPU services answer. The Colab branch kernel no longer
+runs app sessions (GPU-only since 2026-12-10).
 
 Caveat: the start endpoint trusts a valid Supabase identity; `auth_users.active`
 is still enforced by the app once it is up (a pending account can wake a session
@@ -275,7 +278,7 @@ The `deploy/kaggle` branch additionally carries the `OPENMAIC_DEPLOY_TARGET`
 profile seam (`lib/config/deploy-target.ts`): `self-hosted|vercel|cloudflare|
 kaggle|colab`, auto-detected from `VERCEL`/`CF_PAGES`/Kaggle/Colab markers.
 `next.config.ts` drops `output: 'standalone'` for serverless targets and
-`instrumentation.node.ts` returns before starting runners/schedules there, so
+`lib/server/instrumentation-node.ts` returns before starting runners/schedules there, so
 Vercel/Cloudflare Containers run in **limited mode** (UI + library + DB APIs)
 while a separate full worker on the same `DATABASE_URL` claims generation runs.
 Cloudflare Workers/OpenNext is not viable as-is (the persistence provider

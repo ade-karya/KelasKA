@@ -4,7 +4,6 @@ import {
   DEPRECATED_PROVIDER_HEADERS,
   PROVIDER_MIGRATION_URL,
 } from '@/lib/config/provider-migration';
-import { isAgentRuntimeConfigured, isWorkbenchEnabled } from '@/lib/config/feature-flags';
 import { verifyAccessTokenEdge } from '@/lib/server/access-token-edge';
 import { cookiesAreSecure } from '@/lib/server/cookie-secure';
 import { AUTH_COOKIE, authEnabled, authPublicBaseUrl, authSecret } from '@/lib/server/auth/config';
@@ -13,6 +12,7 @@ import {
   anonymousOwnerForNavigation,
   type NavigationIdentity,
 } from '@/lib/server/identity/navigation';
+import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 
 /**
  * Let the request through, carrying the anonymous owner a page request
@@ -112,6 +112,15 @@ async function enforceAuth(request: NextRequest): Promise<NextResponse | undefin
   return response;
 }
 
+/** `/api/v1/*` answers in the Runtime contract's error shape, every other route in the app's. */
+function apiError(pathname: string, status: number, contractCode: string, message: string) {
+  return NextResponse.json(
+    pathname.startsWith('/api/v1/')
+      ? { error: { code: contractCode, message } }
+      : { success: false, errorCode: 'INVALID_REQUEST', error: message },
+    { status },
+  );
+}
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -129,6 +138,13 @@ export async function proxy(request: NextRequest) {
   // This machine-only route verifies its own signed gateway request in Node.
   if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
 
+  if (
+    (pathname === '/workbench' || pathname.startsWith('/workbench/')) &&
+    !isWorkbenchEntryEnabled()
+  ) {
+    return new NextResponse('Not found', { status: 404 });
+  }
+
   // Accounts, when this deployment has them: signed-out browsers go to the
   // login page and signed-out API calls answer 401 before any handler runs.
   const authResponse = await enforceAuth(request);
@@ -141,29 +157,16 @@ export async function proxy(request: NextRequest) {
     if (pathname.startsWith('/api/') && pathname !== '/api/health') {
       const deprecated = DEPRECATED_PROVIDER_HEADERS.filter((name) => request.headers.has(name));
       if (deprecated.length) {
-        return NextResponse.json(
-          {
-            success: false,
-            errorCode: 'INVALID_REQUEST',
-            error: `Remove deprecated provider headers: ${deprecated.join(', ')}. Configure providers and slots in OpenMAIC instead. Migration: ${PROVIDER_MIGRATION_URL}`,
-          },
-          { status: 400 },
+        return apiError(
+          pathname,
+          400,
+          'INVALID_REQUEST',
+          `Remove deprecated provider headers: ${deprecated.join(', ')}. Configure providers and slots in OpenMAIC instead. Migration: ${PROVIDER_MIGRATION_URL}`,
         );
       }
     }
     return next(request, identity);
   };
-
-  // Return an actual server-side 404 when either half of the workbench is off.
-  // Edge proxy cannot reliably inspect server-only deployment variables,
-  // so it enforces the public gate and leaves the complete runtime/database
-  // check to Node. A Node-hosted proxy uses the same gate as startup.
-  const canInspectServerRuntime = process.env.NEXT_RUNTIME !== 'edge';
-  const workbenchEnabled =
-    isWorkbenchEnabled() && (!canInspectServerRuntime || isAgentRuntimeConfigured());
-  if (!workbenchEnabled && (pathname === '/workbench' || pathname.startsWith('/workbench/'))) {
-    return new NextResponse('Not found', { status: 404 });
-  }
 
   // Accounts are the identity: no anonymous cookie is minted for them, and a
   // valid session already proves more than the shared access code does.
@@ -195,10 +198,7 @@ export async function proxy(request: NextRequest) {
 
   // API requests without valid cookie → 401
   if (pathname.startsWith('/api/')) {
-    return NextResponse.json(
-      { success: false, errorCode: 'INVALID_REQUEST', error: 'Access code required' },
-      { status: 401 },
-    );
+    return apiError(pathname, 401, 'UNAUTHENTICATED', 'Access code required');
   }
 
   // Page requests → let through, frontend shows modal

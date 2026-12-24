@@ -15,6 +15,7 @@ import {
   type SessionType,
   type SessionStatus,
   type ChatMessageMetadata,
+  type ChatInputAttribution,
   type DirectorState,
   type PiSessionBoundaryContext,
   type StatelessEvent,
@@ -141,7 +142,7 @@ interface UseChatSessionsOptions {
    * whiteboard action.
    * Speech for the ended turn should stop here rather than after that wait.
    */
-  onLiveSessionStopping?: () => void;
+  onLiveSessionStopping?: (source: 'manual_stop' | 'soft_close_confirmed' | 'scene_switch') => void;
   /** Called immediately when the server semantically closes a QA/Discussion session. */
   onSoftCloseSession?: (payload: SessionCleanupPayload) => void;
   /** Called when a QA/Discussion session completes naturally (director end). */
@@ -174,7 +175,7 @@ export type ChatRequestTemplate = {
   elementReference?: ElementReference;
 };
 
-export interface ChatMessageSendOptions {
+export interface ChatMessageSendOptions extends ChatInputAttribution {
   elementReference?: ElementReference;
   onResponseAccepted?: (response: Response) => void;
 }
@@ -514,6 +515,12 @@ export async function runPiSingleRequest(
     ) {
       throw new Error(t('chat.elementReference.whiteboardChanged'));
     }
+    if (response.status === 400 && errorBody?.reason === 'gemini_native_required') {
+      throw new Error(t('chat.error.geminiNativeRequired'));
+    }
+    if (response.status === 400 && errorBody?.reason === 'tool_calling_required') {
+      throw new Error(t('chat.error.toolCallingRequired'));
+    }
     const serverMessage =
       typeof errorBody?.error === 'string' && errorBody.error.trim()
         ? errorBody.error.trim()
@@ -561,13 +568,6 @@ export async function runPiSingleRequest(
       }
       if (isVisibleAgentOutput(event)) sawAgentOutput = true;
       if (event.type === 'done') sawDoneEvent = true;
-
-      // The Native child waits for visibility replies. Keep reading and answer
-      // these queries even while a previous drawing is being loaded.
-      if (event.type === 'whiteboard' && event.data.kind === 'visibility_query') {
-        consumer.onEvent(event);
-        continue;
-      }
 
       const pending = presentation
         ? presentation.then(() => {
@@ -624,46 +624,17 @@ export async function runPiSingleRequest(
   onStopSessionRef.current?.({ sessionId, source: 'turn_complete' });
 }
 
-export async function respondToWhiteboardVisibilityQuery(
-  data: Extract<StatelessEvent, { type: 'whiteboard' }>['data'] & {
-    kind: 'visibility_query';
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted || useStageStore.getState().stage?.id !== data.stageId) return;
-  const visibility = useCanvasStore.getState().whiteboardOpen ? 'open' : 'closed';
-  const response = await fetch('/api/chat/pi/whiteboard-visibility', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      queryId: data.queryId,
-      stageId: data.stageId,
-      visibility,
-    }),
-    signal,
-  });
-  if (!response.ok && response.status !== 404) {
-    throw new Error(`Whiteboard visibility response failed: ${response.status}`);
-  }
-}
-
 /**
  * Apply a Native whiteboard event. Returns true when it was a whiteboard action
  * that took effect (a committed change, or the board opened or closed), which
  * ends the speech segment before it. A projection returns a promise for the
- * drawing required by subsequent speech. A visibility query only reads.
+ * drawing required by subsequent speech.
  */
 export function consumePiWhiteboardEvent(
   data: Extract<StatelessEvent, { type: 'whiteboard' }>['data'],
   signal: AbortSignal,
 ): boolean | Promise<boolean> {
   if (signal.aborted || useStageStore.getState().stage?.id !== data.stageId) return false;
-  if (data.kind === 'visibility_query') {
-    void respondToWhiteboardVisibilityQuery(data, signal).catch((error) => {
-      if (!signal.aborted) log.warn('Whiteboard visibility response failed', error);
-    });
-    return false;
-  }
   if (data.kind === 'projection') {
     return waitForPiWhiteboardProjection(data.stageId, data.lastSeq, signal);
   }
@@ -1556,7 +1527,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           options.source === 'soft_close_confirmed' ||
           options.source === 'scene_switch')
       ) {
-        onLiveSessionStoppingRef.current?.();
+        onLiveSessionStoppingRef.current?.(options.source);
       }
 
       // Retire presentation work before callers start another session. An action
@@ -1957,6 +1928,10 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           senderAvatar: USER_AVATAR,
           originalRole: 'user',
           createdAt: now,
+          ...(options.inputSource ? { inputSource: options.inputSource } : {}),
+          ...(options.transcriptionCallIds?.length
+            ? { transcriptionCallIds: [...options.transcriptionCallIds] }
+            : {}),
         },
       };
 

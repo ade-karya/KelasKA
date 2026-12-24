@@ -43,7 +43,7 @@ cp -a public .next/standalone/public
 HOSTNAME=0.0.0.0 PORT=3000 node .next/standalone/server.js
 ```
 
-`registerNode()` di `instrumentation.node.ts` menyalakan generation runner
+`registerNode()` di `lib/server/instrumentation-node.ts` menyalakan generation runner
 (walaupun `OPENMAIC_AGENT_RUNTIME_ENABLED` mati—classic generation adalah
 produk default), jadi tidak ada entri "worker only" terpisah yang perlu
 dijalankan. Untuk produksi, jalankan di bawah PM2/systemd dan nyalakan

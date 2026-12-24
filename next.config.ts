@@ -52,6 +52,8 @@ const nextConfig: NextConfig = {
       'packages/@openmaic/generation/prompts-pbl/**',
       'packages/@openmaic/generation/templates/**',
       'packages/@openmaic/generation/snippets/**',
+      // Started as a process of its own, so nothing imports it.
+      'lib/document/local-parser/dist/process.mjs',
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',
@@ -119,6 +121,10 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     proxyClientMaxBodySize: '200mb',
+    // Loading every route at the start blocks the process, on a slow disk for
+    // longer than the 10 s a database connection has to open. A route loads
+    // with its first request instead.
+    preloadEntriesOnStart: false,
   },
   async headers() {
     // A static export serves files directly; the security headers are set by

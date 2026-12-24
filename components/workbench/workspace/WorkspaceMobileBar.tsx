@@ -20,6 +20,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Menu, SquarePen } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { BrandLogo } from '@/components/brand-logo';
+import { shellDestination, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
 
@@ -37,6 +38,8 @@ export function WorkspaceMobileBar({
   readonly onNewSession: () => void;
 }) {
   const { t } = useI18n();
+  const extensions = useWorkbenchShellExtensions();
+  const creation = shellDestination(extensions, 'newSessionView');
   return (
     <header
       data-testid="pro-mobile-bar"
@@ -54,7 +57,7 @@ export function WorkspaceMobileBar({
           <Menu className="size-5" aria-hidden="true" />
         </button>
         <a
-          href="/workspace"
+          href={extensions.preservePathname ? '?' : '/workspace'}
           data-testid="pro-mobile-home"
           aria-label={t('workspace.homeAria')}
           onClick={(event) => {
@@ -73,7 +76,7 @@ export function WorkspaceMobileBar({
           type="button"
           data-testid="pro-mobile-new-session"
           onClick={onNewSession}
-          aria-label={t('workspace.newSession')}
+          aria-label={creation?.label ?? t('workspace.newSession')}
           className="ws-quiet ml-auto grid size-11 shrink-0 place-items-center rounded-lg"
         >
           <SquarePen className="size-5" aria-hidden="true" />

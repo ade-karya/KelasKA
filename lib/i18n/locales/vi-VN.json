@@ -178,6 +178,7 @@
     "videoQueued": "Đang xếp hàng chờ kết xuất...",
     "videoQueuePosition": "Trong hàng đợi, vị trí {{position}}",
     "videoWarnings": "Thiếu {{assets}} tài nguyên và có {{diagnostics}} vấn đề trong báo cáo xuất.",
+    "videoSkippedClips": "Không thể đưa {{count}} đoạn video vào; các trang đó giữ hình tĩnh và lời giảng.",
     "videoMp4Success": "Đã kết xuất video",
     "videoServiceUnavailable": "Chưa cấu hình dịch vụ kết xuất — đã tải về tệp ZIP dự án để bạn kết xuất tại máy.",
     "videoResolution": "Độ phân giải",
@@ -533,8 +534,6 @@
       "deckLabel": "Các cảnh",
       "moreActions": "Thêm hành động",
       "rename": "Đổi tên",
-      "sceneIncomplete": "Trang này còn thiếu nội dung",
-      "sceneHasErrors": "Trang này có lỗi",
       "addPage": "Thêm trang",
       "nextPage": "Trang sau",
       "prevPage": "Trang trước"
@@ -823,6 +822,29 @@
       "elementRefHint": "Tham chiếu phần tử — chọn phần tử để gửi kèm tin nhắn tiếp theo",
       "globalTools": "Công cụ chung"
     },
+    "issues": {
+      "buttonLabel": "Vấn đề của bài học",
+      "buttonLabelWithCount": "Vấn đề của bài học ({{count}})",
+      "summary": "{{count}} vấn đề",
+      "summary_one": "{{count}} vấn đề",
+      "summary_other": "{{count}} vấn đề",
+      "empty": "Không tìm thấy vấn đề nào trong bài học này.",
+      "goToPage": "Đi tới {{page}}",
+      "pageLabel": "Trang {{index}} · {{title}}",
+      "untitledPage": "Trang chưa có tiêu đề",
+      "kind": {
+        "speechWithoutAudio": "Lời giảng chưa có âm thanh",
+        "mediaNotGenerated": "Ảnh hoặc video chưa được tạo",
+        "danglingCue": "Một hành động trỏ tới đối tượng không còn tồn tại",
+        "emptyActions": "Trang không có hành động nào",
+        "emptySpeech": "Lời giảng đang trống",
+        "unboundCue": "Một hành động chưa được gắn với đối tượng",
+        "emptyDiscussion": "Thảo luận chưa có chủ đề"
+      },
+      "fixWithAgent": "Sửa bằng AI",
+      "fixPrefill": "Hãy sửa các vấn đề trong khóa học này.",
+      "loadFailed": "Không kiểm tra được vấn đề của bài học này."
+    },
     "color": {
       "sampleFromScreen": "Sample a color from the screen"
     },
@@ -864,7 +886,11 @@
     "mobileEmpty": "Chưa có nội dung trên bảng",
     "mobileEmptyHint": "Các bước suy luận, công thức và sơ đồ giáo viên thêm sẽ hiển thị ở đây",
     "zoomIn": "Phóng to",
-    "zoomOut": "Thu nhỏ"
+    "zoomOut": "Thu nhỏ",
+    "copyAllText": "Sao chép toàn bộ văn bản",
+    "copySuccess": "Đã sao chép toàn bộ văn bản vào khay nhớ tạm",
+    "copyError": "Sao chép văn bản thất bại",
+    "copyEmpty": "Không có văn bản để sao chép"
   },
   "quiz": {
     "title": "Câu đố",
@@ -1193,11 +1219,14 @@
     "folderCreateFailed": "Không tạo được thư mục",
     "folderRenameFailed": "Không đổi được tên thư mục",
     "folderDeleteFailed": "Không xóa được thư mục",
+    "folderCoursesDeleteFailed": "Đã xóa {{deleted}}/{{total}} bài học, sau đó có bài học không xóa được. Thư mục và các bài học còn lại vẫn được giữ nguyên.",
     "moveFailed": "Không chuyển được bài học",
     "deleteFailed": "Failed to delete classroom",
     "persistenceUnavailable": "Persistence is unavailable. Saved classrooms could not be loaded.",
     "emptyFolderHint": "Thư mục này đang trống",
     "emptyLibraryHint": "Chưa có bài học nào — tạo mới ở trên hoặc nhập một bài học vào.",
+    "libraryUnavailable": "Không thể tải bài học",
+    "libraryRefreshFailed": "Không thể làm mới danh sách bài học",
     "folderNameEmpty": "Tên thư mục không được để trống",
     "deleteFolderOnly": "Chỉ xóa thư mục",
     "deleteFolderAndCourses": "Xóa thư mục và {{count}} bài học",
@@ -1451,6 +1480,7 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
@@ -1556,7 +1586,7 @@
     "asrProvider": "Nhà cung cấp nhận dạng giọng nói",
     "asrLanguage": "Ngôn ngữ nhận dạng",
     "browserNativeNote": "Nhận dạng giọng nói của trình duyệt không cần cấu hình gì và hoàn toàn miễn phí",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS tương thích OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1611,13 +1641,16 @@
     "voxcpmStopPreview": "Dừng nghe thử",
     "voxcpmPreviewVoice": "Nghe thử giọng",
     "voxcpmDeleteVoice": "Xóa giọng",
-    "minimaxVoicesTitle": "Giọng nói tùy chỉnh của MiniMax",
-    "minimaxReferenceHint": "Tải lên đoạn ghi âm giọng nói rõ ràng dài 10–60 giây. Mẫu sẽ được chuyển sang WAV đơn kênh 24 kHz.",
+    "accountVoiceTitle": "Giọng nói {{provider}}",
+    "accountVoiceReferenceHint": "Tải lên đoạn ghi âm giọng nói rõ ràng dài {{minSeconds}}–60 giây. Mẫu sẽ được chuyển sang WAV đơn kênh 24 kHz.",
     "minimaxActivationHint": "Lần nghe thử hoặc thuyết minh đầu tiên sẽ kích hoạt giọng nói mới nhân bản. MiniMax có thể tính phí cho lần này.",
-    "minimaxRemoveLocal": "Gỡ khỏi trình duyệt này",
-    "minimaxDeleteRemote": "Xóa khỏi MiniMax",
-    "minimaxDeleteConfirm": "Xóa vĩnh viễn “{{name}}” khỏi tài khoản MiniMax của bạn? Các lớp học và ứng dụng khác sẽ không còn sử dụng được giọng nói này.",
-    "minimaxDeleteFailed": "MiniMax chưa xác nhận đã xóa giọng nói.",
+    "accountVoiceRemoveLocal": "Gỡ khỏi trình duyệt này",
+    "accountVoiceDeleteRemote": "Xóa khỏi {{provider}}",
+    "accountVoiceDeleteConfirm": "Xóa vĩnh viễn “{{name}}” khỏi tài khoản {{provider}} của bạn? Các lớp học và ứng dụng khác sẽ không còn sử dụng được giọng nói này.",
+    "accountVoiceDeleteFailed": "{{provider}} chưa xác nhận đã xóa giọng nói.",
+    "elevenLabsVoiceVerification": "Đã tạo giọng nói “{{name}}”. Chủ tài khoản ElevenLabs cần xác minh giọng nói này trước khi có thể sử dụng.",
+    "elevenLabsVoiceCatalogueHint": "Dịch vụ này dùng danh sách giọng nói đã cấu hình. Để nghe thử hoặc chọn giọng mới nhân bản, hãy nhờ quản trị viên thêm ID của giọng vào danh sách voices trong cấu hình nhà cung cấp.",
+    "elevenLabsVerifiedVoiceCatalogue": "Sau khi xác minh, hãy nhờ quản trị viên thêm ID này vào danh sách voices trong cấu hình nhà cung cấp.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Tải lên",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1666,8 +1699,6 @@
     "noTranscriptionResult": "Không có kết quả nào",
     "baseUrlOptional": "Địa chỉ gốc (không bắt buộc)",
     "defaultValue": "Mặc định",
-    "voiceMarin": "Khuyên dùng — chất lượng tốt nhất",
-    "voiceCedar": "Khuyên dùng — chất lượng tốt nhất",
     "voiceAlloy": "Trung tính, cân bằng",
     "voiceAsh": "Điềm đạm, chuyên nghiệp",
     "voiceBallad": "Thanh lịch, giàu nhạc điệu",
@@ -1921,12 +1952,6 @@
     "persistChangesLost": "Bộ lưu trữ đã hoạt động lại, nhưng những thay đổi bạn làm trong lúc nó gặp sự cố đã không lưu được và bị thay bằng bản lưu gần nhất.",
     "webSearchApiKeyPlaceholder": "Nhập khóa API tìm kiếm của bạn",
     "webSearchApiKeyPlaceholderServer": "Máy chủ đã có khóa, bạn có thể ghi đè nếu muốn",
-    "baiduSubSourceWeb": "Tìm trên web",
-    "baiduSubSourceWebDescription": "Các trang web thông thường từ Baidu AI Search.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Các mục từ điển bách khoa Baidu Baike.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Các bài báo học thuật từ Baidu Scholar.",
     "webSearchServerConfigured": "Máy chủ đã cấu hình khóa API tìm kiếm",
     "selectProvider": "Chọn nhà cung cấp",
     "customProvider": "Tùy chỉnh",
@@ -2620,11 +2645,11 @@
         },
         "no_text_extracted": {
           "label": "Không trích xuất được văn bản",
-          "description": "Lần phân tích này không thu được văn bản có thể sử dụng. Hãy kiểm tra nội dung hoặc thử tệp khác."
+          "description": "Không có văn bản dùng được. Hãy thử tệp khác"
         },
         "pptx_no_text": {
           "label": "Không tìm thấy văn bản trong tệp PPTX",
-          "description": "Bản trình bày này không có văn bản có thể chỉnh sửa hoặc ghi chú của người thuyết trình. Với trang chiếu chỉ có hình ảnh, hãy cấu hình dịch vụ xử lý tài liệu hỗ trợ OCR cho PPTX."
+          "description": "Không có văn bản để trích xuất. Trang chiếu chỉ có hình ảnh cần dịch vụ hỗ trợ OCR"
         },
         "processing_interrupted": {
           "label": "Phân tích chưa hoàn tất",
@@ -2640,6 +2665,22 @@
           "description": "Tệp PDF này có {{pages}} trang, vượt quá giới hạn phân tích {{maxPages}} trang. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết.",
           "descriptionWithoutCount": "Tệp PDF này vượt quá giới hạn phân tích {{maxPages}} trang. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết.",
           "descriptionWithoutLimit": "Tệp PDF này có nhiều trang hơn mức dịch vụ phân tích chấp nhận. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết."
+        },
+        "too_complex": {
+          "label": "Tệp quá phức tạp",
+          "description": "Tệp quá phức tạp. Hãy chia nhỏ rồi tải lên"
+        },
+        "service_unreachable": {
+          "label": "Không kết nối được dịch vụ phân tích",
+          "description": "Không kết nối được dịch vụ phân tích. Hãy thử lại sau"
+        },
+        "service_credentials": {
+          "label": "Lỗi khóa hoặc hạn mức của dịch vụ phân tích",
+          "description": "Lỗi khóa hoặc hạn mức của dịch vụ phân tích. Hãy liên hệ quản trị viên"
+        },
+        "file_unreadable": {
+          "label": "Tệp bị hỏng hoặc được bảo vệ",
+          "description": "Tệp bị hỏng hoặc được bảo vệ. Hãy tải lên bản khác"
         }
       },
       "status": {
@@ -2730,7 +2771,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Chưa cấu hình dịch vụ phân tích cho loại tệp này. Hãy nhờ quản trị viên cấu hình."
-      }
+      },
+      "parsedLocally": "Đã phân tích cục bộ; trang quét và công thức có thể bị thiếu"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2751,7 +2793,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau giây lát.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Lớp học",
@@ -2762,7 +2803,7 @@
       "materialAttached": "Đã có trong cuộc trò chuyện này",
       "materialStaged": "Đã có trong tin nhắn này",
       "materialsCapped": "Đang hiện {{count}} tài liệu đầu tiên — gõ tiếp để thu hẹp",
-      "materialUnavailableGuidance": "Không thể đính kèm {{name}}. {{guidance}} Bạn có thể xử lý tài liệu trên trang cơ sở tri thức."
+      "materialUnavailableGuidance": "Không thể đính kèm {{name}}. Bạn có thể xử lý tài liệu trên trang cơ sở tri thức. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",
@@ -3467,7 +3508,7 @@
       "eachStage": "Quy trình mỗi giai đoạn",
       "yourRole": "Bạn quyết định và rà soát; AI hỗ trợ viết kế hoạch và mã.",
       "preview": "Dùng ứng dụng trong vùng xem trước để kiểm tra kết quả.",
-      "advance": "Bạn quyết định khi nào đi tiếp: khi nút sang bước tiếp theo xuất hiện, hãy nhấn để tiếp tục. Ở bước kế hoạch và bước viết mã, lần nhấn đó nghĩa là bạn chấp nhận phiên bản đang được lưu.",
+      "advance": "Khi nút sang bước tiếp theo xuất hiện, bạn có thể đi tiếp bất cứ lúc nào mình sẵn sàng.",
       "startBlocked": {
         "guide": "Hoàn tất hoặc đóng hướng dẫn không gian làm việc để bắt đầu học.",
         "connecting": "Đang kết nối cập nhật trực tiếp trước khi bắt đầu học…",
@@ -3479,6 +3520,9 @@
         "unsaved": "Các tệp dự án có thay đổi chưa lưu. Lưu hoặc bỏ các thay đổi trước khi bắt đầu.",
         "preparing": "Đang chuẩn bị không gian làm việc. Vui lòng chờ trước khi bắt đầu."
       },
+      "readFull": "Đọc toàn bộ",
+      "milestoneCount": "Số giai đoạn của dự án: {{count}}",
+      "firstDecision": "Khi bạn bắt đầu dự án, người hướng dẫn sẽ giới thiệu những điều bạn cần quyết định. Bạn có thể ghi lựa chọn của mình hoặc trao đổi trước với người hướng dẫn.",
       "singleFlow": "Quy trình thực hiện dự án",
       "concepts": "Khái niệm kỹ thuật",
       "deliverables": "Chức năng đạt được"

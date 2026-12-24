@@ -184,9 +184,8 @@ export function voiceAllowedByConfiguredCatalogue(
 
 /**
  * Whether a model can speak a voice: a catalogue voice that lists compatible
- * models (OpenAI's Marin and Cedar need gpt-4o-mini-tts) only on those; any
- * other voice (no such list, a clone, a user voice) on any model. Without a
- * model the provider's default model is meant.
+ * models only on those; any other voice (no such list, a clone, a user voice)
+ * on any model. Without a model the provider's default model is meant.
  */
 export function voiceServesModel(
   providerId: string,
@@ -206,36 +205,19 @@ export function voiceServesModel(
 export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
   'openai-tts': {
     id: 'openai-tts',
-    name: 'OpenAI TTS',
+    name: 'OpenAI-compatible TTS',
     requiresApiKey: true,
     defaultBaseUrl: 'https://api.openai.com/v1',
     endpointPath: '/audio/speech',
     icon: '/logos/openai.svg',
-    models: [
-      { id: 'gpt-4o-mini-tts', name: 'GPT-4o Mini TTS' },
-      { id: 'tts-1', name: 'TTS-1' },
-      { id: 'tts-1-hd', name: 'TTS-1 HD' },
-    ],
-    defaultModelId: 'gpt-4o-mini-tts',
+    // OpenAI retires its /audio/speech models on 2027-01-06 (#2502). The
+    // provider stays as the adapter for OpenAI-compatible endpoints, whose
+    // models the deployment declares. An endpoint referenced without a model
+    // keeps receiving the model it always received.
+    models: [],
+    defaultModelId: '',
+    fallbackModelId: 'gpt-4o-mini-tts',
     voices: [
-      // Recommended voices (best quality)
-      {
-        id: 'marin',
-        name: 'Marin',
-        language: 'en',
-        gender: 'neutral',
-        description: 'voiceMarin',
-        compatibleModels: ['gpt-4o-mini-tts'],
-      },
-      {
-        id: 'cedar',
-        name: 'Cedar',
-        language: 'en',
-        gender: 'neutral',
-        description: 'voiceCedar',
-        compatibleModels: ['gpt-4o-mini-tts'],
-      },
-      // Standard voices (alphabetical)
       {
         id: 'alloy',
         name: 'Alloy',
@@ -1050,6 +1032,11 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     id: 'elevenlabs-tts',
     name: 'ElevenLabs TTS',
     requiresApiKey: true,
+    supportsAccountVoices: true,
+    accountVoiceCatalogueComplete: true,
+    configuredCatalogueExcludesSavedVoices: true,
+    allowUnverifiedDeploymentRosterVoices: true,
+    scopeVoiceRejectionsToSettings: true,
     defaultBaseUrl: 'https://api.elevenlabs.io/v1',
     endpointPath: '/text-to-speech',
     icon: '/logos/elevenlabs.svg',
@@ -1059,7 +1046,7 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
       { id: 'eleven_flash_v2', name: 'Flash v2' },
     ],
     defaultModelId: 'eleven_multilingual_v2',
-    // Free-tier-safe fallback set; account-specific/custom voices should come from /v2/voices dynamically later.
+    // Also available when the active service cannot list a personal voice catalogue.
     voices: [
       {
         id: 'EXAVITQu4vr4xnSDxMaL',
@@ -1772,7 +1759,7 @@ export const DEFAULT_TTS_VOICES: Record<BuiltInTTSProviderId, string> = {
 };
 
 export const DEFAULT_TTS_MODELS: Record<BuiltInTTSProviderId, string> = {
-  'openai-tts': 'gpt-4o-mini-tts',
+  'openai-tts': '',
   'azure-tts': '',
   'glm-tts': 'glm-tts',
   'qwen-tts': 'qwen3-tts-flash',

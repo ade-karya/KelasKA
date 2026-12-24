@@ -225,8 +225,6 @@ describe('the answer form', () => {
     useQuestionAutoConfirm.setState({
       live: live ? [key] : [],
       stopped: [],
-      autoConfirmed: [],
-      loaded: true,
     });
     await act(async () =>
       root.render(createElement(QuestionForm, { node, onAnswer, onDismiss: () => {} })),
@@ -275,7 +273,6 @@ describe('the answer form', () => {
     expect(autoSwitch()?.getAttribute('aria-checked')).toBe('true');
     await advance(DURATION);
     expect(answers).toEqual(['Go ahead']);
-    expect(useQuestionAutoConfirm.getState().autoConfirmed).toContain(key);
     // The record says the interface chose it, not the user.
     expect(provenances).toEqual([{ questionSeq: 7, source: 'auto_confirm', optionIds: ['go'] }]);
   });
@@ -303,7 +300,9 @@ describe('the answer form', () => {
       await mount(question(), false);
       await click('workbench-question-form-submit');
       expect(answers).toEqual(['Shorter, please']);
-      expect(provenances).toEqual([{ questionSeq: 7, source: 'free_text' }]);
+      expect(provenances).toEqual([
+        { questionSeq: 7, source: 'free_text', written: 'Shorter, please' },
+      ]);
     });
 
     it('canned picks with a written addition are free text that names the picks', async () => {
@@ -315,7 +314,7 @@ describe('the answer form', () => {
       await mount(question({ questionMultiSelect: true }), false);
       await click('workbench-question-form-submit');
       expect(provenances).toEqual([
-        { questionSeq: 7, source: 'free_text', optionIds: ['go', 'change'] },
+        { questionSeq: 7, source: 'free_text', optionIds: ['go', 'change'], written: 'and' },
       ]);
     });
 
@@ -416,7 +415,7 @@ describe('the answer form', () => {
   it('sends once when two forms count down for the same question', async () => {
     const node = question();
     useWorkbenchStore.setState({ sessionId: SESSION, chat: [node] } as never);
-    useQuestionAutoConfirm.setState({ live: [key], stopped: [], autoConfirmed: [], loaded: true });
+    useQuestionAutoConfirm.setState({ live: [key], stopped: [] });
     await act(async () =>
       root.render(
         createElement(
@@ -508,6 +507,34 @@ describe('the answer form', () => {
     visibility = 'visible';
     await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
     await advance(DURATION - 2000);
+    expect(answers).toEqual(['Go ahead']);
+  });
+
+  it('a countdown that starts on a hidden surface starts paused (#2283)', async () => {
+    container.setAttribute('aria-hidden', 'true');
+    await mount();
+    expect(form()?.getAttribute('data-auto-confirm')).toBe('paused');
+    await advance(DURATION * 3);
+    expect(answers).toEqual([]);
+    container.removeAttribute('aria-hidden');
+    // The surface poll is on the countdown's own cadence; then the rest runs.
+    await advance(250);
+    expect(form()?.getAttribute('data-auto-confirm')).toBe('running');
+    await advance(DURATION);
+    expect(answers).toEqual(['Go ahead']);
+  });
+
+  it('pauses when the workspace hides the surface mid-countdown, and resumes with the time left (#2283)', async () => {
+    await mount();
+    await advance(2000);
+    // Another tab in the strip, the pane folded, another page: the pane says so.
+    container.setAttribute('aria-hidden', 'true');
+    await advance(300);
+    expect(form()?.getAttribute('data-auto-confirm')).toBe('paused');
+    await advance(DURATION * 3);
+    expect(answers).toEqual([]);
+    container.removeAttribute('aria-hidden');
+    await advance(250 + DURATION - 2000);
     expect(answers).toEqual(['Go ahead']);
   });
 
@@ -620,13 +647,11 @@ describe('the answer form', () => {
 
   it('labels the answered card as auto-selected', async () => {
     const node = question({ questionAnswered: true });
-    useWorkbenchStore.setState({ sessionId: SESSION, chat: [node] } as never);
-    useQuestionAutoConfirm.setState({ autoConfirmed: [key], loaded: true });
-    await act(async () => root.render(createElement(QuestionCard, { node })));
+    const auto = { ...node, questionAutoConfirmed: true as const };
+    await act(async () => root.render(createElement(QuestionCard, { node: auto })));
     expect(
       container.querySelector('[data-testid="workbench-question-auto-confirmed"]'),
     ).not.toBeNull();
-    useQuestionAutoConfirm.setState({ autoConfirmed: [] });
     await act(async () => root.render(createElement(QuestionCard, { node })));
     expect(container.querySelector('[data-testid="workbench-question-auto-confirmed"]')).toBeNull();
   });

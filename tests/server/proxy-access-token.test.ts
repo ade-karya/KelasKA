@@ -2,7 +2,7 @@ import { createHmac } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-import { proxy, proxy as middleware } from '@/proxy';
+import { proxy } from '@/proxy';
 import { ACCESS_TOKEN_MAX_AGE_MS } from '@/lib/server/access-token-shared';
 
 const CODE = 'demo-code-that-is-long-enough';
@@ -114,7 +114,7 @@ describe('retired provider request headers', () => {
         method: 'POST',
         headers: { [name]: 'not-for-the-response' },
       });
-      const response = await middleware(request);
+      const response = await proxy(request);
       expect(response.status).toBe(400);
       const body = await response.json();
       expect(body.error).toContain(name);
@@ -129,9 +129,9 @@ describe('retired provider request headers', () => {
       for (const code of ['', CODE]) {
         vi.stubEnv('ACCESS_CODE', code);
         const url = new URL(path, 'http://localhost');
-        const clean = await middleware(new NextRequest(url));
+        const clean = await proxy(new NextRequest(url));
         expect(clean.headers.get('x-middleware-next')).toBe('1');
-        const stale = await middleware(new NextRequest(url, { headers: { 'x-model': 'old' } }));
+        const stale = await proxy(new NextRequest(url, { headers: { 'x-model': 'old' } }));
         expect(stale.status).toBe(400);
         expect((await stale.json()).error).toContain('#migrating-from-the-legacy-configuration');
       }
@@ -143,7 +143,7 @@ describe('retired provider request headers', () => {
     const request = new NextRequest('http://localhost/api/health', {
       headers: { 'x-api-key': 'old', 'x-model': 'old' },
     });
-    expect((await middleware(request)).headers.get('x-middleware-next')).toBe('1');
+    expect((await proxy(request)).headers.get('x-middleware-next')).toBe('1');
   });
 
   it('checks access before reporting deprecated headers on protected routes', async () => {
@@ -151,7 +151,7 @@ describe('retired provider request headers', () => {
     const request = new NextRequest('http://localhost/api/chat/pi', {
       headers: { 'x-model': 'old' },
     });
-    expect((await middleware(request)).status).toBe(401);
+    expect((await proxy(request)).status).toBe(401);
   });
 
   it('checks the migration after accepting a valid access cookie', async () => {
@@ -163,6 +163,6 @@ describe('retired provider request headers', () => {
         'X-Model': '',
       },
     });
-    expect((await middleware(request)).status).toBe(400);
+    expect((await proxy(request)).status).toBe(400);
   });
 });

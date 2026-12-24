@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Watchdog layanan sesi Kaggle/Colab.
 #
-# PM2 mengawasi app Next.js, tetapi OmniRoute, Webmin, konektor cloudflared,
-# dan loop snapshot dijalankan sebagai proses terpisah. Tanpa penjaga, satu
-# crash membuat omniroute.riau.ai / webmin.riau.ai mati sampai sesi berakhir.
-# Skrip ini memeriksa keempatnya setiap KELASKA_WATCHDOG_INTERVAL detik dan
-# menyalakan ulang yang mati. install.sh menjalankannya detached:
+# PM2 mengawasi app Next.js, tetapi OmniRoute, Webmin, dan loop snapshot
+# dijalankan sebagai proses terpisah. Tanpa penjaga, satu crash membuat
+# layanan itu mati sampai sesi berakhir. Skrip ini memeriksanya setiap
+# KELASKA_WATCHDOG_INTERVAL detik dan menyalakan ulang yang mati.
+# install.sh menjalankannya detached:
 #   setsid nohup bash scripts/session-watchdog.sh >>data/session-watchdog.log 2>&1 &
 set -u
 
@@ -132,29 +132,9 @@ restart_webmin() {
   fi
 }
 
-restart_cloudflared() {
-  cooldown_ok cloudflared || return 0
-  mark_restart cloudflared
-  local token
-  token="$(env_get KELASKA_GENERAL_TUNNEL_TOKEN)"
-  if [[ -z "$token" ]]; then
-    log "cloudflared: KELASKA_GENERAL_TUNNEL_TOKEN tidak ada; konektor tidak bisa dinyalakan"
-    return 1
-  fi
-  if ! command -v cloudflared >/dev/null 2>&1; then
-    log "cloudflared: binary tidak ada"
-    return 1
-  fi
-  log "cloudflared: mati; menyalakan ulang tunnel umum"
-  setsid nohup env TUNNEL_TOKEN="$token" cloudflared tunnel --no-autoupdate run \
-    >>"$ROOT_DIR/data/cloudflared.log" 2>&1 </dev/null &
-  sleep 3
-  if pgrep -f '[c]loudflared tunnel' >/dev/null 2>&1; then
-    log "cloudflared: berjalan"
-  else
-    log "cloudflared: gagal start"
-  fi
-}
+# The general tunnel connector (omniroute./webmin. hostnames) is owned by the
+# deploy/kaggle branch kernel now, not by this Colab-branch watchdog: the
+# general tunnel token must not be read on this branch. See AGENTS.md.
 
 restart_persist() {
   cooldown_ok persist || return 0
@@ -193,10 +173,6 @@ check_all() {
     http_ok "https://127.0.0.1:${WEBMIN_PORT}/" \
       || restart_webmin || true
   fi
-  if [[ -n "$(env_get KELASKA_GENERAL_TUNNEL_TOKEN)" ]]; then
-    pgrep -f '[c]loudflared tunnel' >/dev/null 2>&1 \
-      || restart_cloudflared || true
-  fi
   if [[ -f "$ROOT_DIR/scripts/session-persist.py" ]] \
     && { [[ -n "$(env_get SUPABASE_URL)" ]] || [[ -n "$(env_get NEXT_PUBLIC_SUPABASE_URL)" ]]; }; then
     pgrep -f '[s]ession-persist.py loop' >/dev/null 2>&1 \
@@ -218,7 +194,7 @@ fi
 
 trap 'log "watchdog berhenti"; exit 0' TERM INT
 echo $$ >"$ROOT_DIR/data/session-watchdog.pid" 2>/dev/null || true
-log "watchdog aktif: interval ${INTERVAL}s (omniroute, webmin, cloudflared, session-persist)"
+log "watchdog aktif: interval ${INTERVAL}s (omniroute, webmin, session-persist)"
 
 while true; do
   check_all

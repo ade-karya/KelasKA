@@ -17,6 +17,7 @@ import type { AgentSessionAutomaticTitleStore, AgentSessionTitleStore } from '..
 import { runAgentSessionConcurrencyContract } from './agent-session-concurrency-contract.js';
 import { runAgentSessionAutomaticTitleContract } from './agent-session-automatic-title-contract.js';
 import { makeAgentSessionInput, runAgentSessionStoreContract } from './agent-session-contract.js';
+import { runAgentSessionSummaryContract } from './agent-session-summary-contract.js';
 import { runAgentSessionUrlContract } from './agent-session-url-contract.js';
 
 function optionsFor(db: PGlite): PgAgentSessionStoreOptions {
@@ -52,6 +53,11 @@ describe('PgAgentSessionStore with PGlite', () => {
       ),
   });
   runAgentSessionUrlContract('Postgres (PGlite)', () => store);
+  runAgentSessionSummaryContract(
+    'Postgres (PGlite)',
+    (options) => new PgAgentSessionStore(db, { ...optionsFor(db), ...options }),
+    () => db,
+  );
 
   test('detaches a Skill under the active lease and commits its notice exactly once', async () => {
     await store.createSession(makeAgentSessionInput({ skillId: 'usk_deleted' }));
@@ -423,10 +429,11 @@ describe('PgAgentSessionStore with PGlite', () => {
     await db.query(
       `UPDATE agent_sessions SET status = CASE WHEN id = 'running' THEN 'running' ELSE 'succeeded' END`,
     );
-    // Simulate a database from before version 4: no column, no recorded version.
+    // Simulate a database from before version 5 (open_question_seq; v4 upstream):
+    // no column, no recorded version.
     await db.query(`ALTER TABLE agent_sessions DROP COLUMN open_question_seq`);
     await db.query(
-      `DELETE FROM openmaic_schema_migrations WHERE store = 'agent-session' AND version = 4`,
+      `DELETE FROM openmaic_schema_migrations WHERE store = 'agent-session' AND version = 5`,
     );
 
     await ensureAgentSessionSchema(db);

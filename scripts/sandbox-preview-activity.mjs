@@ -1,5 +1,14 @@
+import { PREVIEW_GRANT_TTL_MS } from './sandbox-preview-policy.mjs';
+
 /** Keep the gateway shell separate from course HTML: no response rewriting or learner source edits. */
-export function installPreviewActivity(frame, activityKey, appOrigin, controlled) {
+export function installPreviewActivity(
+  frame,
+  activityKey,
+  appOrigin,
+  controlled,
+  maxGrantAgeMs,
+  ownerRenews,
+) {
   'use strict';
   // Capture these before untrusted same-origin app code can replace its parent's
   // fetch/listener methods. Keep the capability in a private Request, not DOM,
@@ -29,7 +38,10 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
     watch = setInterval;
   const request = new NativeRequest(new URL('/__openmaic_activity', location.href), {
     method: 'POST',
-    headers: { 'x-openmaic-preview-activity': activityKey },
+    headers: {
+      'x-openmaic-preview-activity': activityKey,
+      ...(ownerRenews ? { 'x-openmaic-preview-renew': 'owner' } : {}),
+    },
   });
   let enabled = !controlled;
   const inertRoots = new WeakMap();
@@ -55,6 +67,9 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
     ? {
         query: Function.prototype.call.bind(Document.prototype.querySelector),
         queryAll: Function.prototype.call.bind(Document.prototype.querySelectorAll),
+        atPoint: Function.prototype.call.bind(Document.prototype.elementFromPoint),
+        contains: Function.prototype.call.bind(Element.prototype.contains),
+        style: getComputedStyle.bind(globalThis),
         byId: Function.prototype.call.bind(Document.prototype.getElementById),
         matches: Function.prototype.call.bind(Element.prototype.matches),
         attribute: Function.prototype.call.bind(Element.prototype.getAttribute),
@@ -69,6 +84,10 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         reveal: Function.prototype.call.bind(Element.prototype.scrollIntoView),
       }
     : null;
+  const visibleTarget = (el) =>
+    el &&
+    !measure.closest(el, '[aria-hidden="true"],[hidden]') &&
+    (!measure.visible || measure.visible(el, { visibilityProperty: true, opacityProperty: true }));
   // Only compare captions on controls, labels and headings. Never send their text, the DOM,
   // or input values to the parent. An ambiguous name cannot identify a teaching target.
   const byLabel = (app, label) => {
@@ -92,12 +111,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         ['aria-label', 'placeholder', 'title'].some(
           (attr) => normalize(measure.attribute(el, attr)) === wanted,
         );
-      if (!matches || measure.closest(el, '[aria-hidden="true"],[hidden]')) continue;
-      if (
-        measure.visible &&
-        !measure.visible(el, { visibilityProperty: true, opacityProperty: true })
-      )
-        continue;
+      if (!matches || !visibleTarget(el)) continue;
       const box = measure.bounds(el);
       if (!box.width || !box.height) continue;
       // A label and its input may both have the same accessible name.
@@ -124,7 +138,8 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
     }
     changed = false;
     pending = true;
-    next = now() + 30_000;
+    const startedAt = now();
+    next = startedAt + 30_000;
     try {
       // No iterable headers or inherited RequestInit properties are exposed to app hooks.
       const init = create(null);
@@ -141,8 +156,8 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         const expiresAt = Number(
           header(responseHeaders(response), 'x-openmaic-preview-expires-at'),
         );
-        if (Number.isFinite(expiresAt) && expiresAt > now() && expiresAt <= now() + 300_000)
-          notify({ type: 'openmaic-preview-activity', expiresAt }, appOrigin);
+        if (Number.isFinite(expiresAt) && expiresAt > now() && expiresAt <= now() + maxGrantAgeMs)
+          notify({ type: 'openmaic-preview-activity', expiresAt, startedAt }, appOrigin);
       }
       if ((code < 200 || code >= 300) && code !== 403) changed = enabled;
     } catch {
@@ -215,11 +230,25 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
           const app = message.document(frame);
           const element =
             app && (named ? byLabel(app, data.label) : measure.query(app, data.selector));
-          if (element) {
+          if (visibleTarget(element)) {
             if (data.reveal === true)
               measure.reveal(element, { block: 'center', inline: 'nearest' });
             const box = measure.bounds(element);
-            rect = { x: box.x, y: box.y, width: box.width, height: box.height };
+            // Probe the center of the visible portion, where the workbench points.
+            const left = Math.max(0, box.x),
+              right = Math.min(innerWidth, box.x + box.width);
+            const top = Math.max(0, box.y),
+              bottom = Math.min(innerHeight, box.y + box.height);
+            if (right > left && bottom > top) {
+              const hit = measure.atPoint(app, (left + right) / 2, (top + bottom) / 2);
+              if (
+                hit &&
+                (measure.contains(element, hit) ||
+                  (measure.contains(hit, element) &&
+                    measure.style(element).pointerEvents === 'none'))
+              )
+                rect = { x: box.x, y: box.y, width: box.width, height: box.height };
+            }
           }
         } catch {}
         // The nested app fills this shell, so its viewport is the shell's.
@@ -261,7 +290,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
 }
 
 /** Only the owned shell reports the nested document's browser-observed readiness. */
-export function installPreviewReadiness(frame, appOrigin, prepareDocument) {
+export function installPreviewReadiness(frame, appOrigin, prepareDocument, expiresAt) {
   'use strict';
   if (typeof appOrigin !== 'string') return;
   const notify = parent.postMessage.bind(parent);
@@ -296,6 +325,7 @@ export function installPreviewReadiness(frame, appOrigin, prepareDocument) {
           {
             type: html ? 'openmaic-preview-ready' : 'openmaic-preview-error',
             ...(canReconnect && { canReconnect: true }),
+            ...(html && expiresAt !== undefined && { expiresAt }),
           },
           appOrigin,
         );
@@ -324,17 +354,19 @@ export function previewShell(nonce) {
 <p id="status">Opening preview…</p><script nonce="${nonce}">
 (()=>{'use strict';
 const notifyFailure=parent.postMessage.bind(parent);
-const controlled=new URL(location.href).searchParams.get('openmaic-input')==='1';
+const params=new URL(location.href).searchParams;
+const controlled=params.get('openmaic-input')==='1';
+const ownerRenews=controlled&&params.get('openmaic-renew')==='owner';
 // Bootstrap callbacks remain executable, but the app must not inject new shell
 // scripts using a copied nonce (including one exposed by CSP violation reports).
 // Applied CSP policies intersect and cannot be relaxed by removing this meta.
 const scriptSeal=document.createElement('meta');scriptSeal.httpEquiv='Content-Security-Policy';scriptSeal.content="script-src 'none'";document.head.append(scriptSeal);
 let ticket=location.hash.slice(1);history.replaceState(null,'','/__openmaic_preview');
 fetch('/__openmaic_authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})})
-.then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
-const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled);
+.then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument,expiresAt}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
+const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled,${PREVIEW_GRANT_TTL_MS},ownerRenews&&standaloneDocument===true);
 if(controlled)frame.style.visibility='hidden';
-(${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
+(${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument,expiresAt);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
 .catch(()=>{document.getElementById('status').textContent='Access expired. Reopen from Kelas KA.';
 // Before authorization there is no configured appOrigin. This static failure
 // contains no credential or application data and cannot grant readiness/activity.

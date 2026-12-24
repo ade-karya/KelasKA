@@ -4,6 +4,7 @@
  * POST /api/chat/pi - runs the in-class multi-agent chain as a single
  * server-side Pi agent loop.
  */
+import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { PiGeminiNativeRequiredError } from '@/lib/server/model-config/pi-gemini-route';
@@ -98,7 +99,17 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
 
   try {
     const body: StatelessChatRequest = await req.json();
-    chatModel = body.model;
+    const retired = retiredProviderFieldsResponse(body, [
+      'model',
+      'apiKey',
+      'baseUrl',
+      'providerType',
+      'webSearchProviderId',
+      'webSearchApiKey',
+      'webSearchBaseUrl',
+      'webSearchModelId',
+    ]);
+    if (retired) return retired;
     chatMessageCount = body.messages?.length;
 
     if (!body.messages || !Array.isArray(body.messages)) {
@@ -185,18 +196,12 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       modelInfo,
       thinkingConfig: resolvedThinkingConfig,
     } = await resolveModel({
-      modelString: body.model,
       stage: 'chat-adapter',
       requireToolCalling: true,
       workspaceId: await requestWorkspaceId(req),
-      apiKey: body.apiKey,
-      baseUrl: body.baseUrl,
-      providerType: body.providerType,
-      // Let resolveModel arbitrate thinking too: a routed chat-adapter's thinking
-      // wins, an unrouted one honors this client thinking (see resolve-model.ts).
-      thinkingConfig: body.thinkingConfig ?? body.thinking,
     });
 
+    chatModel = providerId;
     if (isProviderKeyRequired(providerId) && !resolvedApiKey) {
       return apiError('MISSING_API_KEY', 401, 'API Key is required');
     }
@@ -248,7 +253,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       hasNativeWhiteboardAction(agent.allowedActions),
     );
     let nativeWhiteboardService: ReturnType<typeof createWhiteboardRuntimeService> | undefined;
-    let nativeWhiteboardLearnerKey: string | undefined;
     if (
       childRuntimeMode === 'native' &&
       enableWhiteboardTools &&
@@ -261,7 +265,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       const learnerKey = principal.ownerId;
       try {
         const provider = await getServerPersistenceProvider(process.env.DATABASE_URL);
-        nativeWhiteboardLearnerKey = learnerKey;
         nativeWhiteboardService = createWhiteboardRuntimeService({
           // Guarded like /api/persistence/runtime/*: a deleted course takes
           // no new runtime from the whiteboard either.
@@ -277,13 +280,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
     if (childRuntimeMode === 'native') {
       try {
         const workspaceId = await requestWorkspaceId(req);
-        nativeWebSearchConfig = await resolveClassroomWebSearchConfig(workspaceId, {
-          webSearchProviderId: body.webSearchProviderId,
-          webSearchApiKey: body.webSearchApiKey,
-          webSearchBaseUrl: body.webSearchBaseUrl,
-          webSearchModelId: body.webSearchModelId,
-          baiduSubSources: body.baiduSubSources,
-        });
+        nativeWebSearchConfig = await resolveClassroomWebSearchConfig(workspaceId);
         const connection = await resolveWebFetchCapability(workspaceId).catch((error: unknown) => {
           log.warn('Classroom fetch_url unavailable: webFetch slot did not resolve', error);
           return null;
@@ -351,7 +348,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
           nativeWebFetch,
           nativeWhiteboardService,
           nativeWhiteboardStageId: nativeWhiteboardService ? validRequestStartStageId : undefined,
-          nativeWhiteboardLearnerKey,
           requestStartManualVisibilityRevision:
             Number.isSafeInteger(body.storeState.whiteboardManualVisibilityRevision) &&
             (body.storeState.whiteboardManualVisibilityRevision ?? -1) >= 0
@@ -411,7 +407,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
     return new Response(readable, {
       headers: {
         'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
         ...(elementReference ? { [ELEMENT_REFERENCE_ACCEPTED_HEADER]: '1' } : {}),
       },

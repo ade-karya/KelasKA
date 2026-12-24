@@ -178,6 +178,7 @@
     "videoQueued": "Menunggu antrean render...",
     "videoQueuePosition": "Dalam antrean, posisi {{position}}",
     "videoWarnings": "Ada {{assets}} materi yang hilang, dan {{diagnostics}} masalah dalam laporan ekspor.",
+    "videoSkippedClips": "{{count}} klip video tidak dapat disertakan; slide tersebut memakai gambar diam dan narasi.",
     "videoMp4Success": "Video sudah dirender",
     "videoServiceUnavailable": "Layanan render belum dikonfigurasi —— ZIP proyek sudah diunduh untuk render lokal.",
     "videoResolution": "Resolusi",
@@ -533,8 +534,6 @@
       "deckLabel": "Adegan",
       "moreActions": "Tindakan lainnya",
       "rename": "Ganti nama",
-      "sceneIncomplete": "Konten halaman ini belum lengkap",
-      "sceneHasErrors": "Halaman ini memiliki kesalahan",
       "addPage": "Tambah halaman",
       "nextPage": "Halaman berikutnya",
       "prevPage": "Halaman sebelumnya"
@@ -823,6 +822,29 @@
       "elementRefHint": "Rujukan elemen — elemen terpilih dikirim ke Agent bersama pesan berikutnya",
       "globalTools": "Alat global"
     },
+    "issues": {
+      "buttonLabel": "Masalah kursus",
+      "buttonLabelWithCount": "Masalah kursus ({{count}})",
+      "summary": "{{count}} masalah",
+      "summary_one": "{{count}} masalah",
+      "summary_other": "{{count}} masalah",
+      "empty": "Tidak ada masalah yang ditemukan di kursus ini.",
+      "goToPage": "Buka {{page}}",
+      "pageLabel": "Halaman {{index}} · {{title}}",
+      "untitledPage": "Halaman tanpa judul",
+      "kind": {
+        "speechWithoutAudio": "Narasi tidak memiliki audio",
+        "mediaNotGenerated": "Gambar atau video belum dibuat",
+        "danglingCue": "Sebuah aksi menunjuk ke elemen yang sudah tidak ada",
+        "emptyActions": "Halaman tidak memiliki aksi",
+        "emptySpeech": "Teks narasi kosong",
+        "unboundCue": "Sebuah aksi tidak terikat ke elemen",
+        "emptyDiscussion": "Diskusi tidak memiliki topik"
+      },
+      "fixWithAgent": "Perbaiki dengan AI",
+      "fixPrefill": "Mohon perbaiki masalah di kursus ini.",
+      "loadFailed": "Tidak dapat memeriksa masalah pada kursus ini."
+    },
     "color": {
       "sampleFromScreen": "Ambil warna dari layar"
     },
@@ -864,7 +886,11 @@
     "mobileEmpty": "Belum ada catatan papan tulis",
     "mobileEmptyHint": "Turunan, rumus, dan diagram yang ditambahkan guru akan muncul di sini",
     "zoomIn": "Perbesar",
-    "zoomOut": "Perkecil"
+    "zoomOut": "Perkecil",
+    "copyAllText": "Salin semua teks",
+    "copySuccess": "Semua teks disalin ke papan klip",
+    "copyError": "Gagal menyalin teks",
+    "copyEmpty": "Tidak ada teks untuk disalin"
   },
   "quiz": {
     "title": "Kuis",
@@ -1193,11 +1219,14 @@
     "folderCreateFailed": "Gagal membuat folder",
     "folderRenameFailed": "Gagal mengganti nama folder",
     "folderDeleteFailed": "Gagal menghapus folder",
+    "folderCoursesDeleteFailed": "{{deleted}} dari {{total}} kursus terhapus, lalu satu kursus gagal dihapus. Folder dan kursus sisanya masih ada.",
     "moveFailed": "Gagal memindahkan kursus",
     "deleteFailed": "Gagal menghapus kelas",
     "persistenceUnavailable": "Persistensi tidak tersedia. Kelas yang tersimpan tidak dapat dimuat.",
     "emptyFolderHint": "Folder ini masih kosong",
     "emptyLibraryHint": "Belum ada kursus — buat di atas, atau impor kursus.",
+    "libraryUnavailable": "Gagal memuat daftar kursus",
+    "libraryRefreshFailed": "Gagal menyegarkan daftar kursus",
     "folderNameEmpty": "Nama folder tidak boleh kosong",
     "deleteFolderOnly": "Hapus folder saja",
     "deleteFolderAndCourses": "Hapus folder dan {{count}} kursus",
@@ -1451,6 +1480,7 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
@@ -1556,7 +1586,7 @@
     "asrProvider": "Provider ASR",
     "asrLanguage": "Bahasa pengenalan",
     "browserNativeNote": "ASR bawaan browser tanpa konfigurasi, sepenuhnya gratis",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS kompatibel OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1611,13 +1641,16 @@
     "voxcpmStopPreview": "Hentikan pratinjau",
     "voxcpmPreviewVoice": "Pratinjau suara",
     "voxcpmDeleteVoice": "Hapus suara",
-    "minimaxVoicesTitle": "Suara kustom MiniMax",
-    "minimaxReferenceHint": "Unggah 10–60 detik rekaman suara yang jernih. Sampel dikonversi ke WAV mono 24 kHz.",
+    "accountVoiceTitle": "Suara {{provider}}",
+    "accountVoiceReferenceHint": "Unggah {{minSeconds}}–60 detik rekaman suara yang jernih. Sampel dikonversi ke WAV mono 24 kHz.",
     "minimaxActivationHint": "Pratinjau atau narasi pertama akan mengaktifkan klon baru dan dapat menimbulkan biaya MiniMax.",
-    "minimaxRemoveLocal": "Hapus dari browser ini",
-    "minimaxDeleteRemote": "Hapus dari MiniMax",
-    "minimaxDeleteConfirm": "Hapus “{{name}}” secara permanen dari akun MiniMax Anda? Kelas dan aplikasi lain yang memakai suara ini akan kehilangan akses.",
-    "minimaxDeleteFailed": "MiniMax tidak mengonfirmasi bahwa suara telah dihapus.",
+    "accountVoiceRemoveLocal": "Hapus dari browser ini",
+    "accountVoiceDeleteRemote": "Hapus dari {{provider}}",
+    "accountVoiceDeleteConfirm": "Hapus “{{name}}” secara permanen dari akun {{provider}} Anda? Kelas dan aplikasi lain yang memakai suara ini akan kehilangan akses.",
+    "accountVoiceDeleteFailed": "{{provider}} tidak mengonfirmasi bahwa suara telah dihapus.",
+    "elevenLabsVoiceVerification": "“{{name}}” telah dibuat. Pemilik akun ElevenLabs harus memverifikasi suara ini sebelum dapat digunakan.",
+    "elevenLabsVoiceCatalogueHint": "Layanan ini memakai daftar suara yang dikonfigurasi. Untuk mempratinjau atau memilih klon baru, minta administrator pengaturan menambahkan ID-nya ke daftar suara provider.",
+    "elevenLabsVerifiedVoiceCatalogue": "Setelah verifikasi, minta administrator pengaturan menambahkan ID ini ke daftar suara provider.",
     "qwenCloneVoicesTitle": "Suara kloning Qwen TTS",
     "qwenCloneUploadShort": "Unggah",
     "qwenCloneRefAudioHint": "Gunakan sampel suara yang bersih berdurasi 1–60 detik, disarankan 10–20 detik; audio akan dikonversi ke PCM WAV mono 24 kHz.",
@@ -1666,8 +1699,6 @@
     "noTranscriptionResult": "Tidak ada hasil pengenalan",
     "baseUrlOptional": "Base URL (opsional)",
     "defaultValue": "Bawaan",
-    "voiceMarin": "Direkomendasikan - Kualitas terbaik",
-    "voiceCedar": "Direkomendasikan - Kualitas terbaik",
     "voiceAlloy": "Netral, seimbang",
     "voiceAsh": "Tenang, profesional",
     "voiceBallad": "Elegan, liris",
@@ -1921,12 +1952,6 @@
     "persistChangesLost": "Penyimpanan sudah pulih, tetapi perubahan yang Anda buat saat penyimpanan tidak tersedia tidak dapat disimpan dan telah diganti dengan versi terakhir yang tersimpan.",
     "webSearchApiKeyPlaceholder": "Masukkan API Key pencarian Anda",
     "webSearchApiKeyPlaceholderServer": "Kunci sisi server sudah dikonfigurasi, opsional untuk menimpa",
-    "baiduSubSourceWeb": "Pencarian web",
-    "baiduSubSourceWebDescription": "Gunakan pencarian Baidu AI untuk mendapatkan hasil web umum.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Gunakan Baidu Baike untuk mendapatkan ringkasan entri.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Gunakan Baidu Scholar untuk mendapatkan hasil makalah.",
     "webSearchServerConfigured": "API Key pencarian sisi server sudah dikonfigurasi",
     "selectProvider": "Pilih vendor",
     "customProvider": "Kustom",
@@ -2620,11 +2645,11 @@
         },
         "no_text_extracted": {
           "label": "Tidak ada teks yang diekstrak",
-          "description": "Tidak ada teks yang dapat digunakan kali ini. Periksa isinya atau coba file lain."
+          "description": "Tidak ada teks yang dapat digunakan. Coba file lain."
         },
         "pptx_no_text": {
           "label": "Tidak ada teks ditemukan di PPTX",
-          "description": "Presentasi ini tidak memiliki teks yang dapat disunting atau catatan pembicara. Untuk slide yang hanya berisi gambar, konfigurasikan layanan dokumen yang mendukung OCR PPTX."
+          "description": "Tidak ada teks untuk diekstrak. Slide berisi gambar saja memerlukan layanan penguraian dengan OCR."
         },
         "processing_interrupted": {
           "label": "Penguraian tidak selesai",
@@ -2640,6 +2665,22 @@
           "description": "PDF ini memiliki {{pages}} halaman, melebihi batas penguraian {{maxPages}} halaman. Pisahkan lalu unggah bagian-bagiannya, atau unggah hanya bab yang Anda butuhkan.",
           "descriptionWithoutCount": "PDF ini melebihi batas penguraian {{maxPages}} halaman. Pisahkan lalu unggah bagian-bagiannya, atau unggah hanya bab yang Anda butuhkan.",
           "descriptionWithoutLimit": "PDF ini memiliki lebih banyak halaman daripada yang diterima layanan penguraian. Pisahkan lalu unggah bagian-bagiannya, atau unggah hanya bab yang Anda butuhkan."
+        },
+        "too_complex": {
+          "label": "Berkas terlalu rumit",
+          "description": "Berkas terlalu rumit. Pisahkan lalu unggah bagian-bagiannya."
+        },
+        "service_unreachable": {
+          "label": "Layanan penguraian tidak dapat dijangkau",
+          "description": "Tidak dapat menjangkau layanan penguraian. Coba lagi nanti"
+        },
+        "service_credentials": {
+          "label": "Masalah kunci atau kuota layanan penguraian",
+          "description": "Masalah kunci atau kuota layanan penguraian. Tanyakan kepada administrator Anda"
+        },
+        "file_unreadable": {
+          "label": "Berkas rusak atau terlindungi",
+          "description": "Berkas rusak atau terlindungi. Unggah salinan lain"
         }
       },
       "status": {
@@ -2730,7 +2771,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Belum ada parser yang dikonfigurasi untuk jenis file ini. Minta administrator mengonfigurasinya."
-      }
+      },
+      "parsedLocally": "Diurai secara lokal; halaman hasil pindai dan rumus mungkin tidak terbaca"
     },
     "untitledCourse": "Kelas tanpa nama",
     "sceneCount": "{{count}} halaman",
@@ -2751,7 +2793,6 @@
       "alreadyNamed": "Sudah dirujuk",
       "remove": "Hapus {{name}}",
       "pillHint": "Pesan ini merujuk ke “{{name}}”",
-      "notAccepted": "Layanan sementara tidak tersedia, silakan coba lagi nanti.",
       "reference": "Rujuk “{{name}}”",
       "capped": "Hanya menampilkan {{count}} pertama, terus ketik untuk mempersempit",
       "classrooms": "Kelas",
@@ -2762,7 +2803,7 @@
       "materialAttached": "Sudah ada di percakapan ini",
       "materialStaged": "Sudah ada di pesan ini",
       "materialsCapped": "Menampilkan {{count}} materi pertama — terus ketik untuk mempersempit",
-      "materialUnavailableGuidance": "{{name}} tidak dapat dilampirkan. {{guidance}} Anda dapat mengelolanya di halaman basis pengetahuan."
+      "materialUnavailableGuidance": "{{name}} tidak dapat dilampirkan. Anda dapat mengelolanya di halaman basis pengetahuan. {{guidance}}"
     },
     "heroTitle": "Ingin menciptakan apa hari ini?",
     "heroSubtitle": "Sampaikan ide Anda dan ubah menjadi perjalanan belajar yang bisa dialami langsung",
@@ -3479,6 +3520,9 @@
         "unsaved": "Berkas proyek memiliki perubahan yang belum disimpan. Simpan atau buang perubahan sebelum mulai.",
         "preparing": "Menyiapkan workspace. Mohon tunggu sebelum mulai."
       },
+      "readFull": "Baca selengkapnya",
+      "milestoneCount": "Milestone proyek: {{count}}",
+      "firstDecision": "Setelah Anda memulai proyek, tutor akan memperkenalkan keputusan yang akan diambil. Anda dapat menuliskan pilihan atau membicarakannya dengan tutor terlebih dahulu.",
       "singleFlow": "Alur kerja proyek",
       "concepts": "Konsep rekayasa",
       "deliverables": "Hasil fungsional"

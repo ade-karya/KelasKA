@@ -17,13 +17,13 @@ restore() {
   local status=$?
   # Restore in reverse order; `mv` back only what this script parked.
   for rel in \
-    instrumentation.node.ts \
     instrumentation.ts \
     proxy.ts \
     app/generation-preview/layout.tsx \
     'app/project-workspace/[workspaceId]' \
     'app/classroom/[id]' \
     app/docs \
+    app/auth/callback \
     app/api; do
     if [[ -e "$HOLD/$rel" ]]; then
       rm -rf "$ROOT/$rel"
@@ -49,11 +49,11 @@ park() {
 # or dynamic route segments. Each has a query-string equivalent in `app/`.
 park app/api
 park app/docs
+park app/auth/callback
 park 'app/classroom/[id]'
 park 'app/project-workspace/[workspaceId]'
 park proxy.ts
 park instrumentation.ts
-park instrumentation.node.ts
 
 # The generation preview is a client-only page; its layout only exists to force
 # dynamic rendering, which a static export cannot honor.
@@ -95,8 +95,6 @@ echo "[vercel-static] building static UI (output: export)"
 # `public/`, which a static export copies verbatim.
 node scripts/sync-interactive-assets.mjs
 node scripts/prepare-code-editor.mjs
-node scripts/sync-maic-importer.mjs
-node scripts/assert-vendor-maic-importer.mjs
 node scripts/build-standalone-player.mjs
 node_modules/.bin/next build
 

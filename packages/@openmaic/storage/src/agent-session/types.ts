@@ -63,7 +63,26 @@ export const AGENT_SESSION_LIFECYCLE = {
   materialExtraction: 'material_extraction',
   userQuestion: 'user_question',
   libraryChanged: 'library_changed',
+  sessionUpdated: 'session_updated',
 } as const;
+
+/**
+ * Data of a `session_updated` event: the session's summary after a change,
+ * complete, so a reader keeps only the newest one. Written in the transaction
+ * that made the change, for the sessions
+ * {@link AgentSessionHooks.recordsSessionSummary} selects. A failure is not
+ * described here; readers get it from the session.
+ */
+export interface AgentSessionSummary {
+  status: AgentSessionStatus;
+  title: string | null;
+  /** See {@link AgentSessionMeta.awaitingAnswer}. */
+  awaitingAnswer: boolean;
+  /** The session's stage. */
+  courseId: string;
+  cancelRequested: boolean;
+  deleted: boolean;
+}
 
 export type AgentSessionLifecycleEventType =
   (typeof AGENT_SESSION_LIFECYCLE)[keyof typeof AGENT_SESSION_LIFECYCLE];
@@ -145,6 +164,35 @@ export interface CreateAgentSessionInput {
 
 export type AgentSessionClaimReason = 'queued' | 'orphaned';
 
+/**
+ * A runner's word on its own capacity, written to the shared store on a
+ * periodic heartbeat: the claim loop's concurrency cap, how many slots are
+ * busy right now, whether the runner has stopped claiming (draining), and
+ * when the word was spoken. A replica whose heartbeat the staleness cutoff
+ * has expired speaks for no capacity — its sessions are claimable again
+ * exactly as an expired lease is.
+ */
+export interface RunnerWorkerHeartbeat {
+  readonly workerId: string;
+  readonly maxConcurrent: number;
+  readonly activeCount: number;
+  readonly draining: boolean;
+  /** Epoch milliseconds; the staleness cutoff compares against this. */
+  readonly at: number;
+}
+
+/**
+ * Claimable runner slots across every live, non-draining replica of a
+ * deployment: capacity is cluster-wide because the claim loop is
+ * (`claimNextSession` scans the shared store, not a process).
+ */
+export interface AgentClusterCapacity {
+  readonly totalSlots: number;
+  readonly busySlots: number;
+  readonly freeSlots: number;
+  readonly liveWorkers: number;
+}
+
 export interface ClaimedAgentSession extends AgentSessionMeta {
   claimReason: AgentSessionClaimReason;
   /** Event-log high-water mark observed while the claim held the session row lock. */
@@ -182,6 +230,13 @@ export interface PostAgentUserMessageResult {
 export interface PostAgentUserMessageOptions {
   /** Revalidates an owner snapshot after the transaction has acquired its locks. */
   expectedOwnerId?: string;
+  /**
+   * Accept the message only as the answer to this `user_question` event.
+   * Checked under the session row lock, so of several concurrent answers one
+   * is stored and the others get {@link AgentSessionQuestionClosedError}. The
+   * text must not be blank: a blank message leaves a question open.
+   */
+  answersQuestionSeq?: number;
 }
 
 /** How a user message answering an `ask_user` question was produced. */
@@ -220,6 +275,21 @@ export class AgentSessionAccessError extends Error {
   constructor(readonly sessionId: string) {
     super(
       `@openmaic/storage: session ${JSON.stringify(sessionId)} is not accessible by this owner`,
+    );
+  }
+}
+
+/** The question was answered, or superseded by a later one, before this answer arrived. */
+export class AgentSessionQuestionClosedError extends Error {
+  override readonly name = 'AgentSessionQuestionClosedError';
+
+  constructor(
+    readonly sessionId: string,
+    readonly questionSeq: number,
+  ) {
+    super(
+      `@openmaic/storage: question ${questionSeq} of session ${JSON.stringify(sessionId)} ` +
+        'is not open',
     );
   }
 }
@@ -370,6 +440,23 @@ export interface AgentSessionStore {
     patch: FinishAgentSessionPatch,
   ): Promise<boolean>;
   releaseLease(sessionId: string, workerId: string): Promise<void>;
+  /**
+   * Write a runner's capacity word (see {@link RunnerWorkerHeartbeat}), or
+   * refresh the one already stored for that worker. A worker that stops
+   * speaking for `staleBefore` milliseconds stops counting toward
+   * {@link clusterCapacity} — the same expiry that makes its leased sessions
+   * claimable again.
+   */
+  heartbeatWorker(heartbeat: RunnerWorkerHeartbeat): Promise<void>;
+  /** Retract a runner's capacity word immediately: a clean shutdown owes no TTL wait. */
+  removeRunnerWorker(workerId: string): Promise<void>;
+  /**
+   * Sum the claimable slots of every live, non-draining runner as of the
+   * given staleness cutoff: capacity is cluster-wide because the claim loop
+   * is — the runner that takes the next queued session may be another
+   * replica, so a single instance's cap answers the wrong question.
+   */
+  clusterCapacity(staleBefore: number): Promise<AgentClusterCapacity>;
   /** settle also revokes the worker lease and records cancellation without waiting for acknowledgement. */
   requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void>;
   getCancelRequestedAt(sessionId: string): Promise<number | null>;
@@ -437,7 +524,19 @@ export interface AgentSessionSkillStore {
 
 /** One-shot automatic-title state transitions, separate from lifecycle authority. */
 export interface AgentSessionAutomaticTitleStore {
-  claimAutomaticSessionTitle(sessionId: string, ownerId: string): Promise<string | null>;
+  /**
+   * Reserve the session's automatic title and return the user text to
+   * summarize, or null when there is nothing to title. A reservation is taken
+   * once. With `resume`, one that was taken but never written is handed out
+   * again, for a process that stopped in between; the caller decides when the
+   * first attempt can no longer be running, and two attempts are harmless
+   * because only the first `setAutomaticSessionTitle` is accepted.
+   */
+  claimAutomaticSessionTitle(
+    sessionId: string,
+    ownerId: string,
+    options?: { resume?: boolean },
+  ): Promise<string | null>;
   setAutomaticSessionTitle(
     sessionId: string,
     ownerId: string,
@@ -603,6 +702,13 @@ export interface AgentSessionTransaction {
  * otherwise a create can commit under an identity immediately after merge.
  */
 export interface AgentSessionHooks {
+  /**
+   * Which sessions record their summary changes as `session_updated` events in
+   * their own log, with the newest one's seq in `summary_seq`. None when
+   * omitted. Unlike the owner projection, the append is part of the business
+   * write: if it fails, the write fails.
+   */
+  recordsSessionSummary?: (sessionId: string) => boolean;
   resolveFinalOwner?: (transaction: AgentSessionTransaction, ownerId: string) => Promise<string>;
   /** Runs after insertion, before the creation transaction can commit. */
   onSessionCreated?: (

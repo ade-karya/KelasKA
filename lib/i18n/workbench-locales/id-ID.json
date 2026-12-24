@@ -48,7 +48,9 @@
     "autoConfirmed": "Opsi yang direkomendasikan dipilih otomatis — Anda dapat mengubahnya kapan saja",
     "showDetails": "Tampilkan lebih banyak",
     "hideDetails": "Tampilkan lebih sedikit",
-    "orAnswerInChat": "Anda juga dapat menjawab di chat"
+    "orAnswerInChat": "Anda juga dapat menjawab di chat",
+    "answeredElsewhere": "Sudah dijawab di tempat lain.",
+    "answeredElsewhereKept": "Sudah dijawab di tempat lain. Teks Anda tidak dikirim."
   },
   "material": {
     "remove": "Hapus {{name}}",
@@ -146,10 +148,12 @@
       "deep-research": "Riset mendalam",
       "fact-check": "Cek fakta",
       "feynman-learning": "Belajar ala Feynman",
+      "journal-style": "Gaya jurnal",
       "k12-core-literacy-planning": "Desain pembelajaran literasi inti K-12",
       "learning-to-learn": "Belajar cara belajar",
       "lecture-style": "Kuliah masterclass",
       "page-clone": "Kloning halaman",
+      "papercraft-genui": "GenUI kerajinan kertas",
       "pptx-import": "Impor PPT",
       "pro-editing": "Penyuntingan profesional",
       "slide-craft": "Desain halaman",
@@ -213,6 +217,7 @@
     },
     "pageType": {
       "quiz": "Kuis",
+      "project": "Proyek",
       "practice": "Latihan",
       "interactive": "Interaktif",
       "slide": "Slide"
@@ -245,6 +250,10 @@
       "searchChats": "Cari chat",
       "readChat": "Baca chat",
       "generateOutline": "Rencanakan kelas",
+      "readProject": "Baca draf proyek",
+      "writeProject": "Perbarui draf proyek",
+      "editProjectFile": "Ubah file proyek",
+      "checkProject": "Verifikasi proyek",
       "generateScene": "Buat halaman",
       "generateSceneOrder": "Buat halaman {{order}}",
       "duplicateScene": "Duplikat halaman",
@@ -271,6 +280,7 @@
       "createStage": "Buat kelas",
       "renameStage": "Ganti nama kelas",
       "readStageOutline": "Baca kerangka kelas",
+      "listCourseIssues": "Periksa masalah kelas",
       "writeFile": "Tulis file",
       "listFiles": "Lihat file proyek",
       "manageFile": "Kelola file proyek",
@@ -354,6 +364,8 @@
       "patchSkill": "Skill tidak diubah",
       "historyRead": "Gagal membaca riwayat",
       "generateOutline": "Gagal merencanakan kelas",
+      "project": "Langkah proyek tidak dapat diselesaikan",
+      "projectBusy": "Draf disimpan. Coba lagi setelah slot sandbox tersedia.",
       "generateScene": "Gagal membuat halaman {{order}}",
       "duplicateScene": "Gagal menduplikat halaman",
       "generateActions": "Gagal membuat narasi",
@@ -376,6 +388,7 @@
       "createStage": "Gagal membuat kelas",
       "renameStage": "Gagal mengganti nama kelas",
       "readStageOutline": "Gagal membaca kerangka kelas",
+      "listCourseIssues": "Gagal memeriksa masalah kelas",
       "generic": "Panggilan tool gagal",
       "interrupted": "Panggilan tool terputus"
     },

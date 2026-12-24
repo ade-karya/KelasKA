@@ -26,7 +26,7 @@ Saat pertama kali men-deploy perlindungan ini, kuras dan hentikan instance lama 
 
 ## Docker
 
-Repositori menyertakan `Dockerfile` yang siap produksi. Image ini menggunakan Node.js 22 secara internal. Bangun dan jalankan dengan:
+Repositori menyertakan `Dockerfile` yang siap produksi. Image ini menggunakan Node.js 24 secara internal. Bangun dan jalankan dengan:
 
 ```bash
 docker build -t openmaic .
@@ -73,7 +73,7 @@ services:
 
 Jangan memasang path yang tidak ada di host: Docker akan membuat direktori sebagai gantinya, dan server menolak untuk mulai. Dengan `docker run`, tambahkan `-v "$PWD/openmaic.yml:/app/openmaic.yml:ro"`. Restart kontainer setelah mengedit file. `openmaic.yml` tercantum di `.dockerignore`, sehingga tidak pernah tertanam ke image yang dibangun dari repositori: pasang saat runtime sebagai gantinya. `server-providers.yml` lama masih dibaca dari `/app/server-providers.yml` ketika tidak ada `openmaic.yml`.
 
-Di dalam kontainer Docker, `localhost` merujuk ke kontainer itu sendiri. Jika Ollama, Lemonade, VoxCPM, atau ComfyUI berjalan di host, gunakan `host.docker.internal`, misalnya `http://host.docker.internal:11434/v1` atau `http://host.docker.internal:8188`. Docker di Linux biasanya juga memerlukan `extra_hosts: ["host.docker.internal:host-gateway"]` pada layanan `openmaic`. Penyedia yang dideklarasikan di `openmaic.yml` (atau melalui variabel lama) dikelola server, sehingga endpoint-nya boleh berada di host atau jaringan privat tanpa `ALLOW_LOCAL_NETWORKS`. Variabel itu hanya berlaku untuk endpoint yang diketik pengguna: base URL chat yang ditambahkan di **Pengaturan → Layanan Model**, dan field permintaan yang sudah usang.
+Di dalam kontainer Docker, `localhost` merujuk ke kontainer itu sendiri. Jika Ollama, Lemonade, VoxCPM, atau ComfyUI berjalan di host, gunakan `host.docker.internal`, misalnya `http://host.docker.internal:11434/v1` atau `http://host.docker.internal:8188`. Docker di Linux biasanya juga memerlukan `extra_hosts: ["host.docker.internal:host-gateway"]` pada layanan `openmaic`. Penyedia yang dideklarasikan di `openmaic.yml` (atau melalui variabel lama) dikelola server, sehingga endpoint-nya boleh berada di host atau jaringan privat tanpa `ALLOW_LOCAL_NETWORKS`. Variabel itu hanya berlaku untuk endpoint yang diketik pengguna: base URL chat yang ditambahkan di **Pengaturan → Layanan Model**.
 
 ## Self-host di VM
 
@@ -118,10 +118,41 @@ Setiap proses server menjalankan worker pembuatan; ini tidak bergantung pada `OP
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | Run yang boleh dimiliki satu pemilik secara berjalan. Run yang menunggu outline-nya dikonfirmasi, atau dijeda pada langkah yang gagal, tidak dihitung. Melebihi batas ini, memulai, mengonfirmasi, atau mencoba ulang akan menjawab `429 ACTIVE_RUN_LIMIT`. |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | Run yang boleh dimiliki satu pemilik sambil menunggu konfirmasi outline. |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | Run yang dieksekusi satu proses sekaligus. |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | Aliran peristiwa run yang boleh ditahan terbuka oleh satu pemilik pada satu proses. |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | Aliran peristiwa run yang boleh ditahan terbuka oleh satu pemilik pada satu proses. |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | Berapa lama run yang sudah selesai menyimpan log peristiwa lengkapnya sebelum dipadatkan. |
+| `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS` | Tidak disetel | Menyetel satu tenggat absolut dalam milidetik untuk setiap langkah LLM. Bawaannya 300000 untuk riset, outline dan konten scene, 120000 untuk profil agen dan 180000 untuk aksi scene. |
+| `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | Tenggat langkah LLM atau `300000` | Menimpa tenggat untuk setiap percobaan konten scene, bahkan bila lebih pendek dari tenggat langkah LLM. |
+
+Kedua tenggat adalah pengaturan runtime opsional. Gunakan milidetik desimal utuh dari 1 hingga 2147483647. Nilai kosong dihitung sebagai tidak disetel. Nilai yang tidak valid menghentikan server saat mulai.
+
+**Sebelum meningkatkan versi**, periksa nilai `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` yang ada. Rilis sebelumnya menerima bentuk seperti `3e5`, `300000.0` dan `+300000`. Ganti dengan `300000` untuk mempertahankan tenggat lima menit yang sama dan menghindari kegagalan saat mulai.
+
+Misalnya, setel `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS=600000` dan `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS=900000` untuk memberi 15 menit per percobaan konten scene dan 10 menit untuk setiap langkah LLM lainnya. Aksi scene juga mendapat tenggat baru di setiap percobaan ulang. Tenggat outline mencakup percobaan ulang stream internalnya. Kedua pengaturan tidak mengubah tenggat 30 detik per percobaan klip TTS, ekstraksi materi atau timeout jaringan.
 
 Run berbagi pewaktuan lease runtime agen (`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`, `_HEARTBEAT_MS`, `_LEASE_TTL_MS`, `_MAX_ATTEMPTS`; lihat `.env.example`). Ketika server berhenti atau restart, termasuk pembaruan bergulir, run-nya berlanjut di instance lain, atau di instance yang sama ketika server mulai lagi, dari langkah terakhir yang selesai: progres berhenti sekitar TTL lease (10 detik secara bawaan) dan langkah yang sedang berjalan dibuat ulang. Run yang terinterupsi `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` kali berturut-turut (5 secara bawaan) tanpa menyelesaikan satu langkah akan dijeda pada langkah itu dengan Coba lagi; naikkan nilainya jika pembaruan bergulir di banyak instance mencapainya.
+
+## Runtime
+
+Kursus dihasilkan oleh Runtime: worker latar dan API HTTP untuk memulai, mengikuti dan mengarahkan pembuatan. Aplikasi web memakai API itu, begitu juga perintah `openmaic`. Secara bawaan Runtime adalah bagian dari server web, dan tidak ada yang perlu dikonfigurasi: API-nya mendengarkan di port bebas pada `127.0.0.1`, dan hanya server web serta, melalui `data/runtime/connection.json`, pengguna mesin ini yang dapat memanggilnya. Jangan publikasikan port itu.
+
+Mode satu proses ini bersifat transisi: v1.8.0 akan menjalankan Runtime sebagai proses tersendiri. Untuk melakukannya sekarang dari checkout sumber, setel ini untuk kedua proses dan jalankan `bun run runtime` di samping server web:
+
+```bash
+OPENMAIC_RUNTIME_MODE=external
+OPENMAIC_RUNTIME_PORT=4000                   # dibaca oleh bun run runtime
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000   # dibaca oleh server web
+OPENMAIC_RUNTIME_SERVICE_KEY=                # hasil dari: openssl rand -base64 48
+```
+
+Dengan Docker Compose, letakkan `OPENMAIC_RUNTIME_MODE=external`, `OPENMAIC_RUNTIME_URL=http://runtime:4000`, dan key-nya di `.env.local`, lalu jalankan `docker compose --profile runtime up --build`. Runtime lalu berjalan dalam kontainer tersendiri, dari image yang sama.
+
+- Tanpa `OPENMAIC_RUNTIME_URL` atau `OPENMAIC_RUNTIME_SERVICE_KEY` server web tidak mau mulai, dan menyebutkan apa yang harus disetel. **Sebelum meningkatkan versi** deployment yang sudah memakai `OPENMAIC_RUNTIME_MODE=external`, setel keduanya.
+- Beri kedua proses basis data, direktori `data/`, `OPENMAIC_SECRET_KEY`, konfigurasi model, pengaturan penyimpanan dan feature flag yang sama.
+- Siapa pun yang memiliki service key dapat bertindak sebagai pemilik mana pun. Jika Runtime berjalan di mesin lain (`OPENMAIC_RUNTIME_HOST`), jaga di jaringan privat, dan pakai URL `https` bila jaringan itu tidak tepercaya.
+- Selama Runtime tidak ada, memulai dan mengikuti kursus menjawab `503 RUNTIME_UNAVAILABLE`; bagian lain aplikasi tetap berjalan. Halaman yang terbuka berlanjut sendiri saat Runtime kembali, tanpa restart server web.
+- Host yang mendaftarkan [generation run hooks](./hosting.mdx#generation-run-hooks) mendaftarkannya di proses Runtime.
+
+`/api/v1/*` dan `/api/generation-runs/*` di server web diteruskan ke Runtime. Reverse proxy di depan server web tidak boleh mem-buffer event stream keduanya (`text/event-stream`), seperti sebelumnya.
 
 ## Persistensi sisi server (PostgreSQL)
 
@@ -179,6 +210,8 @@ Compose menghubungkan Kelas Kecerdasan Artifisial ke layanan rendering melalui `
 ## Variabel lingkungan
 
 Lihat [Konfigurasi](./configuration.mdx) untuk konfigurasi model (`openmaic.yml` dan pengaturan model) dan setiap variabel lingkungan. Setidaknya satu model chat harus dikonfigurasi sebelum kursus dapat dibuat.
+
+Gateway permintaan Next.js (`proxy.ts`) berjalan di Node.js. Jika Anda membangun dengan `NEXT_PUBLIC_WORKBENCH_ENABLED=true` tetapi membiarkan `OPENMAIC_AGENT_RUNTIME_ENABLED` mati saat runtime, gateway mengembalikan `404` untuk `/workbench` dan sub-path-nya. Beranda tetap terbuka dalam mode Klasik dan `/workspace` mengalihkan ke `/`.
 
 ## Kontrol akses
 

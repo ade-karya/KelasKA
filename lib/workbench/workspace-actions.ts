@@ -1,24 +1,31 @@
+'use server';
+
+import { requireContextOwner } from '@/lib/server/identity/resolve';
+import { isOwnerRetiredError } from '@/lib/persistence/owner-merges';
+import { deleteSession, SessionNotFoundError } from '@/lib/server/sessions/commands';
+
 /**
- * Delete a workbench conversation from the rail.
+ * Server Action mutation used by the workspace row menu.
  *
- * This used to be a Server Action. The Vercel branch is a static export, and a
- * static export cannot contain Server Actions, so the same call now goes
- * through `DELETE /api/agent/sessions/<id>` — one code path for both
- * deployments, with the owner scope enforced by the route.
+ * The owner comes from the same auth methods the routes use, through their
+ * Server Action entry point (a Server Action has no `Request`): with the
+ * built-ins, the deployment-wide shared owner when one is configured,
+ * otherwise the anonymous cookie, minted here when absent. So the workspace
+ * list the routes filter and the row actions taken here always agree on one
+ * owner.
  */
 export async function deleteWorkspaceSession(id: string): Promise<{ deleted: boolean }> {
   const sessionId = id.trim();
   if (!sessionId) return { deleted: false };
+  const principal = await requireContextOwner();
   try {
-    const response = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-      headers: { accept: 'application/json' },
-      credentials: 'same-origin',
-    });
-    if (!response.ok) return { deleted: false };
-    const body = (await response.json().catch(() => null)) as { deleted?: unknown } | null;
-    return { deleted: body?.deleted === true };
-  } catch {
-    return { deleted: false };
+    await deleteSession(principal, sessionId);
+    return { deleted: true };
+  } catch (error) {
+    // The sessions of a retired identity moved with the claim: it has none.
+    if (error instanceof SessionNotFoundError || isOwnerRetiredError(error)) {
+      return { deleted: false };
+    }
+    throw error;
   }
 }

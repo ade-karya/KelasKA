@@ -19,7 +19,8 @@ import { AccessCodeGuard } from '@/components/access-code-guard';
 import { AuthSessionProvider } from '@/components/auth/auth-session-provider';
 import { loadLocaleResource } from '@/lib/i18n/load-resource';
 import { LOCALE_COOKIE, resolveRequestLocale } from '@/lib/i18n/resolve-locale';
-import { isExporterSdkEnabled } from '@/lib/config/feature-flags';
+import { NativeChatContext } from '@/components/classroom/native-chat-context';
+import { isExporterSdkEnabled, isPiNativeChildRuntimeEnabled } from '@/lib/config/feature-flags';
 import { ExporterSdkProvider } from '@/lib/export/exporter-sdk-provider';
 
 // The UI font is loaded from @fontsource's stylesheet rather than next/font,
@@ -133,7 +134,9 @@ export default async function RootLayout({
                   exporter SDK provider is added here. */}
               <AuthSessionProvider>
                 <ExporterSdkProvider enabled={isExporterSdkEnabled()}>
-                  <AccessCodeGuard>{children}</AccessCodeGuard>
+                  <NativeChatContext value={isPiNativeChildRuntimeEnabled()}>
+                    <AccessCodeGuard>{children}</AccessCodeGuard>
+                  </NativeChatContext>
                 </ExporterSdkProvider>
               </AuthSessionProvider>
               <Toaster position="top-center" />

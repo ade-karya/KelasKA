@@ -5,6 +5,7 @@ import {
   boardAt,
   boardWrites,
   continuationSteps,
+  hasUnreadOpeningText,
   narrationSegments,
   narrationSteps,
   pointerAt,
@@ -17,6 +18,7 @@ import {
   toldConversation,
   unspokenReceipt,
   visibleThroughCursor,
+  withAdjacentThinking,
 } from '@/lib/pbl/v3/narration';
 
 type Part = LearningConversationEntry['parts'][number];
@@ -75,7 +77,7 @@ it('restores the last completed board after a question or re-entry without revea
   expect(settledBoardCue([followup], 'unloaded-attempt')).toBeUndefined();
 });
 
-it('respects a recorded close and keeps quiet about reads, pointers and failed drawings', () => {
+it('respects a recorded close and leaves the last reachable target uncovered', () => {
   const close: Part = {
     kind: 'tool',
     id: 'close',
@@ -85,10 +87,31 @@ it('respects a recorded close and keeps quiet about reads, pointers and failed d
   };
   const readBoard: Part = { ...close, id: 'read', display: { op: 'read' } };
   const failedDraw: Part = { ...close, id: 'error', status: 'failed', display: { op: 'table' } };
-  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toBeUndefined();
+  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toEqual({
+    key: 'r/spot',
+    show: false,
+  });
   expect(
     settledBoardCue([entry([board('example', ['list']), close, readBoard, failedDraw])]),
   ).toEqual({ key: 'r/close', show: false });
+});
+
+it('waits for opening prose after a tool or in a recovered reply, only in the current stage', () => {
+  const opening = {
+    ...entry([text('first', 'Choose a plan.'), read('lookup')]),
+    currentStage: true as const,
+    stageOpening: true as const,
+  };
+  const progress = { id: opening.id, part: 0, said: 1 };
+  const hasUnread = (rows: LearningConversationEntry[]) =>
+    hasUnreadOpeningText(rows, toldConversation(rows, progress));
+  expect(hasUnread([opening])).toBe(false);
+  const tail = text('second', 'You can also refine it together.');
+  const longer = { ...opening, parts: [...opening.parts, tail] };
+  expect(hasUnread([longer])).toBe(true);
+  expect(hasUnread([{ ...longer, currentStage: undefined }])).toBe(false);
+  expect(hasUnread([{ ...longer, stageOpening: undefined }])).toBe(false);
+  expect(hasUnread([opening, { ...opening, id: 'recovered', parts: [tail] }])).toBe(true);
 });
 
 it('tells a reply as the conversation stream lists it', () => {
@@ -174,6 +197,75 @@ it('shows the conversation only as far as it has been told', () => {
   // Before anything has been told the reply is there with nothing said.
   const [, unsaid] = toldConversation(conversation, { id: 'r', part: -1, said: 0 });
   expect(unsaid.parts).toEqual([]);
+});
+
+it('reveals consecutive cards only up to the next unread speech or action', () => {
+  const first = { kind: 'thinking', id: 'first', text: '#', streaming: true } as const;
+  const next = {
+    kind: 'thinking',
+    id: 'next',
+    text: 'A',
+  } as const;
+  const reply = entry([
+    first,
+    next,
+    text('a', 'Wait.'),
+    { ...first, id: 'second' },
+    board('draw', ['item']),
+    { ...first, id: 'third' },
+  ]);
+  const start = { replyId: reply.id, partId: null };
+  const through = withAdjacentThinking(reply, start);
+  expect(through).toEqual({ replyId: reply.id, partId: 'next', offset: 1 });
+  expect(visibleThroughCursor(reply, through, true).parts).toMatchObject([
+    first,
+    { ...next, streaming: false },
+  ]);
+  expect(
+    visibleThroughCursor(reply, { replyId: reply.id, partId: 'first', offset: 1 }).parts[0],
+  ).toMatchObject({ streaming: false });
+  for (const cursor of [
+    { ...start, partId: 'missing' },
+    { ...start, partId: 'a', offset: 4 },
+    { ...start, replyId: 'other' },
+  ])
+    expect(withAdjacentThinking(reply, cursor)).toBe(cursor);
+  expect(withAdjacentThinking(reply, { ...start, partId: 'a', offset: 5 }).partId).toBe('second');
+  const draw = { ...start, partId: 'draw' };
+  expect(withAdjacentThinking(reply, draw).partId).toBe('third');
+  const tool = reply.parts[4]!;
+  if (tool.kind !== 'tool') throw new Error('Expected board tool');
+  tool.status = 'running';
+  expect(withAdjacentThinking(reply, draw)).toBe(draw);
+  expect(narrationSteps(reply).map((step) => step.id)).toEqual(['a', 'draw']);
+});
+
+it('skips blank separators between cards without crossing pending board calls', () => {
+  const first = { kind: 'thinking', id: 'first', text: 'Read' } as const;
+  const reply = entry([
+    text('leading', '\n'),
+    first,
+    text('between', '  \n'),
+    { ...first, id: 'second' },
+    text('waiting', '\n', { afterBoardCalls: ['pending'] }),
+    { ...first, id: 'last' },
+  ]);
+  reply.status = 'running';
+  const cursor = withAdjacentThinking(reply, { replyId: reply.id, partId: null });
+  expect(cursor).toEqual({ replyId: reply.id, partId: 'second', offset: 4 });
+  expect(narrationSteps(reply)).toEqual([]);
+});
+
+it('reveals thinking across a blank separator once its board call has been shown', () => {
+  const reply = entry([
+    board('shown', ['item']),
+    text('separator', '\n', { afterBoardCalls: ['shown'] }),
+    { kind: 'thinking', id: 'next', text: 'New thought', streaming: true },
+  ]);
+  reply.status = 'running';
+  const cursor = { replyId: reply.id, partId: 'shown' };
+  expect(withAdjacentThinking(reply, cursor).partId).toBe('next');
+  expect(narrationSteps(reply).map((step) => step.id)).toEqual(['shown']);
 });
 
 it('holds the clicked Markdown offset when the reply grows before the stop receipt arrives', () => {

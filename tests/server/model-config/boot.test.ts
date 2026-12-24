@@ -62,6 +62,10 @@ beforeEach(async () => {
   vi.spyOn(process, 'once').mockReturnValue(process);
   vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv('ANTHROPIC_BASE_URL', '');
+  vi.stubEnv('JINA_API_KEY', '');
+  vi.stubEnv('JINA_BASE_URL', '');
+  vi.stubEnv('JINA_MODELS', '');
+  vi.stubEnv('JINA_ENABLED', '');
   vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
   vi.stubEnv('DATABASE_URL', 'postgres://boot/openmaic');
 });
@@ -118,6 +122,30 @@ describe('model configuration at boot', () => {
     expect(logError.mock.calls.flat().join(' ')).toContain(
       'Deprecated provider settings detected: MODEL_ROUTES',
     );
+    expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();
+  });
+
+  it('reports an un-migrated server-providers.yml force-off entry at error level and completes startup', async () => {
+    vi.stubEnv('OPENMAIC_CONFIG', '');
+    vi.stubEnv('TTS_AZURE_ENABLED', '');
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    // The retired file is looked up in the working directory, not via OPENMAIC_CONFIG.
+    fs.writeFileSync(
+      path.join(dir, 'server-providers.yml'),
+      'tts:\n  azure-tts: { enabled: false }\n',
+    );
+    const { register } = await import('@/instrumentation');
+
+    vi.stubEnv('LOG_LEVEL', 'error');
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(register()).resolves.toBeUndefined();
+
+    expect(exit).not.toHaveBeenCalled();
+    const logged = logError.mock.calls.flat().join(' ');
+    expect(logged).toContain(
+      'Deprecated provider settings detected: server-providers.yml tts.azure-tts.enabled: false.',
+    );
+    expect(logged).toContain('Set TTS_AZURE_ENABLED=false instead');
     expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();
   });
 

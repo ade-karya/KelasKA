@@ -10,7 +10,7 @@
  * admin address nor an active admin, because then nobody can approve the
  * pending accounts that sign-ins create.
  *
- * It runs in the background from `instrumentation.node.ts` and is awaited by
+ * It runs in the background from `lib/server/instrumentation-node.ts` and is awaited by
  * the Supabase callback before its first write, so a callback that races the
  * boot still finds the tables.
  */
@@ -43,7 +43,7 @@ async function runBootstrap(): Promise<void> {
 }
 
 /**
- * Provision accounts in the background. Called from `instrumentation.node.ts`;
+ * Provision accounts in the background. Called from `lib/server/instrumentation-node.ts`;
  * it never blocks the server from starting, and a failure is retried on the
  * next sign-in attempt through {@link ensureAuthBootstrap}.
  */

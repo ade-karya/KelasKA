@@ -46,7 +46,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { useStageStore } from '@/lib/store/stage';
 import type { LearningView, TeachingTurnReference } from '@/lib/pbl/v3/types';
-import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
+import type { CodePointer, PreviewPointer, ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
 import { LearningWorkbenchPanel } from './workbench-panel';
@@ -87,6 +87,7 @@ import { TeachingDelivery, type NarrationCommands, type ReadingState } from './t
 import { LearnerComposer } from './learner-composer';
 import { QuizForm } from './quiz-form';
 import {
+  hasUnreadOpeningText,
   toldConversation,
   type NarrationProgress,
   type NarrationTarget,
@@ -102,15 +103,20 @@ type CommandPayload = Record<string, unknown> & {
 interface WorkspaceProps {
   sceneId: string;
   projectHero?: ProjectHeroDetails;
+  previewChecksum?: string;
   /** The project is taught by companions: the workbench holds its loading from the first frame. */
   companions?: boolean;
   onReturnToHero?: () => void;
+  tourHost?: HTMLElement;
   autoOnboarding?: boolean;
   initialEntry?: boolean;
   layoutReady?: boolean;
   onOnboardingChange?: (open: boolean) => void;
   toolbarControl?: ReactNode;
 }
+
+const actionBarButtonClass =
+  'pbl-stage-action flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed';
 
 const PREVIEW_LAUNCH_WAIT_MS = 90_000;
 type CommandResponse = { view: LearningView; result?: { stale?: boolean; alreadyStarted?: true } };
@@ -179,8 +185,10 @@ async function beginWhenAdmitted(body: unknown, signal: AbortSignal) {
 function PBLV3WorkspaceContent({
   sceneId,
   projectHero,
+  previewChecksum,
   companions = false,
   onReturnToHero,
+  tourHost,
   autoOnboarding = false,
   initialEntry = false,
   layoutReady = true,
@@ -212,7 +220,9 @@ function PBLV3WorkspaceContent({
   >(null);
   const fileTargetSequence = useRef(0);
   // Lines the role points at while speaking; the whiteboard steps aside so they can be seen.
-  const [pointer, setPointer] = useState<NarrationTarget | null>(null);
+  const [pointer, setPointer] = useState<(NarrationTarget & { cue?: string }) | null>(null);
+  const [visibleCode, setVisibleCode] = useState<CodePointer | null>(null);
+  const [readyPreviewPoint, setReadyPreviewPoint] = useState<PreviewPointer | null>(null);
   const taskDock = useRef<{ open: () => void }>(null);
   const [failedStageCommand, setFailedStageCommand] = useState<{
     type: 'begin' | 'next';
@@ -267,6 +277,7 @@ function PBLV3WorkspaceContent({
   if (boardFor !== boardStage) {
     setBoardFor(boardStage);
     setBoardShown(false);
+    setPointer(null);
   }
   const [assistantMode, setAssistantMode] = useState<AssistantMode>('closed');
   const [letter, setLetter] = useState<{
@@ -334,7 +345,47 @@ function PBLV3WorkspaceContent({
   const commandInFlight = useRef(false);
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
-  const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
+  const applicationPreview = useApplicationPreview(
+    view,
+    workbench,
+    dirtyFiles,
+    true,
+    previewChecksum,
+  );
+  const codePointer =
+    pointer && 'path' in pointer && view?.files.includes(pointer.path) ? pointer : null;
+  useEffect(() => {
+    if (!codePointer) return;
+    setFileTarget(null);
+    setShowWorkspace(true);
+  }, [codePointer, setShowWorkspace]);
+  const observeCodeLine = useCallback((point: CodePointer, visible: boolean) => {
+    setVisibleCode((previous) => (visible ? point : previous === point ? null : previous));
+  }, []);
+  const previewPointer =
+    pointer && !('path' in pointer) && applicationPreview.open ? pointer : null;
+  const previewPointReady = previewPointer !== null && previewPointer === readyPreviewPoint;
+  const canPointAt = useCallback(
+    (target: NarrationTarget, liveCue?: string) => {
+      if (!('path' in target))
+        return liveCue
+          ? previewPointer?.cue === liveCue && previewPointReady
+          : !!view?.application && applicationPreview.open;
+      // Restore a settled board without replaying its pointer. A live handoff
+      // requires the editor to have displayed this particular cue's target line.
+      if (!liveCue) return !!view?.files.includes(target.path);
+      return codePointer?.cue === liveCue && visibleCode === codePointer;
+    },
+    [
+      view?.files,
+      view?.application,
+      applicationPreview.open,
+      previewPointer,
+      previewPointReady,
+      codePointer,
+      visibleCode,
+    ],
+  );
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
   const quiz = view?.state.collected[view.state.position.milestoneId ?? '']?.quiz;
@@ -392,6 +443,8 @@ function PBLV3WorkspaceContent({
       return view;
     return { ...view, conversation: [...toldConversation(view.conversation, told)] };
   }, [view, told]);
+  const unreadOpening =
+    fourStage && hasUnreadOpeningText(view?.conversation, transcriptView?.conversation);
   const studyId = view?.id;
   const firstOpening = useRef<AbortController | null>(null);
   useEffect(() => () => firstOpening.current?.abort(), [studyId, sceneId, view?.environmentId]);
@@ -450,7 +503,14 @@ function PBLV3WorkspaceContent({
     }
   }, [stageId, sceneId, openView, latestView, observeMessage]);
   useEffect(() => {
-    void open();
+    // Let StrictMode clean up its probe before sending the study open request.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void open();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
   const command = useCallback(
     async (
@@ -459,6 +519,7 @@ function PBLV3WorkspaceContent({
       { repeat, fromSuggestion }: { repeat?: boolean; fromSuggestion?: boolean } = {},
     ) => {
       if (!view || commandInFlight.current) return false;
+      if (unreadOpening && (repeat ? retry.current?.type : type) === 'next') return false;
       commandInFlight.current = true;
       setPending(true);
       setError('');
@@ -635,6 +696,7 @@ function PBLV3WorkspaceContent({
       finishMessage,
       latestView,
       storageError,
+      unreadOpening,
       openingKey,
       fourStage,
       reply,
@@ -727,8 +789,8 @@ function PBLV3WorkspaceContent({
   const initialStart = !!view && needsInitialStart(view);
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
-  const visiblePointer = pointer && ('path' in pointer || applicationPreview.open) ? pointer : null;
-  const boardVisible = !waitingToStart && !boardOff && boardShown && !visiblePointer;
+
+  const boardVisible = !waitingToStart && !boardOff && boardShown;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
   const returningLetter = !paneOpen && letterPhase === 'returning';
@@ -755,6 +817,7 @@ function PBLV3WorkspaceContent({
     (!!view?.actions.includes('chat') ||
       (fourStage && (roleReplying || reading !== 'idle')) ||
       !!pausedTurn);
+  const [tourStep, setTourStep] = useState<string | null>(null);
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
@@ -897,7 +960,8 @@ function PBLV3WorkspaceContent({
       : undefined;
   const retryWaitReason =
     retry.current && ['next', 'evaluate', 'quiz'].includes(retry.current.type)
-      ? replyWaitReason
+      ? (replyWaitReason ??
+        (retry.current.type === 'next' && unreadOpening ? t('pblV3.waitForReply') : undefined))
       : undefined;
   const editingQuiz =
     canSubmitQuiz &&
@@ -942,6 +1006,7 @@ function PBLV3WorkspaceContent({
       ? companions
       : boardMode &&
         !!view.application &&
+        !view.evaluation &&
         launchReady === undefined &&
         letter?.studyId !== view.id &&
         !applicationPreview.error &&
@@ -1024,10 +1089,7 @@ function PBLV3WorkspaceContent({
       quizAnswers.values.some((answer) => answer !== null) ||
       Object.values(decisionDrafts).some((draft) => !!draft.chosen || !!draft.rationale),
   });
-  // The server allows the exit as soon as the tutor's reply is recorded. Where that reply is
-  // told at the playhead's pace, the exit waits until the role has finished telling it, as
-  // the task card by the avatar does.
-  const exitHeld = !fourStage && boardMode && (!!told || !!view?.busy);
+  const exitHeld = fourStage ? unreadOpening : boardMode && (!!told || !!view?.busy);
   const changedDecision =
     fourStage &&
     view.decisions.some(({ id }) => {
@@ -1163,18 +1225,8 @@ function PBLV3WorkspaceContent({
     setShowWorkspace(true);
     setFileTarget({ ...reference, studyId: view.id, requestId: ++fileTargetSequence.current });
   };
-  const pointAt = (point: NarrationTarget | null) => {
-    if (!view) return;
-    if (point && !('path' in point)) {
-      if (!view.application) return setPointer(null);
-      setPointer(point);
-      return;
-    }
-    const known = !!point && view.files.includes(point.path);
-    setPointer(known ? point : null);
-    if (!point || !known) return;
-    setFileTarget(null);
-    setShowWorkspace(true);
+  const pointAt = (point: NarrationTarget | null, cue?: string) => {
+    setPointer(point && ('path' in point || view?.application) ? { ...point, cue } : null);
   };
   // What the stage asks of the learner, as the card by the avatar shows it: a decision, the
   // quiz, or the tests and what they found. The task drawer holds the same forms.
@@ -1269,7 +1321,11 @@ function PBLV3WorkspaceContent({
     ) : null;
   const advanceLabel = view ? continueActionLabel(view, t) : '';
   const compactStageAdvance =
-    fourStage && !waitingToStart && !returningLetter && view?.actions.includes('next') ? (
+    fourStage &&
+    !exitHeld &&
+    !waitingToStart &&
+    !returningLetter &&
+    view?.actions.includes('next') ? (
       <StageActionButton
         data-testid="pbl-companion-continue"
         className="pbl-stage-action"
@@ -1287,6 +1343,29 @@ function PBLV3WorkspaceContent({
         {pendingAction === 'next' && <LoaderCircle size={13} className="shrink-0 animate-spin" />}
       </StageActionButton>
     ) : undefined;
+  const reportButton = (placement: 'header' | 'avatar' | 'conversation') =>
+    view?.reportAvailable && (
+      <button
+        type="button"
+        data-pbl-tour={placement === 'header' ? 'report' : undefined}
+        data-pbl-assistant-report={placement !== 'header' || undefined}
+        aria-label={t('pblV3.report')}
+        className={
+          placement === 'conversation'
+            ? actionBarButtonClass
+            : 'pbl-report-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40'
+        }
+        disabled={view.busy}
+        onClick={() => setReportEntry('workspace')}
+      >
+        {placement !== 'conversation' && <FileText size={14} aria-hidden="true" />}
+        {t('pblV3.report')}
+        {placement === 'conversation' && (
+          <ArrowRight size={15} className="shrink-0 rtl:-scale-x-100" aria-hidden="true" />
+        )}
+      </button>
+    );
+  const avatarReport = fourStage && reportButton('avatar');
   const coderBuild = codeWithTests && view.evaluation?.purpose === 'compile';
   const showOfficialTest =
     codeWithTests &&
@@ -1517,18 +1596,7 @@ function PBLV3WorkspaceContent({
             </button>
             {view.application && <ApplicationPreviewToggle preview={applicationPreview} />}
             <LearningPanels key={view.id} view={view} modalActive={modalActive} />
-            {view.reportAvailable && (
-              <button
-                data-pbl-tour="report"
-                className="pbl-report-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
-                onClick={() => setReportEntry('workspace')}
-                disabled={view.busy}
-                aria-label={t('pblV3.report')}
-              >
-                <FileText size={14} />
-                {t('pblV3.report')}
-              </button>
-            )}
+            {reportButton('header')}
           </>
         )}
         <WorkspaceStatus
@@ -1704,7 +1772,9 @@ function PBLV3WorkspaceContent({
             keepAssistantMounted={fourStage && boardMode}
             assistantWindowKey={`pbl-assistant-window:${view.id}`}
             faceAnchor={faceAnchor}
-            hasFaceFooter={!!compactStageAdvance || (showPaneComposer && !returningLetter)}
+            hasFaceFooter={
+              !!(compactStageAdvance || avatarReport) || (showPaneComposer && !returningLetter)
+            }
             onFacePlaced={rememberFace}
             floatingFace={
               fourStage && boardMode ? (
@@ -1731,8 +1801,9 @@ function PBLV3WorkspaceContent({
                       : undefined
                   }
                   onFrameSettled={settleFirstFrame}
+                  onPointReady={setReadyPreviewPoint}
                   inputPaused={modalActive || reportOpen}
-                  pointer={visiblePointer && !('path' in visiblePointer) ? visiblePointer : null}
+                  pointer={previewPointer}
                 />
               ) : undefined
             }
@@ -1758,6 +1829,7 @@ function PBLV3WorkspaceContent({
                   boardOpen={boardVisible}
                   onBoard={setBoardShown}
                   onPoint={pointAt}
+                  canPointAt={canPointAt}
                   onTold={observeReadingProgress}
                   onReading={fourStage ? setReading : undefined}
                   waitingToStart={waitingToStart}
@@ -1837,7 +1909,7 @@ function PBLV3WorkspaceContent({
                       />
                     )
                   }
-                  compactStageAdvance={compactStageAdvance}
+                  compactStageAdvance={avatarReport || compactStageAdvance}
                   compactTestAction={
                     codeWithTests &&
                     (coderBuild
@@ -1867,6 +1939,7 @@ function PBLV3WorkspaceContent({
                   }
                   onAssistantMode={fourStage ? changeAssistantMode : setAssistantMode}
                   introducing={onboarding.active}
+                  showProgressExample={tourStep === 'compactProgress'}
                   pendingAction={pendingAction}
                   pendingMessage={pendingMessage}
                   pending={pending}
@@ -1894,7 +1967,8 @@ function PBLV3WorkspaceContent({
                 key={view.id}
                 view={view}
                 fileTarget={fileTarget?.studyId === view.id ? fileTarget : null}
-                pointer={pointer && 'path' in pointer ? pointer : null}
+                pointer={codePointer}
+                onPointerVisibility={observeCodeLine}
                 onCloseLastFile={boardMode ? () => setShowWorkspace(false) : undefined}
                 onFileTargetConsumed={(requestId) =>
                   setFileTarget((current) =>
@@ -2090,6 +2164,9 @@ function PBLV3WorkspaceContent({
                       modalActive={modalActive}
                       view={transcriptView ?? view}
                       onOpenFile={openFile}
+                      reportAction={
+                        fourStage && (!boardMode || paneOpen) && reportButton('conversation')
+                      }
                       onOpenReport={
                         view.reportAvailable && !view.busy
                           ? () => setReportEntry('workspace')
@@ -2154,7 +2231,7 @@ function PBLV3WorkspaceContent({
                           : view.actions.includes('next') &&
                             !exitHeld && (
                               <StageActionButton
-                                className="pbl-stage-action flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed"
+                                className={actionBarButtonClass}
                                 data-state={exitDisabled ? 'disabled' : 'ready'}
                                 disabled={exitDisabled}
                                 label={advanceLabel}
@@ -2329,7 +2406,9 @@ function PBLV3WorkspaceContent({
       {view && onboarding.active && boardMode && (
         <WorkspaceTour
           key={view.id}
+          standaloneHost={tourHost}
           steps={tourSteps}
+          onStepChange={setTourStep}
           copy="pblV3.tour"
           doneLabel={waitingToStart ? 'pblV3.tour.done' : 'pblV3.onboarding.finish'}
           exitBackdropClassName={

@@ -1,36 +1,32 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-
+import { beforeEach, expect, it, vi } from 'vitest';
+const mocks = vi.hoisted(() => ({
+  remove: vi.fn(async () => true),
+  locked: vi.fn((): unknown[] => [{ status: 'succeeded', locale: null }]),
+}));
+vi.mock('@/lib/server/identity/resolve', () => ({
+  requireContextOwner: async () => ({ ownerId: 'owner-a' }),
+}));
+vi.mock('@/lib/server/agent-runtime/store', () => ({
+  agentSessionStoreIn: () => ({ softDeleteSession: mocks.remove }),
+}));
+vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
+  getSessionMaterialQueryable: async () => ({}),
+}));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(mocks.locked),
+);
 import { deleteWorkspaceSession } from '@/lib/workbench/workspace-actions';
-
-const fetchMock = vi.fn();
-
-beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock);
-  fetchMock.mockReset();
+beforeEach(() => vi.clearAllMocks());
+it('refuses deletion of internal teaching sessions on the server', async () => {
+  expect(await deleteWorkspaceSession('pbl-role-internal')).toEqual({ deleted: false });
+  expect(mocks.remove).not.toHaveBeenCalled();
 });
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-it('refuses an empty id without a request', async () => {
-  expect(await deleteWorkspaceSession('   ')).toEqual({ deleted: false });
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-it('deletes through the owner-scoped route', async () => {
-  fetchMock.mockResolvedValue(new Response(JSON.stringify({ deleted: true }), { status: 200 }));
+it('preserves owner-scoped deletion of ordinary chats', async () => {
   expect(await deleteWorkspaceSession('chat-a')).toEqual({ deleted: true });
-  expect(fetchMock).toHaveBeenCalledWith(
-    '/api/agent/sessions/chat-a',
-    expect.objectContaining({ method: 'DELETE' }),
-  );
+  expect(mocks.remove).toHaveBeenCalledWith('chat-a', 'owner-a');
 });
-
-it('reports a refused or failed delete as not deleted', async () => {
-  fetchMock.mockResolvedValue(new Response('Not found', { status: 404 }));
-  expect(await deleteWorkspaceSession('chat-a')).toEqual({ deleted: false });
-
-  fetchMock.mockRejectedValue(new Error('offline'));
-  expect(await deleteWorkspaceSession('chat-a')).toEqual({ deleted: false });
+it('reports a conversation the owner does not have as not deleted', async () => {
+  mocks.locked.mockReturnValueOnce([]);
+  expect(await deleteWorkspaceSession('chat-b')).toEqual({ deleted: false });
+  expect(mocks.remove).not.toHaveBeenCalled();
 });

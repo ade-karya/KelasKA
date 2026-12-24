@@ -3,7 +3,7 @@ title: Hosting dan identitas
 description: Apa yang disimpan server, siapa pemiliknya, dan bagaimana host menambahkan akun, penyimpanan, serta hook produk.
 ---
 
-Halaman ini mengumpulkan apa yang dibutuhkan operator atau host yang menyematkan di luar langkah pertama: apa yang disimpan server dan siapa yang boleh membacanya, bagaimana aset diklaim kembali, pengaturan mana yang menghentikan server, bagaimana permintaan dikaitkan dengan pemilik, dan titik ekstensi yang didaftarkan host dari `instrumentation.ts`. Untuk pemasangan dan peningkatan, mulailah dari [Deployment](./deployment.mdx); untuk model, [Configuration](./configuration.mdx).
+Halaman ini mengumpulkan apa yang dibutuhkan operator atau host yang menyematkan di luar langkah pertama: apa yang disimpan server dan siapa yang boleh membacanya, bagaimana aset diklaim kembali, pengaturan mana yang menghentikan server, bagaimana permintaan dikaitkan dengan pemilik, dan titik ekstensi yang didaftarkan host saat startup melalui `lib/server/instrumentation-node.ts`. Untuk pemasangan dan peningkatan, mulailah dari [Deployment](./deployment.mdx); untuk model, [Configuration](./configuration.mdx).
 
 ## Docker Compose sebagai pemasangan pribadi
 
@@ -136,9 +136,12 @@ bersifat sementara dan akan dihapus beberapa rilis kemudian.
 
 ### Pustaka kursus dan runtime agen
 
-Pustaka kursus di server beserta foldernya (`/api/stages/**`, `/api/folders/**`)
-melayani permintaan baik saat [runtime agen](#workbench-dan-runtime-agen)
-(`OPENMAIC_AGENT_RUNTIME_ENABLED`) aktif maupun tidak. `GET /api/agent/runtime` melaporkan
+Pustaka kursus di server beserta foldernya (`/api/v1/courses/**`,
+`/api/v1/folders/**`, `/api/stages/**`, `/api/folders/**`) melayani permintaan baik saat
+[runtime agen](#workbench-dan-runtime-agen) (`OPENMAIC_AGENT_RUNTIME_ENABLED`)
+aktif maupun tidak. Percakapan dengan agen (`/api/v1/sessions/**`) membutuhkannya:
+tanpanya percakapan menjawab `501`, dan `GET /api/v1/capabilities` tidak
+mencantumkan `sessions`. `GET /api/agent/runtime` melaporkan
 `persistence`, di samping `enabled` dan `runtimeEnabled` milik runtime itu sendiri.
 
 ## Siapa yang boleh membaca dan menulis data tersimpan
@@ -299,8 +302,8 @@ milik paket tersebut.
 
 ## Pemeriksaan saat mulai
 
-Konfigurasi tidak valid menghentikan server. Hook `register()` pada
-`instrumentation.ts` menolak untuk mulai pada:
+Konfigurasi tidak valid menghentikan server. `registerNode()` di
+`lib/server/instrumentation-node.ts` menolak untuk mulai pada:
 
 - `DATABASE_URL` yang tidak ada;
 - `ASSET_QUOTA_BYTES`, `ASSET_PENDING_TTL_MS`,
@@ -400,7 +403,7 @@ menghapusnya (sebuah klaim, pemilik yang dipensiunkan) tidak pernah memperbaruin
 manual, atau 400 hari menganggur) menghilangkan akses ke pustaka pemilik itu dari
 browser: identitas anonim tidak punya kunci lain, itulah sebabnya deployment Compose
 default ke mode satu pengguna dan host multi-pengguna sebaiknya memakai
-akun. Middleware membuatnya pada respons halaman
+akun. Proxy membuatnya pada respons halaman
 pemuatan pertama sebuah browser, sehingga setiap permintaan yang dikirim halaman menyajikan
 satu pemilik; handler rute yang dijangkau tanpa cookie valid membuatnya dengan cara yang sama,
 dan cookie yang valid tidak pernah diganti. Cookie ini tidak dapat menerbitkan. Host dapat mematikan fallback, dan
@@ -492,8 +495,8 @@ upaya terakhir menyertakan `singleUserAuthMethod()` (diekspor dari
 ### Mendaftarkan metode autentikasi pemilik
 
 Host dengan akunnya sendiri menulis satu metode per kredensial yang diterimanya dan mendaftarkannya
-sekali, dari `instrumentation.ts` `register()`, sebelum server melayani
-permintaan:
+sekali saat startup. Di `lib/server/instrumentation-node.ts`, tambahkan pendaftaran di
+`validateBootConfiguration()` sebelum `validateOwnerIdentityConfiguration()`:
 
 ```ts
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -539,9 +542,10 @@ configureOwnerAuthentication({
   pekerjaan yang hanya memegang id-nya (sebuah run agen, sebuah klaim). Fallback anonim
   ditanya lebih dulu, lalu metode-metodenya secara berurutan. Id yang tidak dikenali siapa pun adalah
   `user` tanpa peran.
-- Middleware membuat cookie anonim pada navigasi halaman setiap kali
-  `OWNER_SINGLE_USER` maupun `PERSISTENCE_SHARED_OWNER_ID` tidak disetel: ia dapat
-  berjalan di runtime Edge dan tidak dapat melihat pendaftaran ini. Cookie halaman di samping
+- Proxy Node.js memakai pengaturan environment untuk memutuskan apakah akan membuat
+  cookie, tanpa menanyakan metode autentikasi yang terdaftar. Secara bawaan ia membuat
+  cookie anonim pada navigasi halaman ketika `OWNER_SINGLE_USER`
+  maupun `PERSISTENCE_SHARED_OWNER_ID` tidak disetel. Cookie halaman di samping
   kredensial host adalah kandidat klaim seperti cookie anonim lainnya.
   - Dengan `anonymousFallback: false`, setel `OWNER_ANONYMOUS_PREMINT=false`: cookie
     itu tidak akan melayani permintaan apa pun, dan dengan `OWNER_CLAIM_TRIGGER=auto` ia
@@ -550,7 +554,7 @@ configureOwnerAuthentication({
   - Dengan fallback anonim menyala (default), pertahankan pra-pembuatan: tanpanya,
     permintaan API pertama setiap pengunjung anonim masing-masing membuat pemiliknya sendiri
     lagi. Untuk menghindari kandidat klaim di samping kredensial Anda, lewati
-    `anonymousOwnerForNavigation` di `middleware.ts` hanya untuk permintaan yang
+    `anonymousOwnerForNavigation` di `proxy.ts` hanya untuk permintaan yang
     diautentikasi sendiri oleh metode Anda (permintaan halaman yang membawa cookie sesi Anda, misalnya).
 - `issuesAnonymousOwners: true` dengan `clearCredential()` hanya untuk metode
   yang mengautentikasi principal anonim itu sendiri dengan cookie: nilai `Set-Cookie`
@@ -563,7 +567,7 @@ configureOwnerAuthentication({
   disimpan. Pemilik yang diselesaikan sama menjadi learner key runtime dan
   partisi aset `/api/persistence`, sehingga metode-metode itu mengaturnya juga.
 
-Pendaftaran diperiksa saat boot, dan masing-masing berikut melempar error dari `register()`
+Pendaftaran diperiksa saat boot, dan masing-masing berikut melempar error dari `registerNode()`
 sehingga server tidak mulai: panggilan kedua, panggilan setelah resolusi pemilik
 dimulai, daftar metode kosong, metode cacat atau bernama ganda, dan aturan
 `sharedTeam` di bawah. Untuk mempertahankan pemilik tim bersama di samping metode host,
@@ -598,7 +602,7 @@ diuji host**, bukan kode yang dikirim atau dipelihara Kelas Kecerdasan Artifisia
 `lib/server/identity/host/`: uji batas
 (`tests/server/identity/cookie-guard.test.ts`) gagal pada pembacaan header identitas
 gateway atau header `Authorization` yang masuk di tempat lain mana pun, termasuk berkas
-identitas inti. Daftarkan metodenya dari `instrumentation.ts`.
+identitas inti. Daftarkan metodenya saat startup seperti dijelaskan di atas.
 
 ```ts
 // lib/server/identity/host/gateway-jwt.ts (host code)
@@ -674,7 +678,7 @@ export const gatewayJwtMethod: OwnerAuthMethod = {
 ```
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
 const { gatewayJwtMethod } = await import('@/lib/server/identity/host/gateway-jwt');
 configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
@@ -794,9 +798,13 @@ tidak menulis apa pun di bawahnya:
   penulisan lain melalui `/api/persistence` menjawab `403 OWNER_RETIRED`.
 - Penulisan berdasarkan id ke baris yang berpindah (menghapus skill, mengirim ke sesi
   agen) juga menjawab `403 OWNER_RETIRED`.
+- Stream notifikasi (`/api/v1/notifications`) yang dibuka sebagai id itu berakhir, dan membukanya
+  lagi sebagai identitas itu menjawab `403 OWNER_RETIRED`. Jika klaim tidak dapat
+  dicari, identitas dianggap masih berlaku.
 - Setiap respons semacam itu membawa nilai `Set-Cookie` yang menghapus cookie anonim
   yang dipensiunkan (dan nilai dari metode apa pun yang mendeklarasikan `issuesAnonymousOwners`), sehingga browser
-  mendapat pemilik anonim baru pada permintaan berikutnya. Pustaka id yang dipensiunkan
+  mendapat pemilik anonim baru pada permintaan berikutnya. Cookie anonim bawaan
+  tetap ada bila menunjuk identitas lain selain yang dipensiunkan. Pustaka id yang dipensiunkan
   terbaca kosong.
 
 Pekerjaan yang dimulai sebelum klaim dan berjalan terus tanpa permintaan (suntingan kursus
@@ -829,8 +837,8 @@ Kolektor aset tidak mengambil kunci identitas; putaran kolektor yang berlomba de
 klaim atas entri yang sama dapat membuat PostgreSQL membatalkan salah satunya, dan klaim
 yang dibatalkan begitu juga menjawab `OWNER_BUSY`.
 
-Host mendaftarkan peserta untuk tabelnya sendiri yang dikunci pemilik dari
-`instrumentation.ts`:
+Host mendaftarkan peserta untuk tabelnya sendiri yang dikunci pemilik bersama
+metode autentikasi pemiliknya:
 
 ```ts
 const { registerClaimParticipant } = await import('@/lib/persistence/owner-claims');
@@ -864,9 +872,8 @@ sendiri) dan menolak akun yang digabungkan-hilang di metode autentikasinya. `OWN
 ## Hook ekstensi host
 
 Host dapat menambahkan perilaku produk di empat titik tanpa mem-fork sebuah rute. Hook-hook itu
-didaftarkan seperti metode autentikasi pemilik: sekali, dari `instrumentation.ts`
-`register()`, dan disegel pada penggunaan pertama (panggilan kedua, atau panggilan setelah
-server mulai memakainya, melempar error). Objek biasa maupun instans kelas sama-sama
+didaftarkan sekali saat startup bersama metode autentikasi pemilik, lalu disegel pada penggunaan
+pertama (panggilan kedua, atau panggilan setelah server mulai memakainya, melempar error). Objek biasa maupun instans kelas sama-sama
 bekerja; setiap hook dibaca sekali saat pendaftaran dan diikat ke objek yang diberikan.
 Hook yang salah ejaan ditolak alih-alih diam-diam tidak pernah dipanggil: objek biasa
 hanya boleh membawa kunci yang dikenal, dan instans kelas tidak boleh membawa metode publik
@@ -874,30 +881,34 @@ selain hook, jadi jaga helper kelas host tetap privat (`#helper`) atau
 daftarkan objek biasa. Tanpa apa pun yang terdaftar, setiap titik berperilaku tepat seperti dijelaskan di atas.
 
 ```ts
-// instrumentation.ts, inside register(), next to configureOwnerAuthentication
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration(), next to configureOwnerAuthentication
 const { configurePersistenceHooks, configureAssetByteStore } =
   await import('@/lib/server/persistence-hooks');
 
 configurePersistenceHooks({
   name: 'my-host',
-  // Course creation, inside the transaction that creates the course.
-  async authorizeCreate(tx, actor) {
-    const retired = await tx.query('SELECT 1 FROM host_retired_owners WHERE owner_id = $1', [
-      actor.ownerId,
-    ]);
-    return retired.rows.length ? { allow: false, message: 'account retired' } : { allow: true };
+  courses: {
+    // Bolehkah kursus ini dibuat? Atribut disimpan bersamanya, secara atomik.
+    async authorizeCreate({ actor }) {
+      const plan = await planOf(actor.ownerId); // kode host
+      return plan.full
+        ? { allow: false, message: 'batas paket tercapai' }
+        : { allow: true, attributes: { plan: plan.id } };
+    },
+    // Setelah commit, pada koneksi milik host sendiri. Bisa terlewat, jadi buat idempoten.
+    async onCreated({ actor, courseId, attributes }) {
+      await hostDb.query(
+        `INSERT INTO host_favorites (owner_id, course_id, plan) VALUES ($1, $2, $3)
+         ON CONFLICT (owner_id, course_id) DO NOTHING`,
+        [actor.ownerId, courseId, attributes.plan],
+      );
+    },
   },
-  async onCreate(tx, actor, stageId) {
-    await tx.query('INSERT INTO host_library (owner_id, stage_id) VALUES ($1, $2)', [
-      actor.ownerId,
-      stageId,
-    ]);
-  },
-  // What GET /api/stages lists.
+  // Kursus yang dicantumkan aplikasi web selain milik pemilik, dan yang dicantumkan GET /api/stages.
   library: {
     name: 'owned-and-saved',
-    async list({ principal, queryable, ownedStageIds }) {
-      const saved = await queryable.query<{ stage_id: string }>(
+    async list({ principal, ownedStageIds }) {
+      const saved = await hostDb.query<{ stage_id: string }>(
         'SELECT stage_id FROM host_saved_courses WHERE owner_id = $1',
         [principal.ownerId],
       );
@@ -925,9 +936,10 @@ configureAssetByteStore({
 
 | Hook | Dipanggil | Kontrak |
 |---|---|---|
-| `authorizeCreate(tx, actor, stageId)` | Sekali per kursus yang dibuat, di dalam transaksinya, setelah baris kursus ditulis | Selesaikan `{ allow: true }` atau `{ allow: false, message? }`. Penolakan membatalkan semuanya dan menjawab `403 CREATE_REFUSED` (pada `/api/persistence` dan `POST /api/stages`). |
-| `onCreate(tx, actor, stageId)` | Tepat setelah `authorizeCreate` mengizinkannya, transaksi yang sama | Pernyataan pada `tx` di-commit bersama kursus; error yang dilempar membatalkan seluruh pembuatan. |
-| `library.list({ principal, queryable, ownedStageIds })` | `GET /api/stages` | Selesaikan paling banyak 5000 id stage (lebih dari itu adalah `500`). Rute mencantumkannya dalam urutan itu sebagai item biasa, tanpa duplikat, dan membuang setiap id yang akan ditolak jalur baca (dihapus, tidak diklaim, atau sama sekali tidak dapat dialamatkan, seperti `..` atau yang berisi NUL). `folderId` hanya ditampilkan pada kursus milik principal sendiri. |
+| `courses.authorizeCreate({ actor, courseId })` | Sekali per kursus yang dibuat, sebelum commit | Selesaikan `{ allow: true, attributes? }` atau `{ allow: false, message? }`. Penolakan tidak membuat apa pun dan menjawab `403 CREATE_REFUSED` (pada `/api/persistence` dan `POST /api/stages`). `attributes` (nilai string, paling banyak 8 KiB) disimpan dalam transaksi yang membuat kursus. Pembuatan menahan lock selama menunggu: error yang dilempar, jawaban cacat, atau tidak ada jawaban dalam 5 detik adalah `500`, dan tidak ada yang dibuat. Koneksi lain belum melihat kursus itu, jadi tulis baris yang mereferensikannya di `onCreated`. |
+| `courses.onCreated({ actor, courseId, attributes })` | Setelah pembuatan di-commit | Best effort, **paling banyak sekali: panggilan bisa terlewat**, dan kegagalannya dicatat di log lalu diabaikan. Tidak ditunggu oleh pembuatan. Lihat [Membuat kursus](#membuat-kursus). |
+| `authorizeCreate(tx, actor, stageId)`, `onCreate(tx, actor, stageId)` | Di dalam transaksi yang membuat kursus | **Usang**, lihat [Berpindah dari hook transaksi](#berpindah-dari-hook-transaksi). |
+| `library.list({ principal, ownedStageIds })` | Daftar kursus aplikasi web (`/v1/courses`) dan `GET /api/stages` | Juga diberi `queryable`, koneksi pool ke basis data inti (usang: pakai milik host sendiri). Selesaikan paling banyak 5000 id stage (lebih dari itu adalah `500`). Rute mencantumkannya dalam urutan itu sebagai item biasa, tanpa duplikat, dan membuang setiap id yang akan ditolak jalur baca (dihapus, tidak diklaim, atau sama sekali tidak dapat dialamatkan, seperti `..` atau yang berisi NUL). `folderId` hanya ditampilkan pada kursus milik principal sendiri. |
 | `beforeAssetAllocate(principal, req)` | Setiap unggahan melalui `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) dan `PUT /assets/{id}/content` (`'replace'`, dengan `req.assetId` yang sudah didekode), setelah pemilik diselesaikan dan sebelum body dibaca. Juga setiap pemasangan paket proyek melalui `POST /api/pbl/v3/packages` (`req.operation: 'create'`), sekali per permintaan, setelah body dibaca dan divalidasi dan sebelum paket apa pun disimpan | Selesaikan `undefined` untuk melanjutkan atau sebuah `Response` untuk menjawab dengannya; tidak ada yang disimpan dan tidak ada kuota yang dihitung. Menolak pemasangan paket menggagalkan seluruh impor kelas yang mengirimnya, karena impor berhenti sebelum menulis kursus. Putuskan berdasarkan `operation` / `assetId`, yang merupakan perutean handler penyimpanan itu sendiri; `url` adalah permintaan sebagaimana diterima. Media yang digenerasi run agen di server bukan unggahan HTTP dan tidak melewati hook ini; kuota per pemilik tetap membatasinya. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Secara lazy, oleh rute persistence dan oleh kolektor aset | `create({ queryable })` mengembalikan `AssetByteStore` (`@openmaic/storage`) yang menyimpan byte di luar basis data registri dan mendeklarasikannya dengan `writesOutsideRegistryDatabase: true`. Flag itu dipercaya: store yang menyetelnya tetapi menulis melalui basis data registri dapat mengalami deadlock. Menggantikan sakelar `ASSET_S3_BUCKET`; menyetel keduanya menghentikan server. |
 
@@ -948,11 +960,62 @@ Kursus yang ditulis sebelum baris kepemilikan ada diadopsi oleh backfill sekali 
 saat server mulai. Itu berjalan di luar permintaan apa pun, sehingga tidak ada hook pembuatan
 yang berjalan untuknya; server mencatat berapa banyak yang diadopsinya.
 
+**`onCreated` bisa terlewat.** Hook ini dipanggil paling banyak sekali: proses yang berhenti
+antara commit dan panggilan tidak mengulanginya, dan error yang dilempar hanya dicatat di log.
+Tulis idempoten (upsert, seperti di atas), dan ulangi untuk kursus yang terlewat dari apa yang
+tersimpan bersamanya:
+
+```sql
+SELECT m.stage_id, m.owner_id, a.attributes
+  FROM course_host_attributes a JOIN stage_meta m USING (stage_id)
+ WHERE m.deleted_at IS NULL AND a.created_at > $1;
+```
+
+Sebuah kursus punya baris di sana hanya bila `courses.authorizeCreate` melampirkan sesuatu
+padanya; `m.owner_id` adalah pemiliknya sekarang, setelah klaim apa pun. Jangan membuat akses
+pemilik ke kursusnya sendiri bergantung pada `onCreated`: inti mencantumkan dan menyajikan
+kursus seorang pemilik dari catatan kepemilikannya sendiri.
+
+**Daftarkan hook di setiap proses yang membuat kursus.** Dengan
+`OPENMAIC_RUNTIME_MODE=external` itu berarti server web dan `bun run runtime`.
+`validateBootConfiguration()` berjalan di keduanya.
+
+#### Berpindah dari hook transaksi
+
+`authorizeCreate(tx, actor, stageId)` dan `onCreate(tx, actor, stageId)` menyerahkan
+transaksi yang membuat kursus kepada host. Keduanya bekerja seperti sebelumnya dan
+usang: server memperingatkannya saat startup, dan keduanya akan dihapus di
+v1.8.0. Mendaftarkan salah satunya bersama `courses` menghentikan server.
+
+- `authorizeCreate` menjadi `courses.authorizeCreate`: jawaban yang sama, dengan
+  pembacaan host pada koneksinya sendiri.
+- `onCreate` menjadi `courses.onCreated`: baris yang sama, ditulis pada koneksi
+  milik host sebagai upsert. Baris itu tidak lagi di-commit bersama kursus, jadi
+  kembalikan apa pun yang tidak boleh hilang sebagai `attributes`, dan ulangi yang
+  terlewat dari sana.
+
 **Apa yang boleh dicantumkan pustaka.** Pembacaan kursus bersifat capability-by-id, sehingga mencantumkan
 sebuah id berarti membagikannya: penyedia hanya mencantumkan kursus pemilik lain ketika
 principal berhak mengetahui id-nya (ia menyimpannya, kursus itu dibagikan kepadanya). Rute
 menjamin sisanya: ia tidak pernah mencantumkan kursus yang tidak akan dilayani
 `GET /api/stages/{id}`.
+
+`GET /api/stages` mencantumkan tepat apa yang dijawab penyedia, jadi penyedia yang
+melewatkan salah satu kursus milik principal menyembunyikannya di sana. Operasi kursus
+Runtime (`/v1/courses`), yang dipakai aplikasi web untuk mencantumkan kursusnya,
+memperlakukan jawaban itu berbeda: ia hanya *menambahkan* kursus. Pemilik selalu
+mencantumkan dan membaca kursusnya sendiri, kursus yang ditambahkan penyedia dapat dibaca
+tetapi tidak diubah, dan kursus lain dijawab sebagai kursus yang tidak ada. Runtime
+mencantumkan kursus yang terakhir berubah lebih dulu, apa pun urutan jawaban penyedia. Ia
+menanyai penyedia sekali per halaman daftar, dan sekali per pembacaan kursus yang bukan
+milik pembacanya.
+Penyedia yang tetap menyertakan `ownedStageIds()` mencantumkan kursus yang sama di keduanya.
+
+**Saat meningkatkan versi:** daftar kursus aplikasi web dulu adalah `GET /api/stages`.
+Penyedia tidak lagi dapat menyembunyikan kursus milik pemilik di sana atau memilih
+urutannya. Dengan `OPENMAIC_RUNTIME_MODE=external`, daftarkan `library` di
+`bun run runtime` juga: tanpanya di sana, aplikasi web hanya mencantumkan kursus milik
+pemilik.
 
 **Egress redirect.** Lapisan bawaan tidak berubah (S3 menandatangani; kolom
 PostgreSQL jatuh kembali ke byte langsung). Store yang dikonfigurasi yang tidak
@@ -963,14 +1026,26 @@ dengan byte langsung, seperti fallback bawaan; kolektor tidak pernah menandatang
 
 ### Hook run generasi
 
-Generasi kursus berjalan di server (`POST /api/generation-runs`, dan
-`POST /api/generate-classroom` yang headless). Host yang mengukur penggunaan, menegakkan
-kuota, atau menyimpan jejak audit mendaftarkan hook run generasinya dengan cara yang sama,
-dari `register()`; pendaftarannya divalidasi dan disegel seperti hook
-di atas. Tanpa apa pun yang terdaftar, run berperilaku tepat seperti sebelumnya.
+Generasi kursus berjalan di server (`POST /api/generation-runs`,
+`POST /api/generate-classroom` yang headless, dan `POST /v1/generations` milik
+Runtime, yang dipakai aplikasi web). Host yang mengukur penggunaan, menegakkan
+kuota, atau menyimpan jejak audit mendaftarkan hook run generasinya saat startup.
+Pendaftarannya divalidasi dan disegel seperti hook di atas. Tanpa apa pun yang terdaftar,
+run berperilaku tepat seperti sebelumnya.
+
+Workbench agen juga meneruskan hook yang terdaftar padanya: pesannya lewat
+`authorizeSessionTurn`, run-nya lewat `wrapExecution` dan `classifyFailure`.
+
+Daftarkan hook itu di proses yang menjalankan generasi. Secara bawaan itu server
+web, dan tempat di bawah adalah tempat yang tepat. Dengan
+`OPENMAIC_RUNTIME_MODE=external` prosesnya adalah `bun run runtime`:
+`validateBootConfiguration()` juga berjalan di sana, jadi pendaftaran yang sama
+bekerja, tetapi harus ada di kode dan lingkungan yang dipakai `bun run runtime`
+saat mulai. Pendaftaran di server web saja hanya akan melihat
+`POST /api/generate-classroom`.
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
 
 configureGenerationRunHooks({
@@ -994,12 +1069,136 @@ configureGenerationRunHooks({
 
 | Hook | Dipanggil | Kontrak |
 |---|---|---|
-| `authorizeStart(context)` | Sekali per start di kedua rute, setelah pemeriksaan body, model wajib, materi, agen, dan batas run, di dalam transaksi pembuatan (`context.tx`), sebelum baris run ada, selagi start pemilik diserialkan: jaga tetap cepat dan jangan melakukan I/O jaringan di dalamnya. `context` membawa `runId`, `principal`, `ownerId`, `input`, `request` dan `origin` (`'generation-runs'` atau `'generate-classroom'`). | Selesaikan `{ allow: true, attributes? }` atau `{ allow: false, status, code, message, headers? }`. Penolakan menjawab dengan status itu (400-599), `errorCode: code` dan `error: message`, dan tidak ada run yang dibuat. `attributes` (nilai string, paling banyak 8 KiB) disimpan pada run, tidak pernah ditampilkan ke pemiliknya, dan diteruskan ke hook lain. Jawaban cacat atau error yang dilempar adalah `500`. |
-| `wrapExecution(context, execute)` | Di sekitar setiap eksekusi run yang diklaim: klaim pertama, pengambilalihan setelah lease menjadi basi (`takeover: true`), klaim setelah konfirmasi outline atau Retry, dan satu lagi untuk media run yang dijeda atau selesai (`kind: 'generation-run'`, dengan `runId`, `ownerId` sebagaimana tersimpan, `currentOwnerId` setelah klaim akun, `stageId?`, `attributes`). Juga di sekitar setiap ekstraksi latar belakang materi yang diunggah (`kind: 'material-extraction'`, dengan `materialId`). | Panggil `execute` sekali dan jawab apa yang dijawabnya. Melempar sebelum `execute` menolak eksekusi: run dijeda pada langkahnya dengan kegagalan terklasifikasi (medianya yang pending gagal saja, untuk eksekusi media saja), dan Retry pemilik melanjutkannya; sebuah ekstraksi gagal. |
-| `classifyFailure(error)` | Sebelum keputusan retry dan kode error bawaan sebuah langkah run, retry aliran outline, fallback model, sebuah item media, dan ekstraksi materi. Error yang dibungkus sebuah kegagalan (`cause`, `lastError`, `errors`) juga ditanyakan. | Jawab `{ errorCode, retryable, statusCode? }` untuk error milik host, `undefined` jika tidak. `retryable: false` melewati sisa retry otomatis (termasuk retry SDK penyedia sendiri untuk status yang dapat dicoba ulang) dan model fallback serta menjeda run pada langkah itu dengan `errorCode`. Jawaban juga menimpa aturan bawaan untuk penolakan kuota eksplisit sebuah penyedia, yang biasanya melewati retry otomatis tetapi masih mungkin memakai model fallback. Sebuah item media mempertahankan Retry-nya; sebuah ekstraksi mencatat `retryable`. Classifier yang melempar error diabaikan. |
+| `authorizeStart(context)` | Sekali per start di setiap rute, setelah pemeriksaan body, model wajib, materi, agen, dan batas run, di dalam transaksi pembuatan (`context.tx`), sebelum baris run ada, selagi start pemilik diserialkan: jaga tetap cepat dan jangan melakukan I/O jaringan di dalamnya. `context` membawa `runId`, `principal`, `ownerId`, `input`, `request` dan `origin` (`'generation-runs'` atau `'generate-classroom'`). Start melalui Runtime (setiap start di aplikasi web) ber-origin `'generation-runs'` dan membawa [header yang dijelaskan di bawah](#apa-yang-authorizestart-lihat-dari-permintaan); start yang diulang dengan `Idempotency-Key` yang sama menjawab run pertama dan tidak menanyai hook lagi. | Selesaikan `{ allow: true, attributes? }` atau `{ allow: false, status, code, message, headers? }`. Penolakan menjawab dengan status itu (400-599), `errorCode: code` dan `error: message`, dan tidak ada run yang dibuat. `attributes` (nilai string, paling banyak 8 KiB) disimpan pada run, tidak pernah ditampilkan ke pemiliknya, dan diteruskan ke hook lain. Jawaban cacat atau error yang dilempar adalah `500`. |
+| `authorizeSessionTurn(context)` | Untuk setiap pesan ke agen workbench, sebelum diposting: pesan yang memulai percakapan (`action: 'create'`), yang dikirim kepadanya (`'send'`), dan jawaban atas pertanyaan (`'answer'`). Bukan untuk menghentikan, mengganti nama, atau menghapus percakapan. `context` juga membawa `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` dan `headers`. Lihat [Pesan ke agen](#pesan-ke-agen). | Selesaikan `{ allow: true, attributes? }` atau `{ allow: false, status, code, message, headers? }`, dengan status 400-499 selain 401. Penolakan menjawab dengan status, code, dan message itu, dan tidak ada yang diposting. Error yang dilempar, jawaban cacat, atau tidak ada jawaban dalam 5 detik adalah `500 TURN_CHECK_FAILED`, dengan efek yang sama. |
+| `wrapExecution(context, execute)` | Di sekitar setiap eksekusi run yang diklaim: klaim pertama, pengambilalihan setelah lease menjadi basi (`takeover: true`), klaim setelah konfirmasi outline atau Retry, dan satu lagi untuk media run yang dijeda atau selesai (`kind: 'generation-run'`, dengan `runId`, `ownerId` sebagaimana tersimpan, `currentOwnerId` setelah klaim akun, `stageId?`, `attributes`). Juga di sekitar setiap ekstraksi latar belakang materi yang diunggah (`kind: 'material-extraction'`, dengan `materialId` dan `origin`: `'home'` untuk file yang diunggah untuk kursus, di beranda atau melalui API materials, `'library'` untuk yang diunggah ke basis pengetahuan, `'session'` untuk yang dilampirkan ke percakapan sebelum percakapan disimpan di basis pengetahuan). Satu ekstraksi adalah satu eksekusi, apa pun yang dicobanya: layanan penguraian yang gagal dan parser bawaan yang menggantikannya tidak dihitung terpisah. Memakai kembali hasil tersimpan dari file yang sama bukan eksekusi. Ekstraksi yang diakhiri kegagalan sementara atau restart diklaim lagi, dan itu adalah eksekusi tersendiri (paling banyak tiga sampai pemilik mencoba lagi). Juga di sekitar setiap run agen workbench (`kind: 'agent-session'`) dan di sekitar permintaan yang memberi nama percakapan (`kind: 'session-title'`); lihat [Run agen](#run-agen) untuk keduanya. **Jenis lain dapat ditambahkan**: tangani jenis yang Anda kenal dan panggil `execute` untuk jenis lain. | Panggil `execute` sekali dan jawab apa yang dijawabnya. Melempar sebelum `execute` menolak eksekusi: run dijeda pada langkahnya dengan kegagalan terklasifikasi (medianya yang pending gagal saja, untuk eksekusi media saja), dan Retry pemilik melanjutkannya; sebuah ekstraksi gagal; sebuah run agen gagal dan pesannya tetap disimpan; sebuah percakapan belum punya judul untuk sementara. |
+| `classifyFailure(error)` | Sebelum keputusan retry dan kode error bawaan sebuah langkah run, retry aliran outline, fallback model, sebuah item media, ekstraksi materi dan run agen. Error yang dibungkus sebuah kegagalan (`cause`, `lastError`, `errors`) juga ditanyakan. | Jawab `{ errorCode, retryable, statusCode? }` untuk error milik host, `undefined` jika tidak. `retryable: false` melewati sisa retry otomatis (termasuk retry SDK penyedia sendiri untuk status yang dapat dicoba ulang) dan model fallback serta menjeda run pada langkah itu dengan `errorCode`. Jawaban juga menimpa aturan bawaan untuk penolakan kuota eksplisit sebuah penyedia, yang biasanya melewati retry otomatis tetapi masih mungkin memakai model fallback. Sebuah item media mempertahankan Retry-nya; sebuah ekstraksi mencatat `retryable`; sebuah run agen tidak dicoba lagi dengan sendirinya. Classifier yang melempar error diabaikan. |
 | `onRunEvent(event)` | Setelah transisi sebuah run di-commit: `started`, `outline-ready`, `scene-appended`, `paused`, `completed`, `ended` (oleh pembuangan atau penghapusan kursus juga). Masing-masing membawa `runId`, `ownerId` (sebagaimana tersimpan), `currentOwnerId` (akun tempat run diklaim sejak itu, diselesaikan seperti untuk `wrapExecution`) dan `attributes`. | Atribusikan penggunaan ke `currentOwnerId`. Dipanggil dalam urutan commit di dalam satu proses, tidak ditunggu. Pemilik saat ini dicari paling lama 5 s (jika tidak, pemilik tersimpan dilaporkan, dengan peringatan), dan paling banyak 1000 notifikasi menunggu dalam satu proses: notifikasi yang menemukan antrean penuh dibuang, dengan peringatan yang menghitung pembuangan itu; error atau penolakan dicatat di log dan diabaikan serta tidak pernah memengaruhi run. Best effort, paling banyak sekali: proses yang berhenti antara commit dan panggilan tidak mengulanginya, jadi jangan menagih dari situ. Log peristiwa run tetap menjadi catatannya. |
 
-**Celah yang diketahui.** Ekstraksi materi yang dilampirkan ke sesi workbench agen
-(`lib/server/material-extraction/runner.ts`) belum melewati
-`wrapExecution` atau `classifyFailure`; hanya ekstraksi materi pemilik yang diunggah
-yang melewatinya.
+#### Apa yang `authorizeStart` lihat dari permintaan
+
+Aplikasi web memulai kursus melalui Runtime: server web menyelesaikan pemiliknya
+lalu meneruskan start. `context.request` maka membawa header yang dikirim browser,
+termasuk cookie dan header kustom Anda sendiri, kecuali:
+
+- `authorization` dan `proxy-authorization` tidak pernah diteruskan. Metode auth
+  host yang membaca token bearer menemukan hasilnya di `context.principal`
+  (id pemilik, jenis, peran dan assurance).
+- `x-openmaic-principal` dan `x-openmaic-key-scope` dibuang, begitu juga header
+  hop-by-hop (`connection` dan yang disebutnya, `te`, `upgrade`, dan seterusnya)
+  dan header tentang koneksi browser itu sendiri (`host`, `content-length`,
+  `content-encoding`, `accept-encoding`, `expect`).
+- Service key Runtime tidak pernah ada di dalamnya.
+- `context.request.url` adalah URL Runtime, bukan URL halaman.
+- `context.principal.channel` adalah `'runtime-service'`, dan `pendingClaim` tidak
+  disetel.
+
+Header yang ditambahkan gateway Anda di depan server web juga sampai. Semua
+header bersama-sama paling banyak 32 KiB. Jawabannya kembali tanpa perubahan:
+status, `code`, `message` dan header penolakan, termasuk beberapa nilai
+`Set-Cookie`, sampai ke browser.
+
+#### Pesan ke agen
+
+`authorizeSessionTurn` ditanyakan sebelum transaksi yang memposting pesan, jadi
+ia boleh menggunakan jaringan, dan ia tidak diberi transaksi. Antara jawabannya
+dan penulisan, keadaan bisa berubah:
+
+- **`allow` bukan tanda terima.** Percakapan mungkin sudah dihapus, pertanyaan
+  dijawab di tempat lain, atau pemilik anonim diklaim ke akun. Pesan lalu
+  ditolak seperti tanpa hook, dan tidak ada yang disimpan dari jawabannya.
+  Jangan menagih atau memesan di hook ini.
+- **`running: true`** berarti agen sedang bekerja dan pesan bergabung ke run
+  itu. Jika run berakhir atau dihentikan sebelum pesan diposting, pesan akan
+  memulai run sendiri, jadi hook ditanyakan lagi dengan `running: false`. Pesan
+  yang tidak sempat diterima run memulai run berikutnya tanpa ditanyakan lagi.
+- **Sedikit berlebih.** Beberapa pesan sekaligus masing-masing ditanyakan
+  sebelum salah satunya diposting. Batas yang ketat memerlukan pemeriksaan
+  kedua di tempat pekerjaan dilakukan.
+
+Setelah penolakan tidak ada yang diposting: teksnya kembali ke penulisnya,
+pertanyaan tetap terbuka, dan `Idempotency-Key` dapat digunakan lagi. Perintah
+yang diulang setelah diterima menjawab apa yang dijawab sebelumnya dan tidak
+menanyai hook; dua perintah bersamaan dengan satu key keduanya bertanya, dan
+satu pesan diposting.
+
+**Apa yang dilihat pemilik.** Aplikasi web menampilkan `message` dalam
+pemberitahuan dan baris perintah mencetaknya. Keduanya memperlakukannya sebagai
+teks biasa: markup ditampilkan seperti yang diketik, jeda baris dan karakter
+kontrol menjadi spasi, dan lebih dari 300 karakter dipotong. Tulis untuk orang
+yang mengirim pesan, dan gunakan `code` Anda sendiri, bukan salah satu dari
+[Runtime](https://github.com/THU-MAIC/OpenMAIC/blob/main/runtime/README.md).
+
+**Apa yang tidak dilihat hook.** Teks pesan, file, dan referensinya tidak ada
+di `context`. `headers` adalah header permintaan tanpa `authorization`,
+`proxy-authorization`, dan `cookie`, serta tanpa kredensial Runtime sendiri;
+`principal` menyebut siapa yang bertanya. Kredensial yang diletakkan gateway
+Anda di header miliknya sendiri memang sampai.
+
+**Attributes** (nilai string, paling banyak 8 KiB) disimpan di
+`agent_session_turn_attributes` oleh transaksi yang memposting pesan. Ada satu
+baris per percakapan, untuk pesan terbarunya, dan tidak ada bila tidak ada yang
+dilampirkan ke pesan itu. Baris itu tidak pernah dikirim ke klien. Baris itu
+mengikuti percakapan saat pemiliknya diklaim ke akun, dan dihapus saat
+percakapan dihapus.
+
+Daftarkan hook di proses yang melayani perintah: server web, atau
+`bun run runtime` dengan `OPENMAIC_RUNTIME_MODE=external`. Dalam mode itu
+daftarkan di keduanya, karena `/api/agent/sessions` masih dilayani server web.
+
+#### Run agen
+
+`wrapExecution` dipanggil dengan `kind: 'agent-session'` untuk setiap run agen
+workbench pada sebuah percakapan: sejak klaimnya sampai pemberhentian
+berikutnya, yaitu jawabannya, pertanyaan ke pemilik, kegagalan, atau restart
+yang menyerahkannya ke proses lain.
+
+```ts
+wrapExecution: (context, execute) => {
+  switch (context.kind) {
+    case 'generation-run':
+    case 'agent-session':
+      return usageScope.run({ owner: context.currentOwnerId, ...context.attributes }, execute);
+    default:
+      return execute(); // ekstraksi, judul, dan jenis yang tidak dikenal host ini
+  }
+},
+```
+
+Sebutkan jenis yang Anda tangani, seperti di atas. Uji seperti
+`kind !== 'material-extraction'` akan menganggap setiap jenis yang ditambahkan
+kemudian sebagai run generasi.
+
+| Field | Isinya |
+|---|---|
+| `sessionId` | Percakapan. |
+| `ownerId`, `currentOwnerId` | Pemiliknya sebagaimana tersimpan saat klaim, dan akun tempat pemilik itu diklaim sejak itu. |
+| `stageId` | Id kursus yang dipakai saat percakapan dibuat. Agen mungkin belum membuat kursus itu, dan ia dapat bekerja pada kursus lain milik pemilik. |
+| `attributes` | Apa yang dilampirkan `authorizeSessionTurn` ke pesan terbaru saat run dimulai; kosong bila tidak ada. Pesan yang bergabung ke run setelahnya tidak mengubahnya. |
+| `attempt` | 1 untuk run pertama setelah sebuah pesan, lebih banyak saat run dicoba lagi. |
+| `takeover` | Pemegang sebelumnya berhenti sebelum selesai. |
+
+- **Menolak run.** Lempar sebelum `execute`. Run berakhir sebagai gagal, dan
+  pesan pemilik tetap di percakapan untuk run berikutnya. Aplikasi web menyebut
+  bahwa run gagal dan menampilkan teks error Anda di bawah "Technical details";
+  baris perintah mencetaknya. Untuk memberi tahu pemilik dengan lebih jelas,
+  tolak pesannya di `authorizeSessionTurn`. Run yang gagal sebelum sampai ke
+  pesan dicoba lagi sendiri, hingga `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` kali,
+  kecuali `classifyFailure` menjawab `retryable: false`.
+- **Menghentikan yang sedang berjalan.** Lempar dari kode host yang dilewati
+  permintaan model. Run berakhir dengan kegagalan itu, dan event `session_end`-nya
+  membawa `errorCode` dan `statusCode` yang dijawab `classifyFailure`. Error yang
+  dilempar di dalam tool dikirim ke model sebagai hasil tool itu.
+- **Sebelum `execute`, jangan lambat.** Percakapan tampil sebagai berjalan
+  selama host bersiap, dan penghentian oleh pemilik berlaku setelah `execute`
+  dipanggil. Beri batas waktu pada apa yang Anda tunggu.
+- **Percakapan pengajaran** pembelajaran berbasis proyek juga menjalaninya.
+  `authorizeSessionTurn` tidak ditanyakan tentang pesan mereka, jadi
+  `attributes` kosong.
+- `onRunEvent` tidak melaporkan run agen.
+
+**Memberi nama percakapan** adalah satu permintaan model singkat di samping run
+pertama, bukan bagian darinya. `wrapExecution` dipanggil untuk itu dengan
+`kind: 'session-title'` dan `sessionId`, `ownerId` serta `currentOwnerId`. Jika
+Anda melempar sebelum `execute`, percakapan berlanjut dan ditampilkan dengan
+pesan pertamanya; run berikutnya bertanya lagi.

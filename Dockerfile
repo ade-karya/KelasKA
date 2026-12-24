@@ -84,6 +84,9 @@ RUN NODE_OPTIONS=--max-old-space-size=1024 bun run build:packages
 
 RUN bun run build
 
+# The Runtime as a process of its own (`node runtime/run.mjs`), in the same tree.
+RUN node scripts/collect-runtime.mjs .next/standalone
+
 # ---- Stage 4: Runner ----
 FROM node:24-alpine AS runner
 
@@ -124,11 +127,4 @@ USER nextjs
 
 EXPOSE 3000
 
-# On Node 22, AsyncLocalStorage is built on async hooks by default: every new
-# promise copies every active store, so a server with many stores (Next.js
-# keeps about ten, the app adds its own) spends a large share of CPU on
-# context propagation under load. The async context frame implementation,
-# the default from Node 24, removes that per-promise work. It is set on the
-# command line rather than in NODE_OPTIONS so a deployment's NODE_OPTIONS
-# cannot drop it.
-CMD ["node", "--experimental-async-context-frame", "server.js"]
+CMD ["node", "server.js"]

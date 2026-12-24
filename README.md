@@ -41,7 +41,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> | <a href="./README-zh.md">Simplified Chinese</a>
+  <a href="./README.md">English</a> | <a href="./README-zh.md">简体中文</a>
   <br/>
   <a href="https://kelaska.riau.ai/">Live Demo</a> · <a href="#-quick-start">Quick Start</a> · <a href="#lemonade-local-ai">Lemonade</a> · <a href="#funasr-local-asr">FunASR</a> · <a href="#-features">Features</a> · <a href="#-use-cases">Use Cases</a> · <a href="#-agent-workbench-integration">OpenClaw</a>
 </p>
@@ -50,6 +50,8 @@
 
 > _Kelas Kecerdasan Artifisial is built on the open-source [OpenMAIC](https://github.com/THU-MAIC/OpenMAIC) project. The release entries below are the upstream releases the fork tracks._
 
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport fix** — the shared provider transport now limits the decompressed size of provider responses. A patch release on top of 1.7.0 with no configuration, database or API changes; every deployment should upgrade.
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **A redesigned four-stage PBL classroom & runnable programming projects you can generate yourself** — each project milestone now runs in four learner-paced stages (discuss and decide, review the plan, write and test the code, recap with a quiz) with a mentor, a planner and a coder, whiteboard explanations, code highlighting, an avatar-sized assistant and replies you can pause, resume or interrupt; in the Workbench the agent builds runnable programming projects, checks them in an offline sandbox and publishes them once they pass. Also adds local PPTX extraction, ElevenLabs voice cloning, MiniMax-M4 and Xiaomi MiMo Token Plan presets, and per-model image and video checks (read **Breaking Changes** before upgrading).
 - **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): **Workbench attachments, context-limit recovery, per-model video validation & stability fixes** — adds a workbench attachment strip with thumbnails and any-file paste/drop, "Start a new chat" recovery when a conversation hits the context limit, and GLM-5.4 / MiniMax Flash effort controls; removes retired image models and validates Seedance and Kling video options per model (read **Behavior Changes** before upgrading), alongside classroom failure toasts, Pi director loop protection, graceful agent-runtime shutdown, multi-replica PBL sandbox maintenance, and malformed-table rendering fixes.
 - **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion & explanation boards, durable video export queue, and package-only slide rendering** — adds a guided PBL tutor companion with project explanation boards, opt-in PostgreSQL video export queuing (`RENDER_DURABLE_QUEUE`), Token Plan quota visibility, workbench voice dictation, and MiniMax voice management; removes the legacy in-app slide renderers and retires legacy provider environment variables and headers (read **Breaking Changes** before upgrading).
 - **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0): **A brand-new home, redesigned end to end** — the home page becomes the workbench, with the course beside the conversation and one full-screen classroom for learning and editing; now also on phones. Off by default (`NEXT_PUBLIC_WORKBENCH_ENABLED`); one-way upgrade where the agent runtime runs.
@@ -106,8 +108,10 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 
 - **Bun** >= 1.3.14 (default package manager and runtime used by `install.sh`; pinned by `packageManager` in `package.json`)
 - **Node.js** >= 24.21 only for the legacy Node/pnpm toolchain (the Bun installer does not install it)
-- **PostgreSQL** 18 — courses are stored on the server. For local development
-  `bun run db:up` starts one in Docker for you.
+
+There is no database to install: macOS and Linux (glibc) get one with `bun install`.
+On Windows and Alpine Linux, use [a database of your own](#your-data) or
+[Docker](#docker-deployment).
 
 ### 1. Clone & Install
 
@@ -254,43 +258,130 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 
 </details>
 
-### 3. Start the database
-
-```bash
-bun run db:up
-```
-
-Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
-
-```env
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
-
-`bun run db:up` starts a development PostgreSQL on `127.0.0.1:5432` (set `OPENMAIC_DB_PORT` for another port). It is its own Compose project, `openmaic-dev-db`, shared by every checkout on this machine, with its own container and volume, so it never touches the database of a `docker compose up` stack. `bun run db:down` stops it and keeps the data. Any other PostgreSQL works too.
-
-### 4. Run
+### 3. Run
 
 ```bash
 bun run dev
 ```
 
-Open **http://localhost:3000** and start learning! Without a `DATABASE_URL` the
-server refuses to start and tells you how to provide one (see
-[Server-backed persistence](#server-backed-persistence-postgresql)).
+Open the address it prints, **http://127.0.0.1:3000**, and start learning! The
+first start creates a database for this checkout, and later starts open it again.
 
-### 5. Build for Production
+#### Your data
+
+Every start prints where the database is, for example
+`~/.openmaic/local/<id>/instance`. It belongs to this checkout, so keep the
+checkout in the same place.
+
+- **Back up.** Stop Kelas Kecerdasan Artifisial with Ctrl-C, then copy the
+  database and the checkout's `data` directory:
+
+  ```bash
+  mkdir ~/openmaic-backup
+  cp -Rp ~/.openmaic/local/<id> data ~/openmaic-backup/
+  ```
+
+- **Restore.** Stop Kelas Kecerdasan Artifisial and put both directories back
+  where they were, on the same computer.
+- **Use your own database.** Set `DATABASE_URL` in `.env.local` to a PostgreSQL 18
+  database. Kelas Kecerdasan Artifisial then leaves the bundled one alone; remove
+  the setting to return to it. Courses do not move by themselves: export each one
+  as a classroom ZIP first and import it afterwards.
+
+  ```env
+  DATABASE_URL=postgres://user:password@127.0.0.1:5432/openmaic
+  ```
+
+`bun run db:up` starts such a database in Docker for development, on `127.0.0.1:5432` (set `OPENMAIC_DB_PORT` for another port). Uncomment the local `DATABASE_URL` line in `.env.local` to use it. It is its own Compose project, `openmaic-dev-db`, shared by every checkout on this machine, with its own container and volume, so it never touches the database of a `docker compose up` stack. `bun run db:down` stops it and keeps the data.
+
+### 4. Build for Production
 
 ```bash
-bun run build && DATABASE_URL=postgres://... bun run start
+bun run build && bun run start
 ```
+
+Without a `DATABASE_URL` this uses the same database as `bun run dev`, for you
+alone on this computer. A server for other people needs a `DATABASE_URL`.
 
 Keep the server running as a long-running process (a process manager or a
 container): course generation runs inside it and continues after the browser
 leaves the page. Without Docker, run the standalone build under PM2:
 `pm2 startOrReload ecosystem.config.cjs && pm2 save` (see
-[Server install](#server-install-installsh)). See the
+[Server install](#server-install-installsh)).
+
+By default this one process is everything: it serves the web app, runs the
+background workers and serves the Runtime HTTP API that the web app itself uses
+(see [`runtime/README.md`](runtime/README.md)). The API listens on `127.0.0.1`
+and writes its address and a local token to `data/runtime/connection.json`, or
+beside the bundled database, readable by its owner only.
+
+To run the workers and the API in a separate Node process from a source
+checkout, set `DATABASE_URL`, put this in `.env.local` and start
+`bun run runtime` in a second terminal from the same directory:
+
+```bash
+OPENMAIC_RUNTIME_MODE=external
+OPENMAIC_RUNTIME_PORT=4000
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
+OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
+```
+
+Give both processes the same database, persistent `data/` directory, instance
+secret, model configuration, storage settings and feature flags. Keep the
+Runtime running: while it is away, creating and following courses answers 503,
+and works again once it is back. Remove `OPENMAIC_RUNTIME_MODE` to return to one
+process. More in the [deployment guide](packages/docs/content/docs/deployment.en.mdx#the-runtime).
+
+The `openmaic` command line uses the same API to create courses without the web
+app:
+
+```bash
+bun run openmaic serve                                     # runs the runtime, unless one (or the web server) is running
+bun run openmaic generate "Teach photosynthesis" --follow  # in a second terminal
+bun run openmaic runs confirm <id>                         # confirms the outline
+```
+
+A generation goes on in the runtime when the command is closed;
+`bun run openmaic runs follow <id>` shows it again. `bun run openmaic courses` and
+`bun run openmaic folders` list and organize the course library of the
+installation, and `bun run openmaic sessions` talks to the agent of the workbench.
+See [`cli/README.md`](cli/README.md).
+
+Use a process manager or container to keep the server and any separate worker
+running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
 configuration and for upgrading from 1.1.x.
+
+### Windows
+
+The steps above also work on Windows (tested on Windows 11, x64), with these
+differences. The commands are for PowerShell, including the Windows PowerShell
+5.1 that comes with Windows.
+
+- **Copying the examples:** `cp` works in PowerShell. In the Command Prompt use `copy`.
+- **Database:** nothing is bundled for Windows yet, so set one up before the first
+  start. Run `bun run db:up`, which needs
+  [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/),
+  and uncomment the local `DATABASE_URL` in `.env.local`. Without Docker, install
+  PostgreSQL 18 yourself and set its `DATABASE_URL` there.
+- **Production build:** run the two commands one after the other:
+
+  ```powershell
+  bun run build
+  bun run start
+  ```
+
+- **A random key,** where a step says `openssl rand -base64 48`:
+
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+  ```
+
+- **`bun` cannot be loaded because running scripts is disabled:** run the
+  script through `bun.bat`, or set the execution policy for the current process
+  with `Set-ExecutionPolicy -Scope Process Bypass`.
+- **Garbled Chinese when you save or pipe the output of a command:** run
+  `[Console]::OutputEncoding = [Text.Encoding]::UTF8` in that window first.
 
 ### Docker Deployment
 
@@ -564,7 +655,10 @@ for every kind of deployment.
 
 Kelas Kecerdasan Artifisial keeps courses on the server. Course documents, folders, chat history, learner sessions and generated media live in PostgreSQL (media optionally in S3), served by the app itself at `/api/persistence`. The browser keeps only what belongs to the device, such as settings, playback position and caches; **Settings → Clear Local Cache** never touches the server.
 
-- **`DATABASE_URL` is required.** Without it the server prints the fix and exits with code `1`. Compose sets it for you; for development, [`bun run db:up`](#3-start-the-database) starts a database.
+- **`DATABASE_URL`** names the database. Compose sets it for you. Without it,
+  `bun run dev`, `bun run start` and `bun run openmaic serve` use the
+  [bundled database](#your-data); a deployment, such as the Docker image or a
+  server with an `ACCESS_CODE`, prints the fix and exits with code `1`.
 - **Courses an older build kept in the browser** are imported once per browser, automatically, the first time it opens the upgraded app. The browser copy is left untouched.
 - **Invalid settings stop the server** at startup with a one-line `[boot]` reason instead of a server that answers every request with `500`.
 
@@ -572,10 +666,11 @@ Kelas Kecerdasan Artifisial keeps courses on the server. Course documents, folde
 
 | Mode | Set | Library |
 | --- | --- | --- |
-| Single user (Compose default) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
+| Single user (default with Compose and the bundled database) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
 | Shared team | `PERSISTENCE_SHARED_OWNER_ID=<id>` together with `ACCESS_CODE` | One library for the team behind the access code |
-| Anonymous (default without either) | nothing | One library per browser cookie; a second browser sees an empty one |
+| Anonymous (default with your own `DATABASE_URL`) | nothing | One library per browser cookie; a second browser sees an empty one |
 | Built-in accounts | `AUTH_ENABLED=true` (Google sign-in, approval at `/admin`) | One library per signed-in account |
+| Your own accounts | owner auth methods registered in `lib/server/instrumentation-node.ts` | One library per signed-in account |
 
 Set the mode before the first start of 1.2.0: classrooms that 1.1.x saved as files are imported for the owner configured then. See [Upgrading from 1.1.x](packages/docs/content/docs/deployment.mdx#upgrading-from-11x) for every kind of deployment.
 
@@ -595,7 +690,7 @@ Protect a deployment with a site-level password in `.env.local`:
 ACCESS_CODE=your-secret-code
 ```
 
-Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `middleware.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
+Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `proxy.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
 
 ### Optional: Accounts (students, teachers, admins)
 
@@ -623,7 +718,6 @@ The workbench, a course-building surface entered from the home page, is off by d
 ```env
 NEXT_PUBLIC_WORKBENCH_ENABLED=true
 OPENMAIC_AGENT_RUNTIME_ENABLED=true
-DATABASE_URL=postgres://openmaic:openmaic-dev@postgres:5432/openmaic
 ```
 
 The agent runs on the `agent` slot, which follows the default chat model unless assigned and needs a model with tool calling:
@@ -704,7 +798,7 @@ If the executables are unavailable, the local extractor is skipped. A configured
 
 ### Optional: MP4 Video Export (Render Service)
 
-The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 22, so it runs in an isolated `render-service` container rather than the app.
+The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
 
 It's opt-in. Start it with the `video-export` compose profile:
 
@@ -814,7 +908,7 @@ blobs:
 | **Import and inspect** | Import `.pptx` slides with their layout preserved; render scene previews for visual inspection when available |
 | **Configure the classroom** | List available voices, set the agent roster, and clone/register a voice when a pluggable registration adapter is configured |
 
-Twenty-four built-in skills cover curriculum planning, deep research, interactive,
+Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
 lecture, workshop, vocational, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
 and can be created, read, and patched through the same runtime.
@@ -1243,10 +1337,13 @@ KelasKA/
 │
 ├── render-service/             # MP4 video export render service (Chromium + FFmpeg, standalone container)
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   Guided Kelas KA setup & generation SOP
-│       ├── SKILL.md            #   Thin router with confirmation rules
-│       └── references/         #   On-demand SOP sections (generation, deployment, extending, …)
+├── skills/                     # Built-in runtime skills & external agent skill (see skills/README.md)
+│   ├── agent-runtime/          #   Built-in Agent Workbench skills (planning, teaching styles, editing, DSL)
+│   ├── classroom/              #   Classroom Q&A explanation skill
+│   ├── pbl/                    #   PBL v3 teaching harness step skills
+│   └── openmaic/               #   External OpenClaw / ClawHub / IDE guided SOP skill
+│       ├── SKILL.md            #     Thin router with confirmation rules
+│       └── references/         #     On-demand SOP sections (generation, deployment, extending, …)
 │
 ├── configs/                    # Shared constants (shapes, fonts, hotkeys, themes …)
 └── public/                     # Static assets (logos, avatars)

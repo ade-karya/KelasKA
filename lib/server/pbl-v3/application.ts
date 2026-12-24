@@ -40,8 +40,10 @@ export async function assertLearningPreview(
   workspaceId: string,
   environmentId: string,
   port: number,
+  document = false,
 ) {
-  const row = await (await LearningStore.open()).get(workspaceId.slice(4), ownerId);
+  const store = await LearningStore.open();
+  const row = await store.get(workspaceId.slice(4), ownerId);
   const project = projectFor(row);
   const application = project.application;
   if (!application || application.port !== port)
@@ -52,7 +54,12 @@ export async function assertLearningPreview(
     environmentReleaseCommitted(row, environmentId)
   )
     throw sandboxConflict('Application access was revoked.', 'ENVIRONMENT_CHANGED');
-  return application.frontendPath ? project.files[application.frontendPath] : undefined;
+  const path = application.frontendPath;
+  if (!path) return;
+  // A frontend refresh is a document read, never a write to the learner's workspace.
+  if (document && row.project_reference?.assetId)
+    return (await store.previewDocument(row, path)) ?? project.files[path];
+  return project.files[path];
 }
 
 /** Only the authenticated gateway's coalesced, real-input signal calls this. Resolving/polling never does. */
@@ -192,17 +199,24 @@ export async function inspectApplication(
   }
 }
 
-const requestSchema = z
+const requestBase = z
   .object({
     studyId: z.string().uuid(),
     id: z.string().uuid(),
     environmentId: z.string().uuid(),
     revision: z.number().int().nonnegative(),
     epoch: z.number().int().nonnegative(),
-    action: z.enum(['open', 'restart', 'status', 'stop', 'frontend']),
   })
   .strict();
-type ApplicationRequest = z.infer<typeof requestSchema> & { sourceSequence?: string };
+const requestSchema = z.discriminatedUnion('action', [
+  requestBase.extend({ action: z.enum(['open', 'restart', 'status', 'stop', 'frontend']) }),
+  requestBase.extend({ action: z.literal('renew'), runId: z.string().uuid() }),
+]);
+type ApplicationRequest = z.infer<typeof requestSchema> & {
+  sourceSequence?: string;
+  /** Where the checked request came from: the page the preview answers to. */
+  pageOrigin?: string;
+};
 
 async function assertApplicationBinding(
   store: LearningStore,
@@ -249,6 +263,8 @@ async function observeCurrentApplication(
   return withLearningWorkspaceAccess(scope, async () => {
     await assertCurrent();
     const run = await lastApplicationRun(store, row);
+    if (request.action === 'renew' && request.runId !== run?.commandId)
+      throw sandboxConflict('The displayed application has changed.', 'PROGRESS_CHANGED');
     const observation = await inspectApplication(store, row, service, undefined, {
       run,
     });
@@ -271,7 +287,12 @@ async function observeCurrentApplication(
     // together with the HTTP observation before handing the document to the browser.
     const preview =
       issueDocument && observation.state === 'running'
-        ? await service.preview(environmentId, projectFor(row).application!.port, request.epoch)
+        ? await service.preview(
+            environmentId,
+            projectFor(row).application!.port,
+            request.epoch,
+            request.pageOrigin,
+          )
         : undefined;
     await assertCurrent();
     const currentRun = await lastApplicationRun(store, row);
@@ -279,6 +300,10 @@ async function observeCurrentApplication(
       throw sandboxConflict('The application changed during the status check.', 'PROGRESS_CHANGED');
     if (run && (observation.state === 'running' || observation.state === 'starting'))
       await service.assertApplicationObservation(environmentId, run.epoch, run.commandId);
+    // A replay may observe a different run than the one its receipt launched.
+    // Identify the cancelled process even if the workbench snapshot is still behind.
+    if (request.action === 'open' && observation.commandState === 'cancelled' && run)
+      return { ...observation, cancelledRunId: run.commandId };
     return preview ? { ...observation, preview } : observation;
   });
 }
@@ -287,13 +312,14 @@ export async function applicationRequest(
   principal: OwnerPrincipal,
   input: unknown,
   sourceSequence?: string,
+  pageOrigin?: string,
 ) {
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success)
     throw sandboxInvalid('A current study, environment, revision and request ID are required.');
   if (sourceSequence !== undefined && !/^\d{1,20}$/.test(sourceSequence))
     throw sandboxInvalid('The application source sequence is invalid.');
-  const request = { ...parsed.data, sourceSequence },
+  const request = { ...parsed.data, sourceSequence, pageOrigin },
     store = await LearningStore.open();
   if (request.action === 'frontend') {
     const row = await store.get(request.studyId, principal.ownerId);
@@ -315,15 +341,29 @@ export async function applicationRequest(
       async () => ({
         observedAt: new Date().toISOString(),
         state: 'stopped' as const,
-        preview: await service.preview(request.environmentId, application.port, request.epoch),
+        preview: await service.preview(
+          request.environmentId,
+          application.port,
+          request.epoch,
+          pageOrigin,
+        ),
       }),
     );
   }
-  if (request.action === 'status') {
+  if (request.action === 'renew' || request.action === 'status') {
     const row = await store.get(request.studyId, principal.ownerId);
     const application = projectFor(row).application;
     if (!application) throw sandboxInvalid('This project does not declare an application.');
     const service = await SandboxService.forOwner(principal);
+    if (request.action === 'renew') {
+      if (application.frontendPath || request.sourceSequence === undefined)
+        throw sandboxInvalid(
+          'A current process-served application and source version are required.',
+        );
+      // Only replace the displayed run's document grant. The read-only probe and
+      // grant must not extend compute retention or record learner activity.
+      return observeCurrentApplication(store, row, service, request, true);
+    }
     if (!application.frontendPath) {
       // Process-served previews also renew their lease. Neither renewal nor the remote
       // health probe may hold up a teaching command on the study's mutation lock.

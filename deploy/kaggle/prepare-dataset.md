@@ -64,7 +64,9 @@ Subsequent starts are fast.
 
 ## Prebuilt app (APP_MODE)
 
-`app/` is the prebuilt standalone Next.js app from
+Consumed by the deploy/kaggle branch kernel (the Colab branch kernel is
+GPU-only and does not mount the app). `app/` is the prebuilt standalone
+Next.js app from
 `deploy/scripts/package-kaggle-app.sh`. Upload
 **one** form, not both: with `--dir-mode zip` the directory becomes `app.zip`,
 and Kaggle's dataset processor unpacks archives by extension and drops a

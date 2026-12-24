@@ -121,7 +121,7 @@ providers:
 
 Sebagian besar preset mencakup satu kemampuan, mengikuti registri bawaan: preset `openai` hanya untuk chat, sedangkan gambar dan suara OpenAI adalah preset `openai-image`, `openai-tts`, dan `openai-whisper`. Deklarasikan satu penyedia per kemampuan, dan rujuk `${VAR}` yang sama ketika satu key mencakup beberapa kemampuan. **Preset paket token** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) mencakup beberapa kemampuan dengan satu key, masing-masing di endpoint milik paket tersebut. `baseUrl` pada sebuah penyedia menggantikan endpoint untuk setiap kemampuan yang dicakup penyedia itu, jadi berikan `baseUrl` pada paket token hanya ketika semua kemampuannya ikut berpindah bersamanya.
 
-Amazon Bedrock (`preset: bedrock`) menandatangani permintaan dengan rantai kredensial AWS milik server (environment, profil, atau role) dan membaca region dari `BEDROCK_REGION`, `AWS_REGION`, atau `AWS_DEFAULT_REGION`; gunakan `AWS_BEARER_TOKEN_BEDROCK` untuk penyedia Bedrock yang dideklarasikan atau set `apiKey`-nya secara eksplisit. Untuk tetap menerima body permintaan lama yang menyebut `bedrock:<model>`, deklarasikan penyedia deployment sebagai `providers.bedrock` dan otorisasi model itu.
+Amazon Bedrock (`preset: bedrock`) menandatangani permintaan dengan rantai kredensial AWS milik server (environment, profil, atau role) dan membaca region dari `BEDROCK_REGION`, `AWS_REGION`, atau `AWS_DEFAULT_REGION`; gunakan `AWS_BEARER_TOKEN_BEDROCK` untuk penyedia Bedrock yang dideklarasikan atau set `apiKey`-nya secara eksplisit. Klien tidak dapat memilih `bedrock:<model>` di permintaan. Tetapkan Bedrock melalui slot.
 
 ### Slot
 
@@ -235,6 +235,25 @@ Fallback melekat pada penetapan dan diwarisi bersamanya: `course.content.slide` 
 
 Tulis `null` pada slot-nya. `video: null` mematikan pembuatan video secara default, dan pengguna masih dapat menyalakannya di pengaturan model; tambahkan `lock: [video]` untuk menjaganya tetap mati bagi semua orang. `course.content.pbl: null` mematikan pembuatan adegan pembelajaran berbasis proyek sementara bagian lain `course.content` tetap berfungsi. Panggilan pada slot yang mati langsung gagal, dan rute media menjawab `403` alih-alih memilih vendor lain.
 
+### Menonaktifkan penyedia
+
+`openmaic.yml` mematikan kemampuan, bukan vendor. Untuk membuat satu penyedia bawaan tidak tersedia di seluruh deployment sementara kemampuannya tetap berjalan dengan penyedia lain, setel variabelnya ke `false` (di `.env.local` bila memakai Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+Penyedia itu lalu tetap mati siapa pun yang menetapkannya: Pengaturan Model tidak lagi menawarkannya, dan slot yang ditetapkan kepadanya di `openmaic.yml` atau di workspace gagal seperti slot yang mati (rute media menjawab `403`). Variabel yang tidak disetel atau kosong tidak mematikan apa pun dengan sendirinya; entri `enabled: false` yang masih tertinggal di `server-providers.yml` yang sudah dihentikan tetap berlaku. Saat bermigrasi dari berkas itu, pindahkan setiap entrinya ke variabelnya terlebih dahulu, lalu hapus berkasnya. Variabel dibaca saat startup. Penyedia chat dan dokumen tidak punya sakelar seperti ini.
+
+| Kemampuan | Variabel (id `server-providers.yml`) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Gambar | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Pencarian web | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (id yang sama dalam huruf kecil), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### Default, kunci, dan pengaturan model
 
 Apa yang ditulis `openmaic.yml` di bawah `slots` adalah **default** server: pengguna boleh mengubahnya di pengaturan model, tempat kartunya bertuliskan **Default server**, dan **Kembalikan ke default server** menghapus perubahan mereka. Apa yang disebutnya di bawah `lock` **dikunci oleh administrator** untuk semua orang, beserta seluruh subtreenya:
@@ -326,7 +345,7 @@ sandbox.
 allowUserKeys: false
 ```
 
-`allowUserKeys` (default `true`) menentukan apakah pengguna boleh menambahkan penyedia, key, dan paket token mereka sendiri. Dengan `false`, pengguna hanya memilih di antara penyedia yang dideklarasikan `openmaic.yml`, untuk slot yang tidak dikuncinya: Paket Token dan penambahan layanan tidak ditampilkan, dan penyedia yang ditambahkan workspace sebelumnya tidak lagi dipakai. Field penyedia di body permintaan media diabaikan dengan pengaturan ini. Header penyedia yang deprekasi mengembalikan HTTP 400 terlepas dari pengaturan ini. Deployment multi-pengguna yang membayar semua pemakaian biasanya menyetelnya dan mengunci slot yang ingin dipatok.
+`allowUserKeys` (default `true`) menentukan apakah pengguna boleh menambahkan penyedia, key, dan paket token mereka sendiri. Dengan `false`, pengguna hanya memilih di antara penyedia yang dideklarasikan `openmaic.yml`, untuk slot yang tidak dikuncinya: Paket Token dan penambahan layanan tidak ditampilkan, dan penyedia yang ditambahkan workspace sebelumnya tidak lagi dipakai. Header penyedia yang deprekasi dan field permintaan mengembalikan HTTP 400 terlepas dari pengaturan ini. Deployment multi-pengguna yang membayar semua pemakaian biasanya menyetelnya dan mengunci slot yang ingin dipatok.
 
 ### Rahasia dan OPENMAIC_SECRET_KEY
 
@@ -352,12 +371,26 @@ Penyedia dari `openmaic.yml` dapat berupa apa pun yang diterima skema. Penyedia 
 - `baseUrl` kustom hanya diizinkan untuk preset yang menawarkan chat, dan penyedia dengan `baseUrl` seperti itu hanya melayani slot chat. URL tidak boleh mengandung kredensial, query string, atau fragmen, dan harus ter-resolve ke alamat publik kecuali server menyetel `ALLOW_LOCAL_NETWORKS=true`. Permintaan ke sana tidak mengikuti pengalihan (redirect).
 - Server model lokal (Ollama, Lemonade) harus menyebut endpoint-nya sendiri alih-alih memakai default `localhost` milik preset.
 - Layanan media, pencarian, dan dokumen yang di-host sendiri (VoxCPM2, FunASR, Lemonade speech dan images, ComfyUI, SearXNG, MinerU yang di-host sendiri) berjalan di jaringan server sendiri dan hanya untuk deployment.
-- Penyedia yang dimatikan operator dengan variabel legacy `<CAP>_<VENDOR>_ENABLED=false` tidak ditawarkan.
+- Penyedia yang dimatikan operator dengan `<CAP>_<VENDOR>_ENABLED=false` ([Menonaktifkan penyedia](#menonaktifkan-penyedia)) tidak ditawarkan.
 - Workspace tidak dapat mendeklarasikan id penyedia yang sudah dideklarasikan `openmaic.yml`.
 
 Deployment yang ingin penggunanya menjangkau layanan internal mendeklarasikan penyedia tersebut di `openmaic.yml`.
 
 ### Klien API dan field permintaan yang deprekasi
+
+Sejak 1.7.0, field koneksi di bawah mengembalikan HTTP 400 beserta petunjuk migrasi, terlepas dari `allowUserKeys`. Gunakan slot untuk panggilan biasa, `provider` untuk pengujian penyedia tersimpan, dan `previewProvider` / `previewModel` untuk pratinjau. Permintaan PDF masih boleh memilih parser lokal seperti `unpdf`. Pilihan thinking per permintaan dan sub-sumber Baidu diabaikan.
+
+| Rute | Field yang dihentikan |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (tanpa penyedia tersimpan) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (hanya remote) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | seluruh endpoint POST |
 
 Permintaan pembuatan tidak lagi perlu membawa key atau pilihan model: panggilan API tanpa browser seperti `/api/generate-classroom` ter-resolve melalui slot yang sama dengan aplikasi web, untuk workspace pemanggilnya.
 
@@ -375,9 +408,10 @@ Mulai 1.6.0, startup mencatat nama pengaturan penyedia legacy yang terdeteksi di
 | `MODEL_FALLBACK` | Set `slots.llm.fallback` ketika menyatakan model utama di `slots.llm.model`. |
 | Penyedia TTS, ASR, image, video, dan document pertama yang dikonfigurasi, serta web search dalam urutan prioritas lama | Tetapkan setiap penyedia secara eksplisit di bawah `slots`. Gunakan `slots.image` untuk penyedia yang sebelumnya dipilih oleh `DEFAULT_IMAGE_PROVIDER`. |
 | `MODEL_ROUTES` | Tulis ulang pilihan per tahap sebagai slot (lihat di bawah) |
-| `<CAP>_<VENDOR>_ENABLED=false` | Tetap dihormati: penyedia tetap mati apa pun yang menetapkannya |
+| `<CAP>_<VENDOR>_ENABLED=false` | Tidak berubah: sakelar yang didukung, lihat [Menonaktifkan penyedia](#menonaktifkan-penyedia) |
+| `server-providers.yml` `<section>.<id>.enabled: false` | Dihentikan pada 1.7.0. Setel variabel untuk setiap penyedia dari [Menonaktifkan penyedia](#menonaktifkan-penyedia), misalnya `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Pindahkan setiap entri di berkas terlebih dahulu, lalu hapus berkasnya. Entri yang tertinggal tetap berlaku dan dicatat di level error saat startup. Selama berkas masih ada, penyedia yang dimatikannya hanya kembali dengan `…_ENABLED=true` eksplisit |
 
-Variabel penyedia dan `server-providers.yml` tidak lagi menetapkan model atau menyediakan kredensial secara otomatis. Pertahankan variabel lingkungan yang dirujuk sebagai `${VAR}` di berkas baru. Pengaturan force-off operator yang ada tetap berlaku.
+Variabel penyedia dan `server-providers.yml` tidak lagi menetapkan model atau menyediakan kredensial secara otomatis. Pertahankan variabel lingkungan yang dirujuk sebagai `${VAR}` di berkas baru. `<CAP>_<VENDOR>_ENABLED=false` tetap berlaku; `enabled: false` di `server-providers.yml` sudah dihentikan (lihat tabel).
 
 **Variabel lingkungan.** Sebelum:
 
@@ -588,7 +622,7 @@ Impor PPTX masih eksperimental, dan output hasil penguraiannya belum sepenuhnya 
 
 ### Peluncuran SDK Exporter
 
-`OPENMAIC_ENABLE_EXPORTER_SDK` adalah flag runtime server yang default-nya mati. Setel ke `true` atau `1` pada instance yang harus memakai `@openmaic/exporter` untuk ekspor PPTX, Resource Pack, HTML mandiri, dan ZIP kelas. Untuk rollback, hapus flag itu atau setel ke `false` untuk memakai jalur ekspor asli aplikasi.
+Aplikasi memakai `@openmaic/exporter` secara bawaan untuk ekspor PPTX, Resource Pack, HTML mandiri, ZIP HTML offline, dan ZIP kelas. Untuk kembali ke eksportir asli, setel variabel runtime server `OPENMAIC_ENABLE_EXPORTER_SDK=false` atau `0`. Hapus atau setel `true` atau `1` untuk memakai SDK lagi.
 
 Restart instance aplikasi dan segarkan halaman untuk menerapkan salah satu perubahan. Build yang sama dapat berjalan dengan salah satu pengaturan. Untuk Docker Compose, setel variabel di `.env.local` dan terapkan dengan `docker compose up -d --force-recreate openmaic`.
 
@@ -830,7 +864,7 @@ Penguraian dokumen AliDocMind mendukung PDF, DOCX, PPTX, XLSX, dan PNG, JPG/JPEG
 
 ### Pencarian web
 
-Konfigurasikan Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG, atau MiniMax:
+Konfigurasikan Tavily, Exa, Firecrawl, Jina AI, Bocha, Brave, Baidu, SearXNG, atau MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -841,6 +875,9 @@ EXA_BASE_URL=https://api.exa.ai  # optional override
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # optional override
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # optional override
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # optional override
@@ -859,7 +896,7 @@ Brave dan SearXNG tidak memerlukan API key. Pencarian web tidak punya sakelar pe
 
 ### server-providers.yml
 
-Mulai 1.6.0, server hanya membaca berkas ini untuk entri force-off operator (`enabled: false` di bagian kemampuan yang didukung). Pindahkan penyedia dan penetapan slot ke `openmaic.yml`. Contoh di bawah menunjukkan berkas lama sebagai referensi migrasi:
+Dihentikan. Penyedia dipindahkan ke `openmaic.yml` pada 1.6.0, dan pada 1.7.0 entri `enabled: false`-nya juga dihentikan: ganti setiap entri dengan variabel di [Menonaktifkan penyedia](#menonaktifkan-penyedia), lalu hapus berkasnya. Sampai saat itu entri tetap berlaku, dan startup mencatat masing-masing di level error. Contoh di bawah menunjukkan berkas lama sebagai referensi migrasi:
 
 ```yaml title="server-providers.yml"
 providers:
@@ -901,6 +938,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -977,6 +1016,7 @@ Untuk mengonfigurasi pencarian Kimi untuk deployment, deklarasikan `providers.<i
 | `kimi` | Key dan base URL penyedia Kimi yang sudah ada | Ekstraksi Markdown yang di-host, termasuk URL PDF |
 | `deepseek` | Key chat dan API base DeepSeek yang sudah ada | Ekstraksi Markdown yang di-host |
 | `firecrawl` | API key Firecrawl (`preset: firecrawl`) | Ekstraksi Markdown yang di-host atas konten utama halaman, termasuk URL PDF |
+| `jina` | API key Jina AI (`preset: jina`) | Ekstraksi Markdown yang di-host via Jina Reader (`https://r.jina.ai`), termasuk URL PDF |
 
 ```yaml
 providers:
@@ -997,6 +1037,8 @@ Di **Pengaturan → Layanan Model → Web Fetch**, gunakan kredensial penyedia y
 Berbeda dengan `kimi`, `firecrawl` punya key sendiri: deklarasikan penyedia dengan `preset: firecrawl` dan `apiKey` (misalnya `${FIRECRAWL_API_KEY}`), atau masukkan key-nya di **Pengaturan → Layanan Model → Web Fetch**. Ia mengirim `POST /v2/scrape` dengan autentikasi Bearer dan meminta konten utama halaman sebagai Markdown. Base default-nya `https://api.firecrawl.dev`; base Firecrawl yang di-host sendiri harus dideklarasikan administrator di `openmaic.yml`.
 
 Penyedia `firecrawl` yang sama juga melayani pencarian web (`POST /v2/search`): satu key dan base URL mencakup keduanya, jadi satu penyedia dapat ditetapkan ke `slots.webSearch` dan `slots.webFetch`. Variabel legacy `FIRECRAWL_API_KEY` dan `FIRECRAWL_BASE_URL` mengonfigurasi penyedia itu; web fetch tetap di `builtin` sampai `webFetch` ditetapkan kepadanya.
+
+Serupa dengan itu, `jina` berbagi satu API key Jina AI untuk pencarian web (`POST https://s.jina.ai/` dengan `X-Respond-With: no-content`) dan pengambilan web (`POST https://r.jina.ai/` dengan autentikasi Bearer). Mulai 1.6.0, deklarasikan penyedia `preset: jina` dengan `apiKey: ${JINA_API_KEY}` di `openmaic.yml` (atau masukkan key-nya di **Pengaturan → Layanan Model → Web Fetch**); satu penyedia dapat ditetapkan ke `slots.webSearch` dan `slots.webFetch` sekaligus, dan `webFetch` tetap di `builtin` sampai ditetapkan. Pemetaan lintas host otomatis hanya berlaku untuk root resmi `https://s.jina.ai` dan `https://r.jina.ai`: `baseUrl` gateway kustom yang dideklarasikan administrator di `openmaic.yml` mempertahankan host dan jalur yang dikonfigurasi apa adanya dan tidak ditulis ulang lintas host (deklarasikan penyedia terpisah bila pencarian dan reader memakai URL gateway kustom yang berbeda).
 
 Gerbang URL sesi, normalisasi URL yang ketat, dan semua pemeriksaan alamat DNS lokal berjalan sebelum meneruskan URL ke reader yang di-host. Pemeriksaan yang sama berjalan terhadap URL final yang dilaporkan sebelum kontennya diterima. Reader yang di-host mengendalikan DNS dan pengalihan perantara mereka sendiri; pemeriksaan lokal tidak dapat mematok jaringan mereka. Teksnya tetap tidak tepercaya, dengan deteksi halaman tantangan, batas byte, pemberitahuan pemotongan, serta persistensi materi web dan hasil `{trusted, untrusted}` yang sudah ada.
 
