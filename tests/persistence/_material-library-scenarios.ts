@@ -760,7 +760,8 @@ export async function rawConsumersScenario(h: LibraryHarness): Promise<void> {
     materialId: 'src-bad',
     stageId: 'stage-1',
   } as never)) as { content: Array<{ text: string }>; isError?: boolean };
-  expect(result.content[0]!.text).toBe('无法读取这份资料的原文件，请重新上传后再试。');
+  // The fork's default locale is id-ID (upstream asserts the zh-CN fallback).
+  expect(result.content[0]!.text).toBe('File asli tidak dapat dibaca. Unggah ulang lalu coba lagi.');
   expect(result.isError).toBe(true);
 }
 
@@ -1195,9 +1196,11 @@ export async function ownerRunnerScenario(h: ExtractionHarness): Promise<void> {
   });
   await seedSource(h, 'src-stuck');
   await ensure(h, 'src-stuck');
+  // One slot, so no claim that finds nothing is in flight beside the stuck run.
   const third = startOwnerExtractionRunner({
     dependencies: async () => h.deps(),
     scanIntervalMs: 10,
+    maxConcurrent: 1,
   });
   await until(async () => (await stateOf(h, 'src-stuck')).status === 'running');
   expect(await third.stop({ timeoutMs: 100 })).toEqual({ drained: false, running: 1 });
@@ -1681,8 +1684,9 @@ export async function deleteFolderScenario(h: ExtractionHarness): Promise<void> 
   );
   expect(await listMaterialFolders(h.pool as never, ACCOUNT)).toHaveLength(1);
   expect(await remove()).toEqual({ status: 'deleted' });
-  expect((await h.pool.query('SELECT * FROM owner_material ORDER BY id')).rows).toEqual(
-    before.rows.map((row) => ({ ...row, folder_id: null })),
+  const after = await h.pool.query('SELECT * FROM owner_material ORDER BY id');
+  expect(after.rows.map((row) => ({ ...row, rev: Number(row.rev) }))).toEqual(
+    before.rows.map((row) => ({ ...row, folder_id: null, rev: Number(row.rev) + 1 })),
   );
   expect(await folderOfMaterial(h, 'src-old')).toBeNull();
   expect(await listMaterialFolders(h.pool as never, ACCOUNT)).toEqual([]);

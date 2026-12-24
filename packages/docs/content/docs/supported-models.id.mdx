@@ -18,6 +18,8 @@ Preset adalah templat penyedia bawaan: vendor mana, endpoint mana, dan kapabilit
 | `minimax` | MiniMax | Chat, gambar, video, TTS, pencarian web |
 | `tokendance` | TokenDance | Chat, gambar, video, TTS, pencarian web |
 | `volcengine-ark` | Volcengine Ark Agent Plan | Chat, gambar, video, TTS, pencarian web |
+| `xiaomi-token-plan` | Xiaomi MiMo Token Plan (Tiongkok daratan) | Chat, TTS, ASR |
+| `xiaomi-intl` | Xiaomi MiMo Token Plan (internasional) | Chat, TTS, ASR |
 | `kimi-coding-plan` | Kimi Coding Plan | Chat, pencarian web, pengambilan web |
 | `deepseek-token-plan` | DeepSeek | Chat, pencarian web, pengambilan web |
 
@@ -38,8 +40,8 @@ Semua ID preset:
 | ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr` |
 | Gambar | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
 | Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
-| Pencarian web | `tavily`, `exa`, `firecrawl`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
-| Pengambilan web | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `kimi`, `kimi-coding-plan` |
+| Pencarian web | `tavily`, `exa`, `firecrawl`, `jina`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
+| Pengambilan web | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `jina`, `kimi`, `kimi-coding-plan` |
 | Parsing dokumen | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind` |
 
 `azure`, `openai-compatible`, `searxng`, dan `mineru` memerlukan `baseUrl`; `alidocmind` mengautentikasi dengan `credentials` (pasangan key). Preset TTS, ASR, gambar, pencarian, dan dokumen yang di-host sendiri, preset pasangan key, serta Bedrock hanya dapat dikonfigurasi di `openmaic.yml`; lihat [Konfigurasi](./configuration.mdx).
@@ -107,7 +109,7 @@ Tabel ini mencantumkan pemilih model dan backend yang di-host sendiri. Tabel ini
 
 | Penyedia           | ID Penyedia          | Model atau backend                                                                                                                                                                                                                     |
 | ------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI TTS         | `openai-tts`         | GPT-4o Mini TTS (`gpt-4o-mini-tts`)<br />TTS-1 (`tts-1`)<br />TTS-1 HD (`tts-1-hd`)                                                                                                                                                    |
+| OpenAI-compatible TTS | `openai-tts` | Tidak ada model bawaan. Adaptor `/audio/speech` untuk endpoint yang kompatibel OpenAI: di `openmaic.yml`, setel `baseUrl`, daftarkan model endpoint itu di `models`, dan isi slot `tts` sebagai `<provider>:<model>`. |
 | Azure TTS          | `azure-tts`          | Tidak ada pemilih model. Menggunakan suara neural Azure yang dikonfigurasi.                                                                                                                                                                                |
 | GLM TTS            | `glm-tts`            | GLM TTS (`glm-tts`)                                                                                                                                                                                                                    |
 | Qwen TTS           | `qwen-tts`           | Qwen3 TTS Flash (`qwen3-tts-flash`)<br />CosyVoice Voice Clone (`cosyvoice-v3.5-plus`)<br />Suara hasil kloning mempertahankan ID pengelompokan lama `qwen3-tts-vc-2026-01-22`. Kloning ulang suara Qwen yang sudah dihentikan dari audio referensinya. Izinkan target CosyVoice di daftar model penyedia; API key memerlukan izin pendaftaran suara dan model target. |
@@ -170,6 +172,7 @@ Sebagian besar penyedia pencarian web tidak memiliki pemilih model, sehingga slo
 | Tavily       | `tavily`    | Tidak ada ID model preset. |
 | Exa          | `exa`       | Tidak ada ID model preset. |
 | Firecrawl    | `firecrawl`       | Tidak ada ID model preset. |
+| Jina AI      | `jina`            | Tidak ada ID model preset. |
 | Bocha        | `bocha`     | Tidak ada ID model preset. |
 | Brave Search | `brave`     | Tidak ada ID model preset. |
 | Baidu        | `baidu`     | Tidak ada ID model preset. |
@@ -213,7 +216,7 @@ Bila `openmaic.yml` ada, deklarasikan `providers.<id>: { preset: kimi }` dan tet
 
 ## Pengambilan web
 
-Slot `webFetch` secara bawaan memakai pembaca `builtin` tanpa key (Readability dan Turndown; PDF tetap menggunakan `document`). Baik `kimi` maupun `kimi-coding-plan` menggunakan ulang key dan basis API penyedianya untuk ekstraksi terkelola. Moonshot Open Platform menggunakan `/tools/fetch`, sedangkan Coding Plan menggunakan `/fetch`. `firecrawl` menggunakan key Firecrawl-nya sendiri, yang dibagi dengan pencarian web Firecrawl, dan memanggil `/v2/scrape`. Tidak ada fallback. Pilih pembaca di Layanan Model / Konfigurasi Model Kursus atau tetapkan `slots.webFetch` di `openmaic.yml`. Key Kimi dibagi dengan chat. Semua pembaca mempertahankan pemeriksaan sesi lokal dan alamat publik serta hasil yang tidak tepercaya.
+Slot `webFetch` secara bawaan memakai pembaca `builtin` tanpa key (Readability dan Turndown; PDF tetap menggunakan `document`). Baik `kimi` maupun `kimi-coding-plan` menggunakan ulang key dan basis API penyedianya untuk ekstraksi terkelola. Moonshot Open Platform menggunakan `/tools/fetch`, sedangkan Coding Plan menggunakan `/fetch`. `firecrawl` menggunakan key Firecrawl-nya sendiri, yang dibagi dengan pencarian web Firecrawl, dan memanggil `/v2/scrape`. `jina` menggunakan key Jina AI-nya sendiri, yang dibagi dengan pencarian web Jina AI (`https://s.jina.ai`), dan memanggil `POST https://r.jina.ai/`. Tidak ada fallback. Pilih pembaca di Layanan Model / Konfigurasi Model Kursus atau tetapkan `slots.webFetch` di `openmaic.yml`. Key Kimi dibagi dengan chat. Semua pembaca mempertahankan pemeriksaan sesi lokal dan alamat publik serta hasil yang tidak tepercaya.
 
 DeepSeek juga menawarkan ekstraksi Markdown terkelola melalui preset `deepseek`, dengan menggunakan ulang key chat dan basis API. Tetapkan `webFetch` secara eksplisit seperti ditunjukkan di atas. Ini menggunakan `/v1/tools/fetch`; basis gateway deployment yang eksplisit dipertahankan. Ini mempertahankan tenggat transport yang sama dan satu percobaan ulang kesalahan transport yang sama seperti Kimi, tanpa mencoba ulang kesalahan HTTP atau respons yang tidak valid.
 
@@ -235,6 +238,12 @@ ID ini milik endpoint paket, terlepas dari katalog penyedia langsung. Ketersedia
 | `volcengine-ark` | image | `doubao-seedream-5.0-pro` |
 | `volcengine-ark` | video | `doubao-seedance-2.0-mini`, `doubao-seedance-2.0` |
 | `volcengine-ark` | tts | `seed-tts-2.0` |
+| `xiaomi-token-plan` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-token-plan` | tts | `mimo-v2.5-tts` |
+| `xiaomi-token-plan` | asr | `mimo-v2.5-asr` |
+| `xiaomi-intl` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-intl` | tts | `mimo-v2.5-tts` |
+| `xiaomi-intl` | asr | `mimo-v2.5-asr` |
 | `kimi-coding-plan` | llm | `k3`, `k3-256k`, `kimi-for-coding`, `kimi-for-coding-highspeed` |
 | `deepseek-token-plan` | llm | `deepseek-flash`, `deepseek-v4-pro` |
 

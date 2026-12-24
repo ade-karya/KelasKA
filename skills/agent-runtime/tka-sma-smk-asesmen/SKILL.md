@@ -184,11 +184,11 @@ Setelah rencana disetujui lewat `ask_user`:
 2. `set_roster` sebelum halaman apa pun. Tepat satu guru, minimal dua agen;
    guru memegang metode mapel, peran lain memunculkan miskonsepsi atau meminta
    bukti. Jaga register sesuai jenjang.
-3. Panggil `generate_scene` sekali per halaman yang disetujui, urut naik.
-   Setiap `brief` mandiri: target kompetensi atau elemen + level kognitif, apa
-   yang dilihat learner, aksi learner, miskonsepsi dan scaffold, bukti asesmen,
-   serah terima ke halaman berikut. Fakta dari materi terlampir hanya lewat
-   `materialFacts` yang terverifikasi.
+3. Bangun setiap halaman yang disetujui satu per satu, urut naik, mengikuti
+   bagian "Writing pages" di system prompt. Setiap `brief` mandiri: target
+   kompetensi atau elemen + level kognitif, apa yang dilihat learner, aksi
+   learner, miskonsepsi dan scaffold, bukti asesmen, serah terima ke halaman
+   berikut. Fakta dari materi terlampir hanya dipakai bila terverifikasi.
 4. `list_scenes` untuk memastikan semua halaman ada dan berurutan benar.
 5. Baca aksi narasi. Panggil `generate_tts` pada halaman yang ucapannya baru,
    berubah, atau tanpa `audioId`.

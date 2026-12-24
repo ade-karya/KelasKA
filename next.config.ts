@@ -22,6 +22,8 @@ const nextConfig: NextConfig = {
   // The app used to ship `X-Powered-By: Next.js`, which only helps fingerprint
   // the stack. There is no consumer of the header.
   poweredByHeader: false,
+  // The browser's OAuth callback carries a single-use code and state in its query.
+  logging: { incomingRequests: { ignore: [/^\/auth\/callback(?:[/?]|$)/] } },
   env: {
     INTERACTIVE_ASSET_BASE_URL:
       process.env.INTERACTIVE_ASSET_BASE_URL?.trim() || '/vendor/interactive',
@@ -33,7 +35,7 @@ const nextConfig: NextConfig = {
       // the tracer cannot see it and the function would start without any
       // provider/slot configuration.
       'openmaic.yml',
-      'skills/pbl/pbl-explanation/SKILL.md',
+      'skills/pbl/*/SKILL.md',
       'lib/server/agent-runtime/import-pptx-worker.mjs',
       // The Antigravity bridge is spawned by path at run time
       // (lib/ai/antigravity-sdk.ts), so the tracer never sees it. Without this,
@@ -50,6 +52,8 @@ const nextConfig: NextConfig = {
       'packages/@openmaic/generation/prompts-pbl/**',
       'packages/@openmaic/generation/templates/**',
       'packages/@openmaic/generation/snippets/**',
+      // Started as a process of its own, so nothing imports it.
+      'lib/document/local-parser/dist/process.mjs',
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',
@@ -117,6 +121,10 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     proxyClientMaxBodySize: '200mb',
+    // Loading every route at the start blocks the process, on a slow disk for
+    // longer than the 10 s a database connection has to open. A route loads
+    // with its first request instead.
+    preloadEntriesOnStart: false,
   },
   async headers() {
     // A static export serves files directly; the security headers are set by

@@ -1,4 +1,5 @@
 import { fetchHealth } from './access';
+import { markSessionOnline } from './session-mode';
 import type { Env } from './types';
 
 export interface HealthResult {
@@ -14,6 +15,11 @@ export async function checkColab(env: Env): Promise<boolean> {
   if (ok) {
     await env.STATE.put('colab:lastSeen', String(Date.now()));
     await env.STATE.put('colab:latencyMs', String(result.latencyMs));
+    // A single 5xx while the app is rebuilding parks the static-UI proxy in
+    // `session:status = offline`, and every later API call is refused before
+    // it can prove the app is back. The health probe is the recovery path:
+    // when the app answers here, clear that stale offline flag.
+    await markSessionOnline(env, true);
   }
   return ok;
 }

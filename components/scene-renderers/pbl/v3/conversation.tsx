@@ -1,20 +1,22 @@
 'use client';
 import { parseFileReference, type FileReference } from '@/lib/pbl/v3/file-reference';
 import { hasTaskDrawer, stageCompletionCopy, TASK_DRAWER_LINK } from '@/lib/pbl/v3/presentation';
-import { completionHandoff } from '@/lib/pbl/v3/narration';
+import { completionHandoff, visibleThroughCursor } from '@/lib/pbl/v3/narration';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Route, Code2, GraduationCap, ListChecks, MessageSquareText } from 'lucide-react';
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { ThinkingBlock } from '@/components/workbench/chat/thinking-block';
+import { ReplySuggestions } from './reply-suggestions';
 import { ReplyCopyButton } from './reply-copy-button';
 import { WaitingBar } from '@/components/workbench/chat/waiting-bar';
-import { ToolActivity } from './tool-activity';
+import { ToolActivity, thinkingActionLabel } from './tool-activity';
 import { ConversationHistory } from './conversation-history';
 import { ConversationViewport } from './conversation-scroll';
 import { UserBubble } from '@/components/workbench/chat/user-bubble';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningView } from '@/lib/pbl/v3/types';
-import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+import { thinkingReceipts, type LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 
@@ -36,9 +38,6 @@ type ToolPart = Extract<Part, { kind: 'tool' }>;
 function groupParts(parts: Part[]) {
   const groups: (Part | ToolPart[])[] = [];
   for (const part of parts) {
-    // Streaming can reserve an empty prose slot between cards. It has no
-    // visible content and must not introduce an extra pair of flex gaps.
-    if (part.kind !== 'tool' && !part.text.trim()) continue;
     const previous = groups.at(-1);
     if (part.kind === 'tool') {
       if (Array.isArray(previous)) previous.push(part);
@@ -53,29 +52,38 @@ function AgentTurn({
   onOpenReport,
   completion,
   persona = false,
+  journey,
+  children,
 }: {
   entry: LearningConversationEntry;
   files?: readonly string[];
   completion?: ReturnType<typeof stageCompletionCopy>;
   onOpenReport?: () => void;
+  children?: ReactNode;
   /** Show the role as a named character, with its face, instead of a role label. */
   persona?: boolean;
+  journey?: LearningView['state']['journey'];
 }) {
   const { t } = useI18n();
-  const role = entry.speaker === 'user' ? 'mentor' : entry.speaker;
+  const role = learnerFacingRole(entry.speaker === 'user' ? 'mentor' : entry.speaker, journey);
   const Icon = icons[role];
   // Keep the turn visibly alive between text blocks and after completed tools.
   // Thinking and running tools already carry their own animated status.
-  const hasActiveIndicator = entry.parts.some((part) =>
+  // Ignore blank streaming placeholders both for layout and the waiting indicator.
+  const parts = entry.parts.filter((part) =>
+    part.kind === 'tool' ? !part.recovered : part.text.trim(),
+  );
+  const receipts = thinkingReceipts(entry.parts);
+  const hasActiveIndicator = parts.some((part) =>
     part.kind === 'tool' ? part.status === 'running' : part.kind === 'thinking' && part.streaming,
   );
   const copyText = entry.parts.flatMap((p) => (p.kind === 'text' ? [p.text] : [])).join('\n\n');
-  const parts = entry.parts.filter((part) => part.kind !== 'tool' || !part.recovered);
   const handoff = completionHandoff(entry, completion?.instruction, completion?.afterMention);
   const confirmed = handoff && entry.parts[handoff.part];
   if (
     !parts.length &&
-    !['running', 'failed', 'cancelled', 'interrupted'].includes(entry.status ?? '')
+    (entry.pausedByLearner ||
+      !['running', 'failed', 'cancelled', 'interrupted'].includes(entry.status ?? ''))
   )
     return null;
   return (
@@ -155,6 +163,9 @@ function AgentTurn({
             <ThinkingBlock
               key={part.id}
               text={part.text}
+              collapsedPreview={
+                part.streaming ? null : thinkingActionLabel(receipts.get(part.id), t)
+              }
               streaming={part.streaming}
               startedAt={part.startedAt}
               endedAt={part.endedAt}
@@ -165,41 +176,63 @@ function AgentTurn({
               <TextBlock
                 text={part.text}
                 streaming={part.streaming}
+                paced={journey === 'four-stage' && !!entry.currentStage}
                 variant="lesson"
+                teachingParagraphs={journey === 'four-stage'}
                 lessonFiles={files}
               />
             </div>
           ) : null,
         )}
-        {entry.status === 'running' && !hasActiveIndicator && <WaitingBar t={t} />}
-        {(entry.status === 'failed' ||
-          entry.status === 'cancelled' ||
-          entry.status === 'interrupted') && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t(
-              `pblV3.run.${entry.status === 'cancelled' ? 'cancelled' : (entry.failure ?? 'unavailable')}`,
-            )}
-          </p>
+        {entry.status === 'running' && !entry.pausedByLearner && !hasActiveIndicator && (
+          <WaitingBar t={t} />
         )}
+        {!entry.pausedByLearner &&
+          (entry.status === 'failed' ||
+            entry.status === 'cancelled' ||
+            entry.status === 'interrupted') && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t(
+                `pblV3.run.${entry.status === 'cancelled' ? 'cancelled' : (entry.failure ?? 'unavailable')}`,
+              )}
+            </p>
+          )}
       </div>
       {copyText && <ReplyCopyButton text={copyText} />}
+      {children}
     </article>
   );
 }
 function ConversationEntry({
   entry,
+  milestones,
   files,
   onOpenReport,
   completion,
   persona,
+  journey,
+  children,
 }: {
   entry: LearningConversationEntry;
+  milestones?: LearningView['milestones'];
   files?: readonly string[];
   completion?: ReturnType<typeof stageCompletionCopy>;
   onOpenReport?: () => void;
   persona?: boolean;
+  journey?: LearningView['state']['journey'];
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
+  const boundary = entry.boundary;
+  const milestone = boundary && milestones?.[boundary.milestoneIndex];
+  // Earlier four-stage conversations saved the same plan label as the seven-stage journey.
+  const step =
+    boundary?.step === 'plan' &&
+    milestone &&
+    milestone.id === boundary.milestoneId &&
+    milestone.stages[boundary.stageIndex] === 'planImplementation'
+      ? 'planImplementation'
+      : boundary?.step;
   return entry.boundary ? (
     <div
       key={entry.id}
@@ -210,8 +243,7 @@ function ConversationEntry({
       <Route size={13} />
       <span>
         M{entry.boundary.milestoneIndex + 1} · {entry.boundary.milestoneTitle} ·{' '}
-        {entry.boundary.stageIndex + 1}/{entry.boundary.total}{' '}
-        {t(`pblV3.journey.steps.${entry.boundary.step}`)}
+        {entry.boundary.stageIndex + 1}/{entry.boundary.total} {t(`pblV3.journey.steps.${step}`)}
       </span>
       <span className="h-px flex-1 bg-border" />
     </div>
@@ -224,12 +256,19 @@ function ConversationEntry({
   ) : (
     <AgentTurn
       key={entry.id}
-      entry={entry}
+      entry={
+        entry.pausedByLearner && entry.displayCursor
+          ? visibleThroughCursor(entry, entry.displayCursor)
+          : entry
+      }
       files={files}
       onOpenReport={onOpenReport}
       persona={persona}
+      journey={journey}
       completion={completion}
-    />
+    >
+      {children}
+    </AgentTurn>
   );
 }
 export function LearningConversation({
@@ -237,24 +276,32 @@ export function LearningConversation({
   actionsDisabled,
   sent,
   requesting = false,
+  continuingReplyId,
   modalActive = false,
   pendingMessage = null,
   waitingToStart = false,
   onOpenFile,
   onOpenReport,
+  reportAction,
   onHistoryOpenChange,
   onOpenTask,
   overview,
+  suggestions,
+  onPickSuggestion,
 }: {
   view: LearningView;
   actionsDisabled: boolean;
   onOpenReport?: () => void;
+  reportAction?: ReactNode;
   onHistoryOpenChange?: (open: boolean) => void;
   onOpenFile?: (reference: FileReference) => void;
   onOpenTask?: () => void;
   overview?: ReactNode;
+  suggestions?: { turnId: string; labels: readonly string[] } | null;
+  onPickSuggestion?: (message: string) => void;
   sent: number;
   requesting?: boolean;
+  continuingReplyId?: string;
   modalActive?: boolean;
   pendingMessage?: LearningConversationEntry | null;
   waitingToStart?: boolean;
@@ -293,12 +340,17 @@ export function LearningConversation({
   // Where the role is a companion it is shown as one here too: the same face and name.
   const persona = !!view.explainBoard;
   const completion = stageCompletionCopy(view, t, actionsDisabled);
-  const placeholder = (requesting || view.busy) && !entries.some((e) => e.status === 'running');
+  // A continued reply already owns the pending bubble while the host requeues it.
+  const continuingLast = !!continuingReplyId && entries.at(-1)?.id === continuingReplyId;
+  const placeholder =
+    !continuingLast && (requesting || view.busy) && !entries.some((e) => e.status === 'running');
   if (waitingToStart) {
-    // An ordinary reading pane: no tail observer runs before the learner starts.
+    // An ordinary reading pane: no tail observer runs before the learner starts. The card
+    // takes the pane's whole height, so its start action sits at the pane's own bottom edge
+    // instead of floating in the middle of the text.
     return (
       <div
-        className="min-h-0 flex-1 overflow-y-auto p-4"
+        className="pbl-start-pane flex min-h-0 flex-1 flex-col overflow-hidden p-4"
         data-testid="pbl-project-start"
         tabIndex={0}
       >
@@ -317,6 +369,7 @@ export function LearningConversation({
     >
       <ConversationHistory
         id={view.id}
+        journey={view.state.journey}
         onOpenChange={onHistoryOpenChange}
         sources={view.conversationHistory ?? []}
         milestones={view.milestones}
@@ -324,7 +377,9 @@ export function LearningConversation({
           <div onClick={(event) => openReference(event, dismiss)}>
             <ConversationEntry
               entry={entry}
+              milestones={view.milestones}
               files={view.files}
+              journey={view.state.journey}
               persona={persona}
               onOpenReport={
                 onOpenReport
@@ -350,18 +405,30 @@ export function LearningConversation({
         <ConversationEntry
           key={entry.id}
           entry={entry}
+          milestones={view.milestones}
           files={view.files}
           completion={entry.currentStage ? completion : undefined}
-          onOpenReport={onOpenReport}
+          onOpenReport={reportAction ? undefined : onOpenReport}
+          journey={view.state.journey}
           persona={persona}
-        />
+        >
+          {suggestions?.turnId === entry.id && onPickSuggestion && (
+            <ReplySuggestions labels={suggestions.labels} onPick={onPickSuggestion} />
+          )}
+        </ConversationEntry>
       ))}
-      {pendingMessage && <ConversationEntry entry={pendingMessage} />}
+      {pendingMessage && <ConversationEntry entry={pendingMessage} journey={view.state.journey} />}
       {placeholder && (
         <AgentTurn
+          journey={view.state.journey}
           persona={persona}
           entry={{ id: 'queued', speaker: view.role ?? 'mentor', status: 'running', parts: [] }}
         />
+      )}
+      {reportAction && (
+        <div className="pbl-advance-bar min-w-0 rounded-lg" data-ready={!view.busy}>
+          {reportAction}
+        </div>
       )}
     </ConversationViewport>
   );

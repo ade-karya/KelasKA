@@ -1,16 +1,17 @@
-/**
- * Process-scoped startup work (thin Edge-safe entrypoint).
- *
- * Next calls `register` in BOTH Node and Edge runtimes, so this file must not
- * statically reference any Node-only module: Turbopack builds the Edge
- * variant too and flags every transitive `node:*`/`fs`/`path` import. All
- * Node-only startup lives in `./instrumentation.node` and is imported only
- * when `NEXT_RUNTIME === 'nodejs'` (pattern from Next docs:
- * guides/instrumentation "Importing runtime-specific code" + open-telemetry
- * "Manual OpenTelemetry configuration").
- */
 export async function register(): Promise<void> {
+  // Next.js also builds this entry for Edge. Keep Node-only imports inside the branch.
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    await import('./instrumentation.node').then((m) => m.registerNode());
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
+    await registerNode();
+    if (process.env.OPENMAIC_RUNTIME_MODE?.trim() === 'external') return;
+    // Transitional, see runtime/embedded.ts.
+    const { startEmbeddedRuntime } = await import('@/runtime/embedded');
+    try {
+      await startEmbeddedRuntime();
+    } catch (error) {
+      const { exitOnBootFailure } = await import('@/lib/server/boot-failure');
+      await exitOnBootFailure(error);
+      throw error;
+    }
   }
 }

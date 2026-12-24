@@ -23,6 +23,10 @@ The Colab runtime can stay on CPU — the GPU belongs to Kaggle.
      hostname `api.kelaska.riau.ai` routes to `localhost:3000`.
    - `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` — the Access service
      token used by the loopback GPU proxy.
+   - Optional: `KELASKA_LLMRIAU_API_KEY` — the `llm.riau.ai` gateway key
+     (`LLMRIAU_API_KEY` works too). It may also ride in `KELASKA_ENV_B64`.
+     Without it the notebook writes `openmaic.colab.google.yml`, the keyless
+     Gemini fallback, instead of the gateway manifest.
    - Optional: `KELASKA_OPENMAIC_YML_B64` — base64 of a full `openmaic.yml`.
      Without it, `openmaic.colab.yml` in this directory is used, whose GPU base
      URLs point at `http://127.0.0.1:8787/...`.

@@ -139,6 +139,21 @@ describe('the material chip', () => {
     expect(markup).toContain('30 images found');
   });
 
+  it('says when the parsing service was unavailable and the file was parsed locally', () => {
+    const notice = 'Parsed locally; scanned pages and formulas may be missing';
+    expect(chip(entry({ extraction: { status: 'ready' } }))).not.toContain(notice);
+    expect(
+      chip(
+        entry({
+          extraction: {
+            status: 'ready',
+            fallback: { service: 'mineru', reasonCode: 'service_unreachable' },
+          },
+        }),
+      ),
+    ).toContain(notice);
+  });
+
   it('shows a failure with its reason, Retry and Remove', () => {
     const markup = chip(
       entry({
@@ -196,20 +211,27 @@ describe('the attach-time policy', () => {
     new File([new Uint8Array(size)], name, { type });
 
   it('refuses unsupported types, oversize files, too many and too much', () => {
-    expect(policyRefusal(POLICY, [], [file('a.exe', 'application/x-msdownload', 1)])).toEqual({
+    expect(
+      policyRefusal(POLICY, [], [file('a.exe', 'application/x-msdownload', 1)], 'en-US'),
+    ).toEqual({
       key: 'upload.unsupportedMaterialFormat',
     });
-    expect(policyRefusal(POLICY, [], [file('a.pdf', 'application/pdf', 41)])?.key).toBe(
+    expect(policyRefusal(POLICY, [], [file('a.pdf', 'application/pdf', 41)], 'en-US')?.key).toBe(
       'upload.materialTooLarge',
     );
     // Audio has the media cap.
-    expect(policyRefusal(POLICY, [], [file('a.mp3', 'audio/mpeg', 60)])).toBeNull();
+    expect(policyRefusal(POLICY, [], [file('a.mp3', 'audio/mpeg', 60)], 'en-US')).toBeNull();
     expect(
-      policyRefusal(POLICY, [{ size: 1 }, { size: 1 }], [file('a.pdf', 'application/pdf', 1)]),
+      policyRefusal(
+        POLICY,
+        [{ size: 1 }, { size: 1 }],
+        [file('a.pdf', 'application/pdf', 1)],
+        'en-US',
+      ),
     ).toEqual({ key: 'upload.courseMaterialCountLimit', values: { n: 2 } });
-    expect(policyRefusal(POLICY, [{ size: 70 }], [file('a.pdf', 'application/pdf', 35)])?.key).toBe(
-      'upload.courseMaterialTotalSizeLimit',
-    );
+    expect(
+      policyRefusal(POLICY, [{ size: 70 }], [file('a.pdf', 'application/pdf', 35)], 'en-US')?.key,
+    ).toBe('upload.courseMaterialTotalSizeLimit');
   });
 });
 
@@ -217,7 +239,7 @@ describe('the composer materials', () => {
   let root: Root;
   const probe: { current?: CourseMaterials } = {};
   function Probe(): ReactNode {
-    const materials = useCourseMaterials();
+    const materials = useCourseMaterials('en-US');
     useEffect(() => {
       probe.current = materials;
     });
@@ -338,6 +360,37 @@ describe('the composer materials', () => {
     expect(api.deleteMaterial).not.toHaveBeenCalled();
     expect(probe.current!.materials).toEqual([]);
     expect(probe.current!.allReady).toBe(true);
+  });
+
+  it.each([
+    [
+      { reasonCode: 'service_unreachable', error: 'fixed text', errorCode: 'EXTRACTION_FAILED' },
+      { key: 'workspace.knowledgeBase.failure.service_unreachable.description' },
+    ],
+    [
+      { reasonCode: 'pages_failed', reasonValues: { firstPage: 3, lastPage: 4 } },
+      {
+        key: 'workspace.knowledgeBase.failure.pages_failed.description',
+        values: { firstPage: 3, lastPage: 4 },
+      },
+    ],
+    [{ error: 'fixed text', errorCode: 'EXTRACTION_FAILED' }, { key: 'toolbar.materialFailed' }],
+    [{ error: 'Ask your team owner.', errorCode: 'PLAN_LIMIT' }, { text: 'Ask your team owner.' }],
+  ])('explains the failure %j in the words the reader needs', async (extraction, failure) => {
+    api.uploadMaterial.mockResolvedValueOnce({
+      materialId: 'mat_1',
+      bytes: 4,
+      mediaKind: 'document',
+      extraction: { status: 'failed', ...extraction },
+    });
+    await act(async () => {
+      await probe.current!.add([pdf()]);
+    });
+    await flush();
+    expect(probe.current!.materials[0]!.failure).toMatchObject({
+      stage: 'extraction',
+      ...failure,
+    });
   });
 
   it('does not delete a successful response arriving after removal of the selection', async () => {

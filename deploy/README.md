@@ -102,7 +102,7 @@ Perilaku yang diubah profil:
 
 - `next.config.ts`: `output: 'standalone'` hanya untuk profil non-serverless.
   Vercel/OpenNext memakai output bawaan Next.
-- `instrumentation.node.ts`: validasi boot yang **fatal** dan peringatan
+- `lib/server/instrumentation-node.ts`: validasi boot yang **fatal** dan peringatan
   konfigurasi tetap jalan, lalu proses berhenti sebelum memulai runner,
   schedule, dan koneksi `LISTEN`/`NOTIFY`. Route API tidak berubah.
 - Pengaturan media lokal (ComfyUI/Ollama/FunASR/VoxCPM) tidak boleh diarahkan

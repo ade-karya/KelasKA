@@ -1,6 +1,8 @@
 package ai.kelaska.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -148,17 +151,25 @@ private fun QuestionBlock(
                         isPickedWrong -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                         else -> Color.Transparent
                     }
+                    // Seluruh baris bisa disentuh (bukan hanya lingkaran radio):
+                    // di layar sentuh, mengetuk teks pilihan adalah gerakan alami.
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(background)
+                            .selectable(
+                                selected = option.value in selected,
+                                enabled = !checked,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(question, option.value, true) },
+                            )
                             .padding(horizontal = 4.dp),
                     ) {
                         RadioButton(
                             selected = option.value in selected,
-                            onClick = { onSelect(question, option.value, true) },
+                            onClick = null,
                             enabled = !checked,
                         )
                         Text(option.label, modifier = Modifier.padding(vertical = 8.dp))
@@ -186,11 +197,17 @@ private fun QuestionBlock(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(background)
+                            .toggleable(
+                                value = option.value in selected,
+                                enabled = !checked,
+                                role = Role.Checkbox,
+                                onValueChange = { on -> onSelect(question, option.value, on) },
+                            )
                             .padding(horizontal = 4.dp),
                     ) {
                         Checkbox(
                             checked = option.value in selected,
-                            onCheckedChange = { on -> onSelect(question, option.value, on) },
+                            onCheckedChange = null,
                             enabled = !checked,
                         )
                         Text(option.label, modifier = Modifier.padding(vertical = 8.dp))

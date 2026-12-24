@@ -61,12 +61,8 @@ import {
   countdownSeconds,
   useAutoConfirmCountdown,
 } from './question-auto-confirm-state';
-import {
-  AUTO_CONFIRM_SECONDS,
-  useQuestionAutoConfirm,
-} from '@/lib/workbench/question-auto-confirm';
-import { sessionScopedKey } from '@/lib/workbench/request-scope';
-import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { AUTO_CONFIRM_SECONDS } from '@/lib/workbench/question-auto-confirm';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
 /** The keyboard legend, decoration only — the keys work whether or not it is read. */
 export const QUESTION_FORM_KEY_HINT = defaultWorkbenchTranslator('workbench.question.keyHint');
@@ -82,7 +78,7 @@ export function QuestionForm({
 }: {
   readonly node: ChatNode;
   /** Same contract as the card's: false means the send failed and the form revives. */
-  readonly onAnswer?: (text: string) => Promise<boolean>;
+  readonly onAnswer?: QuestionAnswerHandler;
   /** Give the composer back. The question stays open; only the form steps aside. */
   readonly onDismiss: () => void;
   /**
@@ -98,7 +94,6 @@ export function QuestionForm({
 }) {
   const form = useQuestionForm(node, onAnswer, t, startInFreeText);
   const { mode, rows, locked } = form;
-  const sessionId = useWorkbenchStore((s) => s.sessionId);
   const frameRef = useRef<HTMLElement | null>(null);
   // The question's whole surface when a host draws part of it (the preview's
   // title and details), else this form's own frame.
@@ -107,14 +102,7 @@ export function QuestionForm({
     node,
     locked,
     boundaryRef: surface ?? frameRef,
-    onFire: (option) => {
-      const key = sessionScopedKey(sessionId, node.key);
-      const marks = useQuestionAutoConfirm.getState();
-      marks.markAutoConfirmed(key);
-      void form.answerWithOption(option.id).then((ok) => {
-        if (!ok) useQuestionAutoConfirm.getState().unmarkAutoConfirmed(key);
-      });
-    },
+    onFire: (option) => void form.answerWithOption(option.id, 'auto_confirm'),
   });
   const running = countdown?.snapshot ?? null;
   const seconds = running ? countdownSeconds(running.remainingMs) : 0;

@@ -4,7 +4,7 @@ This directory is where a deployment keeps its own owner auth methods (see
 "Owner identity" in the repository README): a session cookie, an API key, or
 a gateway-signed token such as the README's JWT recipe. Kelas Kecerdasan Artifisial
 ships one here: `session-cookie.ts`, the `kelaska_session` account session
-registered from `instrumentation.node.ts` when `AUTH_ENABLED` is on (see
+registered from `lib/server/instrumentation-node.ts` when `AUTH_ENABLED` is on (see
 "Accounts" in AGENTS.md). The session is minted by the Supabase sign-in callback
 (`app/api/auth/supabase/callback/route.ts`); there is no password flow.
 
@@ -15,12 +15,13 @@ identity headers (`cf-access-*`, `x-goog-iap-jwt-assertion`,
 anywhere else, including the rest of `lib/server/identity/`. Code here uses
 the public surface (`@/lib/server/identity`), not the resolution internals.
 
-Register the methods from `instrumentation.ts` with
-`configureOwnerAuthentication({ methods: [...] })`.
+In `lib/server/instrumentation-node.ts`, call
+`configureOwnerAuthentication({ methods: [...] })` before
+`validateOwnerIdentityConfiguration()`.
 
-The middleware mints the anonymous owner cookie on page navigations
-(`anonymousOwnerForNavigation` in `middleware.ts`, see `../navigation.ts`); it
-cannot see these registrations. Set `OWNER_ANONYMOUS_PREMINT=false` only when
-your registration sets `anonymousFallback: false` (the server warns at startup
-when it does and pre-minting is on). With the anonymous fallback on, keep it,
-and skip it there only for the requests your methods authenticate.
+The proxy mints the anonymous owner cookie on page navigations
+(`anonymousOwnerForNavigation` in `proxy.ts`, see `../navigation.ts`). It decides
+from environment settings alone. Set `OWNER_ANONYMOUS_PREMINT=false` only when
+your registration sets `anonymousFallback: false`. The server warns at startup
+if pre-minting stays on in that configuration. If you allow anonymous visitors,
+keep pre-minting on and skip it only for requests your methods authenticate.

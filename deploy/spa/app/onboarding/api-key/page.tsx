@@ -93,6 +93,11 @@ export default function OnboardingPage() {
           <p>
             Buat kunci di <a href={provider.signupUrl}>{provider.signupUrl}</a>.
           </p>
+          {provider.baseUrl && (
+            <p className="muted">
+              Endpoint: <code>{provider.baseUrl}</code>
+            </p>
+          )}
           <form onSubmit={(event) => void submit(event)}>
             <label>
               Kunci API
@@ -105,7 +110,17 @@ export default function OnboardingPage() {
             </label>
             <label>
               Model
-              <input value={model} onChange={(event) => setModel(event.target.value)} required />
+              {provider.models && provider.models.length > 0 ? (
+                <select value={model} onChange={(event) => setModel(event.target.value)}>
+                  {provider.models.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={model} onChange={(event) => setModel(event.target.value)} required />
+              )}
             </label>
             <button type="submit" disabled={busy || apiKey.trim().length < 8}>
               {busy ? 'Memverifikasi…' : 'Simpan dan verifikasi'}

@@ -3,7 +3,8 @@
 # End-to-end check of the split deployment:
 #
 #   Cloudflare Worker (kelaska.riau.ai) -> Colab app (api.) -> Kaggle GPU (gpu.)
-#   Vercel static fallback (kelaska.vercel.app)
+#   OmniRoute gateway (omniroute., same tunnel as api.) -> Vercel static fallback
+#   (kelaska.vercel.app)
 #
 # Run from an operator machine. The api./gpu. hostnames are Access-protected,
 # so pass the service token when you have it:
@@ -18,6 +19,7 @@ set -uo pipefail
 PUBLIC="${KELASKA_PUBLIC_URL:-https://kelaska.riau.ai}"
 API="${KELASKA_API_URL:-https://api.kelaska.riau.ai}"
 GPU="${KELASKA_GPU_URL:-https://gpu.kelaska.riau.ai}"
+OMNIROUTE="${KELASKA_OMNIROUTE_URL:-https://omniroute.riau.ai}"
 VERCEL="${KELASKA_VERCEL_URL:-https://kelaska.vercel.app}"
 ACCESS_ID="${CF_ACCESS_CLIENT_ID:-}"
 ACCESS_SECRET="${CF_ACCESS_CLIENT_SECRET:-}"
@@ -56,7 +58,7 @@ else
 fi
 
 headline "1. DNS"
-for host in "${PUBLIC#https://}" "${API#https://}" "${GPU#https://}" "${VERCEL#https://}"; do
+for host in "${PUBLIC#https://}" "${API#https://}" "${GPU#https://}" "${OMNIROUTE#https://}" "${VERCEL#https://}"; do
   host="${host%%/*}"
   if getent hosts "$host" >/dev/null 2>&1; then
     ok "$host resolves"
@@ -123,7 +125,18 @@ else
   warn "  POST $PUBLIC/__kelaska/admin/warmup (bearer EDGE_ADMIN_TOKEN) or check the Kaggle kernel log"
 fi
 
-headline "5. Vercel static fallback ($VERCEL)"
+headline "5. OmniRoute gateway ($OMNIROUTE)"
+code="$(request "$WORK/omniroute.json" "$OMNIROUTE/api/monitoring/health")"
+if [[ "$code" == "200" ]] && grep -q '"status":"healthy"' "$WORK/omniroute.json"; then
+  ok "OmniRoute health 200"
+else
+  warn "OmniRoute answered $code"
+  warn "  it only runs during a Kaggle app-mode session: the hostname is a second"
+  warn "  ingress on the api. tunnel (omniroute.riau.ai -> 127.0.0.1:20128), so the"
+  warn "  connector for api. must be up on the same host"
+fi
+
+headline "6. Vercel static fallback ($VERCEL)"
 code="$(request "$WORK/vercel.html" "$VERCEL/")"
 if [[ "$code" == "200" ]] && grep -q 'Menunggu Backend' "$WORK/vercel.html"; then
   ok "Vercel status page 200"

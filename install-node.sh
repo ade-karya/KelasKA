@@ -2793,9 +2793,6 @@ if [[ "$WITH_INSTALL" -eq 1 ]]; then
   colab_mark "pnpm install selesai"
 
   LANGKAH="verifikasi dependensi"
-  info "Verifikasi vendor bundle PPTX..."
-  node scripts/assert-vendor-maic-importer.mjs
-
   info "Verifikasi kontrak Node engine..."
   node scripts/check-node-engine-contract.mjs
 

@@ -31,12 +31,14 @@ import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useSettingsStore } from '@/lib/store/settings';
 import { claimStageSceneLoadToken, isCurrentStageSceneLoadToken } from '@/lib/store/stage';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { NativeChatContext } from './native-chat-context';
+import { useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { getClientTranslation } from '@/lib/i18n';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -49,7 +51,10 @@ import { useClassroomSession } from '@/lib/classroom/use-classroom-session';
 import { useEditModeFreshness } from '@/lib/classroom/use-edit-mode-freshness';
 import { applySceneDeepLink } from '@/lib/classroom/scene-deep-link';
 import { useRunCourse } from '@/lib/generation-run-client/use-run-course';
-import { pendingSceneFailureKey } from '@/lib/generation-run-client/failure-message';
+import {
+  pendingSceneFailureText,
+  translateFailureText,
+} from '@/lib/generation-run-client/failure-message';
 import { PblActivityProvider } from '@/components/scene-renderers/pbl/v3/activity-provider';
 
 const log = createLogger('Classroom');
@@ -75,9 +80,12 @@ function ClassroomSurfaceContent({
   readonly classroomId: string;
   readonly variant?: 'page' | 'pane';
 }) {
+  const nativeChat = useContext(NativeChatContext);
   const { loadFromStorage } = useStageStore();
   const loadedClassroomId = useStageStore((s) => s.stage?.id ?? null);
   const { t } = useI18n();
+  const hostExitHref = useClassroomExitHref();
+  const exitHref = variant === 'page' ? hostExitHref : undefined;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +116,7 @@ function ClassroomSurfaceContent({
           loadToken,
           isCurrent,
           loadFromStorage: async (id, token) => {
-            await loadFromStorage(id, token);
+            await loadFromStorage(id, token, nativeChat);
             // `?scene=<id>` opens the page at that scene (links from exported
             // decks). Applied before the rest of the load so the opening
             // scene's media is the one hydrated first. The pane lives inside
@@ -179,7 +187,7 @@ function ClassroomSurfaceContent({
         return isCurrent() ? 'failed' : 'cancelled';
       }
     },
-    [classroomId, loadFromStorage, variant],
+    [classroomId, loadFromStorage, nativeChat, variant],
   );
 
   const retryClassroom = useCallback(() => {
@@ -302,7 +310,7 @@ function ClassroomSurfaceContent({
   // The pending scene's failure card shows the first outline not yet produced;
   // the run's guidance belongs there only when that is the scene it stopped at.
   const pendingOutlineId = useStageStore((s) => s.generatingOutlines[0]?.id);
-  const failureKey = pendingSceneFailureKey(runCourse.failure, pendingOutlineId);
+  const failureText = pendingSceneFailureText(runCourse.failure, pendingOutlineId);
 
   const view = resolveClassroomSurfaceView({
     variant,
@@ -350,10 +358,10 @@ function ClassroomSurfaceContent({
                 <p className="text-lg font-medium">{t('classroom.notFound')}</p>
                 <p className="text-sm text-muted-foreground">{t('classroom.notFoundDesc')}</p>
                 <Link
-                  href="/"
+                  href={exitHref ?? '/'}
                   className="mt-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
                 >
-                  {t('classroom.backToHome')}
+                  {t(exitHref ? 'workbench.common.backToWorkspace' : 'classroom.backToHome')}
                 </Link>
               </div>
             </div>
@@ -386,7 +394,7 @@ function ClassroomSurfaceContent({
           ) : (
             <Stage
               classroomId={classroomId}
-              generationFailureMessage={failureKey ? t(failureKey) : undefined}
+              generationFailureMessage={failureText && translateFailureText(failureText, t)}
               onRetryOutline={mayGenerate && runCourse.runId ? runCourse.retryOutline : undefined}
             />
           )}

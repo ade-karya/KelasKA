@@ -1,5 +1,6 @@
 'use client';
 
+import { stripImportedSizing } from '@openmaic/dsl';
 import { useState, useCallback, useRef } from 'react';
 import { nanoid } from 'nanoid';
 import { toast } from 'sonner';
@@ -146,7 +147,10 @@ export function rewriteImportedSlideMediaRefs(
   return {
     ...slide,
     background,
-    elements: slide.elements.map((element) => {
+    elements: slide.elements.map((source) => {
+      // Only object entries can carry sizing metadata in a legacy ZIP.
+      const element =
+        typeof source === 'object' && source !== null ? stripImportedSizing(source) : source;
       if (element.type === 'image') {
         const src =
           rewriteImportedMediaRef(element.src, mappedString(mappings.refToNewId, element.src)) ??
@@ -347,6 +351,23 @@ export async function materializeImportedMedia(
   return mappings;
 }
 
+/**
+ * The `order` each manifest scene is imported with, by manifest index. A package
+ * may number its scenes from 0, but a course numbers its pages from 1:
+ * `/scenes/<n>`, the generator and every page tool match `order` against that
+ * page number. Scenes keep the package's relative order.
+ */
+export function importedSceneOrders(scenes: readonly ManifestScene[]): number[] {
+  const ranked = scenes
+    .map((scene, index) => ({ index, order: scene.order ?? index }))
+    .sort((a, b) => a.order - b.order || a.index - b.index);
+  const orders = new Array<number>(scenes.length);
+  ranked.forEach(({ index }, position) => {
+    orders[index] = position + 1;
+  });
+  return orders;
+}
+
 /** Classification used for imported generated media after export normalization. */
 export function importedMediaKind(mimeType: string): 'image' | 'video' {
   return mimeType.startsWith('video/') ? 'video' : 'image';
@@ -463,6 +484,7 @@ export function useImportClassroom(onSuccess?: (importedStageId: string) => void
         // 5. Write course data
         setPhase('writingCourse');
         toast.loading(t('import.writingCourse'), { id: toastId });
+        const sceneOrders = importedSceneOrders(manifest.scenes);
 
         // Rebuild the roster as stage-embedded configs: the stage document is
         // the single source of truth for generated agents (voice included), so
@@ -526,7 +548,7 @@ export function useImportClassroom(onSuccess?: (importedStageId: string) => void
               id: newSceneId,
               stageId: newStageId,
               title: mScene.title,
-              order: mScene.order ?? index,
+              order: sceneOrders[index]!,
               content,
               actions,
               whiteboards: mScene.whiteboards?.map((slide) =>

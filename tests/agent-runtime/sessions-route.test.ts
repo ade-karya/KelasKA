@@ -4,10 +4,9 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   runtimeEnabled: true,
   createSession: vi.fn(),
-  readRetirement: vi.fn(async (_ownerId: string): Promise<string | null> => null),
+  clusterCapacity: vi.fn(),
   postUserMessage: vi.fn(),
-  softDeleteSession: vi.fn(),
-  bindOwnerMaterialsToSession: vi.fn(),
+  bindOwnerMaterialsIn: vi.fn(),
   listSessionsByOwner: vi.fn(),
   resolveRequestOwnerId: vi.fn(),
   listSkills: vi.fn(),
@@ -34,17 +33,21 @@ vi.mock('@/lib/server/agent-runtime/skills', () => ({
   inferSkillIdFromPrompt: mocks.inferSkillIdFromPrompt,
 }));
 
-vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({
+vi.mock('@/lib/server/agent-runtime/store', () => {
+  const store = {
     createSession: mocks.createSession,
+    clusterCapacity: mocks.clusterCapacity,
     postUserMessage: mocks.postUserMessage,
-    softDeleteSession: mocks.softDeleteSession,
     listSessionsByOwner: mocks.listSessionsByOwner,
-    readRetirement: mocks.readRetirement,
-  }),
-}));
+  };
+  return { getAgentSessionStore: async () => store, agentSessionStoreIn: () => store };
+});
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(),
+);
 vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
-  bindOwnerMaterialsToSession: mocks.bindOwnerMaterialsToSession,
+  bindOwnerMaterialsIn: mocks.bindOwnerMaterialsIn,
+  getSessionMaterialQueryable: async () => ({}),
   SessionMaterialBindingError: class SessionMaterialBindingError extends Error {},
 }));
 vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
@@ -90,18 +93,22 @@ beforeEach(() => {
     status: 'queued',
   });
   mocks.listSessionsByOwner.mockResolvedValue([]);
+  mocks.clusterCapacity.mockResolvedValue({
+    totalSlots: 2,
+    busySlots: 0,
+    freeSlots: 2,
+    liveWorkers: 1,
+  });
   mocks.postUserMessage.mockResolvedValue({ seq: 1, delivery: 'queued', requeued: true });
-  mocks.softDeleteSession.mockResolvedValue(true);
-  mocks.bindOwnerMaterialsToSession.mockResolvedValue([]);
+  mocks.bindOwnerMaterialsIn.mockResolvedValue([]);
 });
 
 describe('agent session collection route', () => {
   it('returns 503 and Retry-After when opening material binding loses an identity lock race', async () => {
     const { OwnerBusyError } = await import('@/lib/persistence/owner-merges');
-    mocks.bindOwnerMaterialsToSession.mockRejectedValueOnce(new OwnerBusyError());
+    mocks.bindOwnerMaterialsIn.mockRejectedValueOnce(new OwnerBusyError());
     const response = await post({ prompt: 'Read this', materialIds: ['material-1'] });
 
-    expect(mocks.softDeleteSession).toHaveBeenCalledWith('session-1', 'anon:test');
     expect(mocks.postUserMessage).not.toHaveBeenCalled();
     expect(response.status).toBe(503);
     expect(response.headers.get('retry-after')).toBe('2');
@@ -126,13 +133,51 @@ describe('agent session collection route', () => {
     expect(mocks.scheduleConversationTitle).toHaveBeenCalledWith('session-1', 'anon:test');
   });
 
+  it('rides the queue-wait word on the creation response', async () => {
+    mocks.clusterCapacity.mockResolvedValue({
+      totalSlots: 4,
+      busySlots: 4,
+      freeSlots: 0,
+      liveWorkers: 2,
+    });
+    const response = await post({ prompt: 'Build a course' });
+    expect(response.status).toBe(202);
+    // Saturated cluster: the fresh session waits behind work it cannot see
+    // from the owner-scoped rail (#2557).
+    await expect(response.json()).resolves.toMatchObject({ id: 'session-1', queueWait: true });
+    // The cutoff is the runner lease TTL behind now: a heartbeat the runner
+    // itself would still accept speaks for capacity.
+    const cutoff = mocks.clusterCapacity.mock.calls[0]?.[0] as number;
+    expect(cutoff).toBeGreaterThan(Date.now() - 20_000);
+    expect(cutoff).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('reads a capacity failure as no queue wait, never a 500', async () => {
+    mocks.clusterCapacity.mockRejectedValueOnce(new Error('capacity read failed'));
+    const response = await post({ prompt: 'Build a course' });
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ queueWait: false });
+  });
+
+  it('carries the queue-wait word on the material-path response too', async () => {
+    mocks.clusterCapacity.mockResolvedValue({
+      totalSlots: 2,
+      busySlots: 2,
+      freeSlots: 0,
+      liveWorkers: 1,
+    });
+    const response = await post({ prompt: 'Read this', materialIds: ['material-1'] });
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ status: 'queued', queueWait: true });
+  });
+
   it('records a supported interface locale on the session and its opening message (#1880)', async () => {
     await post({ prompt: 'Read this', materialIds: ['material-1'], locale: 'ja-JP' });
     expect(mocks.createSession).toHaveBeenCalledWith(expect.objectContaining({ locale: 'ja-JP' }));
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
       expect.objectContaining({ locale: 'ja-JP' }),
-      { expectedOwnerId: 'anon:test' },
+      {},
     );
   });
 
@@ -182,13 +227,11 @@ describe('agent session collection route', () => {
     const response = await post({ prompt: 'Compare this', courseRefs });
 
     expect(response.status).toBe(202);
-    expect(mocks.createSession).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'succeeded' }),
-    );
+    expect(mocks.createSession.mock.calls[0]![0]).not.toHaveProperty('status');
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
       { text: 'Compare this', courseRefs },
-      { expectedOwnerId: 'anon:test' },
+      {},
     );
     expect(mocks.scheduleConversationTitle).toHaveBeenCalledWith('session-1', 'anon:test');
     await expect(response.json()).resolves.toMatchObject({
@@ -199,24 +242,27 @@ describe('agent session collection route', () => {
   });
 
   it('binds opening uploads before the first user message queues the runner', async () => {
-    mocks.bindOwnerMaterialsToSession.mockResolvedValue([
+    mocks.bindOwnerMaterialsIn.mockResolvedValue([
       { materialId: 'material-1', originalName: 'notes.pdf', bytes: 42 },
     ]);
     const response = await post({ prompt: 'Read this', materialIds: ['material-1'] });
 
     expect(response.status).toBe(202);
-    expect(mocks.bindOwnerMaterialsToSession).toHaveBeenCalledWith('session-1', 'anon:test', [
-      'material-1',
-    ]);
+    expect(mocks.bindOwnerMaterialsIn).toHaveBeenCalledWith(
+      expect.anything(),
+      'session-1',
+      'anon:test',
+      ['material-1'],
+    );
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
       {
         text: 'Read this',
         materials: [{ materialId: 'material-1', originalName: 'notes.pdf', bytes: 42 }],
       },
-      { expectedOwnerId: 'anon:test' },
+      {},
     );
-    expect(mocks.bindOwnerMaterialsToSession.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(mocks.bindOwnerMaterialsIn.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.postUserMessage.mock.invocationCallOrder[0]!,
     );
     expect(mocks.postUserMessage.mock.invocationCallOrder[0]).toBeLessThan(
@@ -226,7 +272,7 @@ describe('agent session collection route', () => {
 
   it('persists the opening message exactly once, with materials and course refs intact', async () => {
     const courseRefs = [{ kind: 'course', stageId: 'stage-2', title: 'Referenced course' }];
-    mocks.bindOwnerMaterialsToSession.mockResolvedValue([
+    mocks.bindOwnerMaterialsIn.mockResolvedValue([
       { materialId: 'material-1', originalName: 'notes.pdf', bytes: 42 },
     ]);
     const response = await post({
@@ -239,9 +285,7 @@ describe('agent session collection route', () => {
     // The create-with-opening-context flow must write the opening message as a
     // durable `user_message` EXACTLY ONCE, carrying both the bound materials
     // and the named classrooms — no second copy without the refs may exist.
-    expect(mocks.createSession).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'succeeded' }),
-    );
+    expect(mocks.createSession.mock.calls[0]![0]).not.toHaveProperty('status');
     expect(mocks.postUserMessage).toHaveBeenCalledTimes(1);
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
@@ -250,7 +294,7 @@ describe('agent session collection route', () => {
         materials: [{ materialId: 'material-1', originalName: 'notes.pdf', bytes: 42 }],
         courseRefs,
       },
-      { expectedOwnerId: 'anon:test' },
+      {},
     );
     await expect(response.json()).resolves.toMatchObject({
       id: 'session-1',
@@ -268,7 +312,6 @@ describe('agent session collection route', () => {
     });
 
     expect(response.status).toBe(500);
-    expect(mocks.softDeleteSession).toHaveBeenCalledWith('session-1', 'anon:test');
     expect(mocks.scheduleConversationTitle).not.toHaveBeenCalled();
   });
 
@@ -312,11 +355,7 @@ describe('agent session collection route', () => {
     const response = await post({ existingCourse: true, stageId: 'stage-1', courseRefs });
 
     expect(response.status).toBe(202);
-    expect(mocks.postUserMessage).toHaveBeenCalledWith(
-      'session-1',
-      { text: '', courseRefs },
-      { expectedOwnerId: 'anon:test' },
-    );
+    expect(mocks.postUserMessage).toHaveBeenCalledWith('session-1', { text: '', courseRefs }, {});
     expect(mocks.scheduleConversationTitle).not.toHaveBeenCalled();
   });
 
@@ -334,7 +373,7 @@ describe('agent session collection route', () => {
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
       { text: 'Compare this lesson', courseRefs },
-      { expectedOwnerId: 'anon:test' },
+      {},
     );
     expect(mocks.scheduleConversationTitle).toHaveBeenCalledWith('session-1', 'anon:test');
     expect(mocks.postUserMessage.mock.invocationCallOrder[0]).toBeLessThan(

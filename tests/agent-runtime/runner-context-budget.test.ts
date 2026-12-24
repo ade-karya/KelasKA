@@ -83,6 +83,8 @@ vi.mock('@/lib/server/agent-runtime/user-skills', async (importActual) => {
 
 import { runSession } from '@/lib/server/agent-runtime/runner';
 import { listSkills, type LoadedSkill } from '@/lib/server/agent-runtime/skills';
+import { configureGenerationRunHooks } from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 
 const SESSION_ID = 'session-ctx';
 const WORKER_ID = `runner-t:${process.pid}`;
@@ -458,6 +460,93 @@ describe('runner context budget block', () => {
       expect(blocked.summaryFailure).not.toHaveProperty('message');
       expect(blockedLine).not.toContain('summary provider unavailable');
       expect(blockedLine).not.toContain('question 0');
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it('gives the reason of a host that stopped the summary', async () => {
+    class HostError extends Error {}
+    resetGenerationRunHooksForTests();
+    configureGenerationRunHooks({
+      name: 'host',
+      classifyFailure: (error) =>
+        error instanceof HostError
+          ? { errorCode: 'NO_CREDIT', statusCode: 402, retryable: false }
+          : undefined,
+    });
+    mocks.createCallLlmStreamFn.mockImplementation(
+      (opts: { onError?: (error: unknown) => void }) =>
+        (() => {
+          const error = new HostError('No credit left');
+          opts.onError?.(error);
+          throw error;
+        }) as StreamFn,
+    );
+    const meta = makeMeta();
+    const store = makeStore(meta);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await runOnce(await seedTree(conversation(20, 4_000)), store, meta);
+    } finally {
+      warn.mockRestore();
+      resetGenerationRunHooksForTests();
+    }
+    expect(sessionEnd(store)?.data).toMatchObject({
+      status: 'failed',
+      error: 'No credit left',
+      errorCode: 'NO_CREDIT',
+      statusCode: 402,
+    });
+    expect(store.finishSession).toHaveBeenCalledWith(
+      SESSION_ID,
+      WORKER_ID,
+      expect.objectContaining({ status: 'failed', error: 'No credit left', resetAttempt: true }),
+    );
+    expect(store.requeueForRetry).not.toHaveBeenCalled();
+  });
+
+  it('blocks without a summary call when one history message is too large to summarize', async () => {
+    // A single message larger than any summary chunk, followed by a short tail
+    // that fits in the kept suffix. The plan rejects before paying for any
+    // summary call; `summary_input_too_large` (not `summary_failed`) is used
+    // so the runner does not schedule an unattended retry.
+    const history: AgentMessage[] = [
+      {
+        role: 'user',
+        content: `giant ${'g'.repeat(CONTEXT_WINDOW * 4)}`,
+        timestamp: 1,
+      } as AgentMessage,
+      assistant('ack', 2),
+      ...conversation(4, 50),
+    ];
+    const tree = await seedTree(history);
+    const meta = makeMeta();
+    const store = makeStore(meta);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const seen = await runOnce(tree, store, meta);
+
+      // Planned, not attempted: no summary call is paid for.
+      expect(summaryCalls).toBe(0);
+      expect(seen.views).toHaveLength(0);
+      expect(await entriesOf(tree, 'compaction')).toHaveLength(0);
+      expectBlockedOnce(store, 'summary_input_too_large');
+      const blockedLine = String(
+        warn.mock.calls.find(([line]) => String(line).includes('context admission blocked'))?.[0],
+      );
+      const blocked = JSON.parse(blockedLine.slice(blockedLine.indexOf('{')));
+      expect(blocked).toMatchObject({
+        reason: 'summary_input_too_large',
+        summaryFailure: {
+          errorName: 'SummaryInputTooLargeError',
+          timeoutOrAbort: false,
+          modelRoute: 'agent slot model test:driver-model',
+        },
+      });
     } finally {
       error.mockRestore();
       warn.mockRestore();

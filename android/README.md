@@ -190,7 +190,8 @@ Perilaku orientasi:
 export ANDROID_HOME=/root/android-sdk  # atau SDK Anda
 
 # Unit test (HtmlText, QuizGrading, SceneContent, OfflinePackageStore,
-# AppVersion, GithubReleaseParser, UpdatePreferences)
+# AppVersion, GithubReleaseParser, UpdatePreferences) + uji UI Compose
+# (LoginScreenTest, QuizSceneCardTest) lewat Robolectric — tanpa emulator.
 ./gradlew :app:testDebugUnitTest
 
 # APK debug

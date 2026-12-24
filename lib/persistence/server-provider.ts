@@ -21,6 +21,7 @@ import { ensureAuthSchema } from '@/lib/persistence/auth-accounts';
 import { ensureKaggleWorkerSchema } from '@/lib/persistence/kaggle-worker';
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureWorkspaceModelConfigSchema } from '@/lib/persistence/workspace-model-config';
 import { ensureUserApiKeyStatusSchema } from '@/lib/persistence/user-api-keys';
@@ -110,6 +111,7 @@ async function createServerPersistenceProvider(
       await ensureWorkspaceModelConfigSchema(locked);
       await ensureOwnerAgentSchema(locked);
       await ensureKaggleWorkerSchema(locked);
+      await ensureRuntimeCommandSchema(locked);
     });
     const withTransaction = nodePostgresTransaction(queryable);
     const byteStore = configuredLazyAssetByteStore(queryable);

@@ -1,0 +1,44 @@
+---
+title: Paket ChatGPT
+description: Masuk dengan ChatGPT dan gunakan paket ChatGPT Anda untuk permintaan model pada instalasi personal.
+---
+
+Masuk dengan ChatGPT untuk memakai paket Anda untuk permintaan model pada instalasi personal Kelas Kecerdasan Artifisial. OpenAI saat ini menawarkan integrasi ini untuk aplikasi sumber terbuka sebagai pratinjau.
+
+## Persyaratan
+
+- Instalasi personal dengan masuk pengguna tunggal (`OWNER_SINGLE_USER=true`). Jika host mendaftarkan metode identitas, `singleUser` harus menjadi satu-satunya. Siapa pun yang Anda beri akses ke instalasi ini, termasuk siapa pun yang mengetahui `ACCESS_CODE` Anda, dapat memakai paket akun yang terhubung.
+- `OPENMAIC_CHATGPT_PLAN_ENABLED=true` di environment server.
+- PostgreSQL dan instance secret, seperti untuk setiap instalasi. Instance secret mengenkripsi masuk yang tersimpan.
+
+Ketika flag disetel pada instalasi yang bukan personal, penyedia tetap mati dan startup mencatat peringatan yang menjelaskannya.
+
+## Hubungkan akun Anda
+
+1. Buka **Pengaturan → Token Plan → Internasional** dan pilih **Paket ChatGPT**.
+2. Pilih **Lanjutkan dengan ChatGPT** dan izinkan penggunaan paket untuk Kelas Kecerdasan Artifisial di tab baru.
+3. Setelah koneksi berhasil pertama kali, tinjau tautan penggunaan dan tutup konfirmasinya.
+4. Bentangkan daftar model untuk melihat apa yang ditawarkan akun Anda. Untuk memakai sebuah model untuk kursus, pilih di **Konfigurasi Model Kursus**. Menghubungkan atau menyegarkan daftar mempertahankan pilihan Anda yang ada.
+
+### Masuk dari mesin lain
+
+Ketika Kelas Kecerdasan Artifisial berjalan di mesin lain (VPS, server rumah, host Docker yang Anda jangkau melalui alamatnya), ChatGPT tidak dapat mengembalikan browser langsung ke server. Setelah Anda menyetujui, ia membuka alamat `http://127.0.0.1:<port>/auth/callback` yang tidak termuat. Salin alamat lengkap dari tab itu dan tempel ke kartu paket ChatGPT, dan Kelas Kecerdasan Artifisial menyelesaikan masuknya. Setiap alamat berfungsi sekali, dalam waktu sepuluh menit.
+
+## Penggunaan dan batas
+
+- Permintaan memakai penggunaan yang diizinkan paket Anda untuk aplikasi seperti Kelas Kecerdasan Artifisial. **Kelola penggunaan** di pengaturan membuka [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage), tempat Anda dapat meninjaunya.
+- Ketika batas tercapai, permintaan berhenti dan menautkan ke pengaturan penggunaan ChatGPT. Anda dapat memilih penyedia lain sendiri.
+- Permintaan di-streaming dan dikirim dengan `store: false`, jadi OpenAI tidak menyimpan respons untuk pengambilan nanti.
+- Pengaturan yang tidak diterima penggunaan paket (temperature, top-p, panjang keluaran maksimum) ditinggalkan dari permintaan, dengan peringatan. Tool dikirim sebagai function tool dalam satu namespace.
+
+## Putuskan koneksi
+
+**Putuskan koneksi** mencabut koneksi dengan OpenAI dan menghapus masuk yang tersimpan. Jika OpenAI tidak mengonfirmasi pencabutan, pengaturan mengatakannya, dan Anda juga dapat memutuskan Kelas Kecerdasan Artifisial di pengaturan ChatGPT Anda.
+
+Memutuskan koneksi mempertahankan pendaftaran saat ini untuk masuk berikutnya. Untuk mengganti akun ChatGPT atau ruang kerja Anda, putuskan koneksi, pilih **Gunakan akun lain**, dan konfirmasi. Lalu masuk dan pilih akun serta ruang kerja yang dimaksud. Instalasi mempertahankan ID host-nya.
+
+## Keamanan
+
+- Masuk (access dan refresh token) dienkripsi dengan instance secret. Jika instance secret berubah, pengaturan meminta Anda masuk lagi.
+- Masuk memakai PKCE, state sekali pakai, dan nonce, dan ID token diverifikasi terhadap key publik yang diterbitkan OpenAI.
+- Access token hanya dikirim ke `https://api.openai.com/v1`, dan pengalihan ditolak.

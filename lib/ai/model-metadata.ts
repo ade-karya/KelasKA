@@ -276,6 +276,19 @@ const doubaoSeed20Effort: ThinkingCapability = {
 
 const minimaxM3Thinking = toggleCapability('anthropic', false);
 
+const minimaxFlashEffort: ThinkingCapability = {
+  ...effortCapability('anthropic', ['low', 'medium', 'high', 'xhigh', 'max'], 'max'),
+  budgetAdjustable: false,
+  anthropicThinking: { type: 'adaptive' },
+};
+
+// DeepSeek-Flash accepts thinking: {type:'disabled'}, unlike MiniMax-M4 / MiniMax-M3.1-Flash.
+const deepseekFlashEffort: ThinkingCapability = {
+  ...minimaxFlashEffort,
+  effortValues: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  toggleable: true,
+};
+
 const openaiGpt56Effort: ThinkingCapability = {
   control: 'effort',
   requestAdapter: 'openai',
@@ -375,6 +388,7 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
     -1,
   ),
 
+  [getModelMetadataKey('glm', 'glm-5.4')]: glm53Effort,
   [getModelMetadataKey('glm', 'glm-5.3')]: glm53Effort,
   [getModelMetadataKey('glm', 'glm-5.3-flash')]: glm53Effort,
   [getModelMetadataKey('glm', 'glm-5.2')]: glm52Effort,
@@ -468,6 +482,10 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('grok', 'grok-4.20-multi-agent')]: fixedThinkingCapability,
 
   [getModelMetadataKey('minimax', 'MiniMax-M3')]: minimaxM3Thinking,
+  // Flash always thinks; sending thinking: {type:'disabled'} returns 400 / 2013.
+  [getModelMetadataKey('minimax', 'MiniMax-M4')]: minimaxFlashEffort,
+  [getModelMetadataKey('minimax', 'MiniMax-M3.1-Flash')]: minimaxFlashEffort,
+  [getModelMetadataKey('minimax', 'DeepSeek-Flash')]: deepseekFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M2.7')]: fixedThinkingCapability,
   // Same always-on record as M2.7 (requestAdapter none): no extra thinking
   // field is sent. Highspeed variants keep the base model's effect.
@@ -482,6 +500,8 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
 
   [getModelMetadataKey('xiaomi', 'mimo-v2.6-pro')]: toggleCapability('xiaomi'),
   [getModelMetadataKey('xiaomi', 'mimo-v2.6-flash')]: toggleCapability('xiaomi'),
+  // A Token Plan id on the Pro and Max tiers, with the same thinking toggle as V2.6.
+  [getModelMetadataKey('xiaomi', 'mimo-v2.6-pro-ultraspeed')]: toggleCapability('xiaomi'),
   [getModelMetadataKey('xiaomi', 'mimo-v2.5-pro')]: toggleCapability('xiaomi'),
   [getModelMetadataKey('xiaomi', 'mimo-v2.5')]: toggleCapability('xiaomi'),
 
@@ -733,6 +753,66 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
     ['none', 'low', 'medium', 'high', 'max'],
     'medium',
   ),
+
+  // Codex SDK / Antigravity CLI transports (fork-local providers): the
+  // picker's effort becomes the transport's reasoning level
+  // (`model_reasoning_effort` for Codex, an effort level for `agy`); `none`
+  // sends no level so the CLI keeps its model default. Values mirror
+  // CODEX_SDK_THINKING / ANTIGRAVITY_SDK_THINKING in providers.ts.
+  [getModelMetadataKey('codex', 'gpt-5.6-codex')]: {
+    control: 'effort',
+    requestAdapter: 'openai',
+    effortValues: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium',
+    toggleable: true,
+    budgetAdjustable: false,
+    defaultEnabled: true,
+  },
+  [getModelMetadataKey('codex', 'gpt-5.5-codex')]: {
+    control: 'effort',
+    requestAdapter: 'openai',
+    effortValues: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium',
+    toggleable: true,
+    budgetAdjustable: false,
+    defaultEnabled: true,
+  },
+  [getModelMetadataKey('antigravity', 'gemini-3.8-flash')]: {
+    control: 'effort',
+    requestAdapter: 'google',
+    effortValues: ['none', 'low', 'medium', 'high'],
+    defaultEffort: 'medium',
+    toggleable: true,
+    budgetAdjustable: false,
+    defaultEnabled: true,
+  },
+  [getModelMetadataKey('antigravity', 'claude-sonnet-4-6')]: {
+    control: 'effort',
+    requestAdapter: 'google',
+    effortValues: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    defaultEffort: 'medium',
+    toggleable: true,
+    budgetAdjustable: false,
+    defaultEnabled: true,
+  },
+  [getModelMetadataKey('antigravity', 'claude-opus-4-6')]: {
+    control: 'effort',
+    requestAdapter: 'google',
+    effortValues: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    defaultEffort: 'medium',
+    toggleable: true,
+    budgetAdjustable: false,
+    defaultEnabled: true,
+  },
+  [getModelMetadataKey('antigravity', 'gpt-oss-120b')]: {
+    control: 'effort',
+    requestAdapter: 'google',
+    effortValues: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    defaultEffort: 'medium',
+    toggleable: true,
+    budgetAdjustable: false,
+    defaultEnabled: true,
+  },
 
   // Coarena's free catalog: the request adapter is `openai` because the
   // gateway serializes thinking as `reasoning_effort`; the ladders match each

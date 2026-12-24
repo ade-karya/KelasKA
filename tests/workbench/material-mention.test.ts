@@ -287,7 +287,9 @@ describe('staging a picked material', () => {
       await vi.waitFor(() => expect(started).toBe(true));
       await act(async () => sink.current!.clear());
       expect(sink.current!.materials).toEqual([]);
-      expect(sink.current!.uploading).toHaveLength(1);
+      expect(
+        sink.current!.attachments.filter((entry) => entry.status === 'uploading'),
+      ).toHaveLength(1);
       await act(async () => sink.current!.addExisting(repicked));
       expect(sink.current!.materials).toEqual([repicked]);
       expect(sink.current!.materials[0]).toBe(repicked);
@@ -305,9 +307,12 @@ describe('staging a picked material', () => {
         await response;
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-      expect(sink.current!.uploading).toHaveLength(0);
+      expect(
+        sink.current!.attachments.filter((entry) => entry.status === 'uploading'),
+      ).toHaveLength(0);
       expect(sink.current!.materials).toHaveLength(MAX_COMPOSER_MATERIALS);
-      expect(sink.current!.materials.at(-1)?.materialId).toBe('late-upload');
+      // It lands where it was picked: first, since clear kept it in place.
+      expect(sink.current!.materials[0]?.materialId).toBe('late-upload');
       await act(async () => {
         sink.current!.addExisting({ materialId: 'late-upload', name: 'duplicate', bytes: 3 });
       });
@@ -756,7 +761,7 @@ describe('the @ menu with the knowledge base', () => {
         if (reason === 'service_unavailable')
           expect(label).toMatch(locale === 'zh-CN' ? /管理员/ : /administrator/i);
         if (reason === 'no_text_extracted')
-          expect(label).toMatch(locale === 'zh-CN' ? /其他文件/ : /another file/i);
+          expect(label).toMatch(locale === 'zh-CN' ? /换一份文件/ : /another file/i);
         if (reason === 'too_many_pages') {
           expect(label).toContain('461');
           expect(label).toContain('200');

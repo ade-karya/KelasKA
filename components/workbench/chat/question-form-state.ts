@@ -29,15 +29,20 @@ import { useQuestionDraft } from '@/lib/workbench/question-host';
 import type { ChatNode, QuestionOption } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 import {
-  isFreeTextOption,
-  isQuestionLocked,
-  questionMode,
-  togglePicked,
-  multiAnswerSeparator,
-} from './question-card-state';
+  questionAnswerFor,
+  type QuestionAnswer,
+  type QuestionAnswerHandler,
+  type QuestionAnswerSource,
+} from '@/lib/workbench/question-answer';
+import { formAnswerText, isFreeTextOption } from '@/lib/workbench/question-answer-text';
+import { isQuestionLocked, questionMode, togglePicked } from './question-card-state';
 
-// The reserved free-text option lives with the card's rules; re-exported for the form's callers.
-export { FREE_TEXT_OPTION_ID, isFreeTextOption } from './question-card-state';
+// The answer's text has one set of rules, shared with the server; re-exported for the form's callers.
+export {
+  FREE_TEXT_OPTION_ID,
+  formAnswerText,
+  isFreeTextOption,
+} from '@/lib/workbench/question-answer-text';
 
 /**
  * The free-text row's label, and what the keyboard hint calls it — in the
@@ -136,28 +141,21 @@ export function pickOther(state: QuestionFormPicks, multi: boolean): QuestionFor
 }
 
 /**
- * The message these picks send.
- *
- * ENVELOPE ORDER for the canned labels (the agent listed them in the order it
- * wants them read), and the written answer always last — the same place its row
- * sits in the list. An empty string means "nothing to send", which is exactly
- * the condition submit is disabled on: an unpicked question, or the "other" box
- * with a blank answer.
+ * How the message these picks send was given, beside `formAnswerText`: written
+ * text anywhere in it makes it `free_text` (with any canned picks it carries),
+ * and canned picks alone make it `option`. Option ids in envelope order.
  */
-export function formAnswerText(input: {
+export function formAnswerSource(input: {
   mode: 'open' | 'single' | 'multi';
   options: readonly QuestionOption[];
   picks: QuestionFormPicks;
   otherText: string;
-  openText: string;
-  t?: WorkbenchTranslator;
-}): string {
-  const { mode, options, picks, otherText, openText, t = defaultWorkbenchTranslator } = input;
-  if (mode === 'open') return openText.trim();
-  const labels = options.filter((o) => picks.picked.includes(o.id)).map((o) => o.label);
-  const written = picks.otherPicked ? otherText.trim() : '';
-  // Single choice can only ever produce one part, so one join serves both modes.
-  return (written ? [...labels, written] : labels).join(multiAnswerSeparator(t));
+}): { source: QuestionAnswerSource; optionIds: string[] } {
+  const { mode, options, picks, otherText } = input;
+  if (mode === 'open') return { source: 'free_text', optionIds: [] };
+  const optionIds = options.filter((o) => picks.picked.includes(o.id)).map((o) => o.id);
+  const written = picks.otherPicked && otherText.trim().length > 0;
+  return { source: written ? 'free_text' : 'option', optionIds };
 }
 
 /**
@@ -294,7 +292,7 @@ export function questionFormKeyAction(input: {
  */
 export function useQuestionForm(
   node: ChatNode,
-  onAnswer?: (text: string) => Promise<boolean>,
+  onAnswer?: QuestionAnswerHandler,
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
   /** Open on the free-text row, picked: the user asked to write the answer. */
   startInFreeText = false,
@@ -319,9 +317,10 @@ export function useQuestionForm(
   submit: () => void;
   /**
    * Answer with exactly this option, as picking it alone and submitting would
-   * (the auto-confirm path). Resolves whether the send was accepted.
+   * (the auto-confirm path, which says so with `source`). Resolves whether the
+   * send was accepted.
    */
-  answerWithOption: (id: string) => Promise<boolean>;
+  answerWithOption: (id: string, source: QuestionAnswerSource) => Promise<boolean>;
 } {
   const mode = questionMode(node);
   const options = node.questionOptions ?? [];
@@ -355,11 +354,17 @@ export function useQuestionForm(
     canSend: Boolean(onAnswer),
   });
   const answerText = formAnswerText({ mode, options, picks, otherText, openText, t });
+  /** The provenance of sending these picks. */
+  const provenance = (next: QuestionFormPicks): QuestionAnswer | undefined => {
+    const { source, optionIds } = formAnswerSource({ mode, options, picks: next, otherText });
+    const written = mode === 'open' ? openText : next.otherPicked ? otherText : '';
+    return questionAnswerFor(node.key, source, optionIds, written.trim());
+  };
 
-  const send = (text: string): Promise<boolean> => {
+  const send = (text: string, answer: QuestionAnswer | undefined): Promise<boolean> => {
     if (locked || !onAnswer || !text) return Promise.resolve(false);
     setSending(true);
-    return onAnswer(text).then((ok) => {
+    return onAnswer(text, answer).then((ok) => {
       if (!ok) setSending(false);
       return ok;
     });
@@ -406,24 +411,30 @@ export function useQuestionForm(
       if (locked) return;
       // Past the last row is submit — one highlight space, one Enter.
       if (index >= rows.length) {
-        void send(answerText);
+        void send(answerText, provenance(picks));
         return;
       }
       const next = pick(index);
       // A single-choice canned row IS the answer. The "other" row never sends on
       // confirm: there is a box to fill first, and the focus lands in it.
       if (next && mode === 'single' && rows[index]?.kind === 'option') {
-        void send(formAnswerText({ mode, options, picks: next, otherText, openText, t }));
+        void send(
+          formAnswerText({ mode, options, picks: next, otherText, openText, t }),
+          provenance(next),
+        );
       }
     },
-    submit: () => void send(answerText),
-    answerWithOption: (id) => {
+    submit: () => void send(answerText, provenance(picks)),
+    answerWithOption: (id, source) => {
       if (locked || !rows.some((row) => row.kind === 'option' && row.id === id)) {
         return Promise.resolve(false);
       }
       const only: QuestionFormPicks = { picked: [id], otherPicked: false };
       setPicks(only);
-      return send(formAnswerText({ mode, options, picks: only, otherText: '', openText: '', t }));
+      return send(
+        formAnswerText({ mode, options, picks: only, otherText: '', openText: '', t }),
+        questionAnswerFor(node.key, source, [id]),
+      );
     },
   };
 }

@@ -2,7 +2,7 @@
  * The host's owner auth method: one signed session cookie per account.
  *
  * This is the seam `lib/server/identity/host/README.md` describes. Registering
- * it (from `instrumentation.node.ts`, before the server answers a request)
+ * it (from `lib/server/instrumentation-node.ts`, before the server answers a request)
  * makes every owner-scoped route resolve a signed-in account to its own owner
  * id, and refuses an anonymous fallback: with accounts on, a request without a
  * session is answered 401 rather than silently becoming a new anonymous owner.

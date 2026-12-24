@@ -11,8 +11,12 @@ import {
   filterKnownActions,
 } from '@/lib/server/agent-runtime/generation-tools';
 import { generateImagePromptBlock } from '@/lib/server/agent-runtime/generate-image';
-import type { InteractiveRuntimeClient } from '@/lib/server/agent-runtime/interactive-runtime';
-import type { Scene } from '@/lib/types/stage';
+import {
+  createInteractiveRuntimeClient,
+  type InteractiveRuntimeClient,
+} from '@/lib/server/agent-runtime/interactive-runtime';
+import * as proxy from '@/lib/server/proxy-fetch';
+import type { Scene, SlideContent } from '@/lib/types/stage';
 
 function slide(id: string, order: number, title = id): Scene {
   return {
@@ -102,13 +106,11 @@ function deps(store: CourseStore, extra: Record<string, unknown> = {}) {
 }
 
 describe('generation and deck tools', () => {
-  it('checks the saved interactive page and feeds bounded errors back to the author', async () => {
+  it('checks the candidate interactive page and feeds bounded errors back to the author', async () => {
     const current = state(document([]));
     const html = '<!doctype html><html><body><script>missing()</script></body></html>';
     const actions = [{ id: 'reveal', type: 'widget_reveal', target: '#part' }];
-    let persistedDuringCheck: Scene | undefined;
     const checkInteractiveRuntime = vi.fn<InteractiveRuntimeClient>(async () => {
-      persistedDuringCheck = current.get()?.scenes[0];
       return [
         { phase: 'load', message: 'ReferenceError: missing is not defined' },
         { phase: 'load', message: 'ReferenceError: missing is not defined' },
@@ -137,12 +139,13 @@ describe('generation and deck tools', () => {
     } as never);
 
     expect(checkInteractiveRuntime).toHaveBeenCalledOnce();
-    expect(persistedDuringCheck).toMatchObject({
+    const persisted = current.get()?.scenes[0];
+    expect(persisted).toMatchObject({
       content: { html: expect.stringContaining('<script>missing()</script>') },
       actions,
     });
     expect(checkInteractiveRuntime).toHaveBeenCalledWith(
-      persistedDuringCheck,
+      persisted,
       expect.objectContaining({ id: 'stage-test' }),
       expect.any(AbortSignal),
     );
@@ -156,6 +159,95 @@ describe('generation and deck tools', () => {
     expect(text).toContain(`actions[0] (REVEAL_ELEMENT) "${'x'.repeat(177)}..."`);
     expect(text).not.toContain('Fifth failure');
   });
+
+  it.each([
+    { outcome: 'pass', reply: () => Response.json({ errors: [] }), feedback: '' },
+    {
+      outcome: 'runtime error',
+      reply: () =>
+        Response.json({ errors: [{ phase: 'load', message: 'ReferenceError: missing' }] }),
+      feedback: 'ReferenceError: missing',
+    },
+    {
+      outcome: 'HTTP 422',
+      reply: () =>
+        Response.json({ error: 'Interactive HTML exceeds the DOM limit' }, { status: 422 }),
+      feedback: 'Interactive HTML exceeds the DOM limit',
+    },
+    { outcome: 'timeout', feedback: 'Interactive page runtime was not checked.' },
+  ])(
+    'waits for the interactive check before writing and checkpointing on $outcome',
+    async ({ reply, feedback }) => {
+      vi.stubEnv('RENDER_SERVICE_URL', 'https://render.example');
+      const fetch = vi.spyOn(proxy, 'proxyFetch');
+      try {
+        const current = state(document([]));
+        const putScene = vi.mocked(current.store.putScene);
+        const onCheckpoint = vi.fn();
+        const tools = buildDslCourseToolset(
+          deps(current.store, {
+            aiCall: async () => '<!doctype html><html><body>Initial widget</body></html>',
+            generateActions: async () => [],
+            checkInteractiveRuntime: createInteractiveRuntimeClient('owner'),
+            onCheckpoint,
+          }),
+        );
+        const generate = find(tools, 'generate_scene');
+        const patch = find(tools, 'patch_stage');
+
+        async function verifyWrite(startTool: () => ReturnType<typeof generate.execute>) {
+          const started = Promise.withResolvers<void>();
+          const check = Promise.withResolvers<Response>();
+          fetch.mockImplementationOnce(() => {
+            started.resolve();
+            return check.promise;
+          });
+          putScene.mockClear();
+          onCheckpoint.mockClear();
+          const pending = startTool();
+          await started.promise;
+          expect(putScene).not.toHaveBeenCalled();
+          expect(onCheckpoint).not.toHaveBeenCalled();
+
+          if (reply) check.resolve(reply());
+          else check.reject(new DOMException('Deadline expired', 'TimeoutError'));
+          const output = await pending;
+          expect(output).not.toHaveProperty('isError');
+          expect(putScene).toHaveBeenCalledOnce();
+          expect(onCheckpoint).toHaveBeenCalledOnce();
+          expect(onCheckpoint).toHaveBeenCalledAfter(putScene);
+          const text = (output.content[0] as { text: string }).text;
+          if (feedback) expect(text).toContain(feedback);
+          else expect(text).not.toMatch(/runtime|patch_stage/);
+        }
+
+        await verifyWrite(() =>
+          generate.execute('generate', {
+            stageId: 'stage-test',
+            order: 1,
+            title: 'Widget',
+            type: 'interactive',
+            brief: 'Explore a widget',
+          } as never),
+        );
+
+        const scene = current.get()!.scenes[0]!;
+        const editedHtml = '<!doctype html><html><body>Edited widget</body></html>';
+        await verifyWrite(() =>
+          patch.execute('patch', {
+            stageId: 'stage-test',
+            target: `/scenes/${scene.id}`,
+            intent: 'Edit the widget',
+            ops: [{ op: 'set', path: '/content/html', value: editedHtml }],
+          } as never),
+        );
+        expect(current.get()?.scenes[0]?.content).toMatchObject({ html: editedHtml });
+      } finally {
+        fetch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('reports active-skill diagnostics against the persisted stage after generation', async () => {
     const current = state(document([]));
@@ -545,7 +637,7 @@ describe('generation and deck tools', () => {
     expect(prompts[2]).toContain('Entropy of mixing');
   });
 
-  it('declares design as an optional slide-only look brief, apart from the content fields', () => {
+  it('declares design as an optional look brief for slide and interactive pages, apart from the content fields', () => {
     const generate = find(buildGenerationTools(deps(state(document([])).store)), 'generate_scene');
     const schema = generate.parameters as unknown as {
       required?: string[];
@@ -557,7 +649,7 @@ describe('generation and deck tools', () => {
       description: SLIDE_DESIGN_DESCRIPTION,
     });
     const design = schema.properties.design.description ?? '';
-    expect(design).toMatch(/^Slide pages only/);
+    expect(design).toContain('course-wide visual style the agent fixed, restated per page');
     for (const part of ['at a glance', 'visual style', 'palette', 'layout', 'proportions']) {
       expect(design).toContain(part);
     }
@@ -622,31 +714,89 @@ describe('generation and deck tools', () => {
     expect(users[0]).not.toContain('Design Brief');
   });
 
-  it('rejects design on non-slide pages without writing anything', async () => {
+  it('rejects design on quiz and pbl pages without writing anything', async () => {
     const current = state(document([]));
     const aiCall = vi.fn();
+    const generate = find(buildGenerationTools(deps(current.store, { aiCall })), 'generate_scene');
+    for (const type of ['quiz', 'pbl'] as const) {
+      const response = await generate.execute('call', {
+        stageId: 'stage-test',
+        order: 1,
+        title: 'Check',
+        type,
+        brief: 'Check understanding',
+        design: 'Two columns',
+      } as never);
+      expect(response).toMatchObject({
+        isError: true,
+        details: { error: 'design-requires-slide-or-interactive' },
+      });
+      expect(aiCall).not.toHaveBeenCalled();
+      expect(current.get()?.scenes).toHaveLength(0);
+    }
+  });
+
+  it('threads design into the content prompt for interactive pages', async () => {
+    const current = state(document([]));
+    const users: string[] = [];
+    let calls = 0;
+    const aiCall = vi.fn(async (_system: string, user: string) => {
+      calls += 1;
+      users.push(user);
+      return calls === 1
+        ? '<!DOCTYPE html><html><head></head><body><div>Simulation</div></body></html>'
+        : '[]';
+    });
     const generate = find(buildGenerationTools(deps(current.store, { aiCall })), 'generate_scene');
     const response = await generate.execute('call', {
       stageId: 'stage-test',
       order: 1,
-      title: 'Check',
-      type: 'quiz',
-      brief: 'Check understanding',
-      design: 'Two columns',
+      title: 'Simulation',
+      type: 'interactive',
+      widgetType: 'simulation',
+      brief: 'Interactive simulation',
+      design: 'Dark charcoal background #121212 with emerald accent #10b981',
     } as never);
-    expect(response).toMatchObject({ isError: true, details: { error: 'design-requires-slide' } });
-    expect(aiCall).not.toHaveBeenCalled();
-    expect(current.get()?.scenes).toHaveLength(0);
+    expect(response).not.toMatchObject({ isError: true });
+    expect(users[0]).toContain('## Course Visual Style');
+    expect(users[0]).toContain('Dark charcoal background #121212 with emerald accent #10b981');
+    expect(users[0]).toContain(
+      'Follow this style for page background, panels, text and accent colours:',
+    );
+  });
+
+  it('generates an interactive page without the visual style section when no design is given', async () => {
+    const current = state(document([]));
+    const users: string[] = [];
+    let calls = 0;
+    const aiCall = vi.fn(async (_system: string, user: string) => {
+      calls += 1;
+      users.push(user);
+      return calls === 1
+        ? '<!DOCTYPE html><html><head></head><body><div>Simulation</div></body></html>'
+        : '[]';
+    });
+    const generate = find(buildGenerationTools(deps(current.store, { aiCall })), 'generate_scene');
+    await generate.execute('call', {
+      stageId: 'stage-test',
+      order: 1,
+      title: 'Simulation',
+      type: 'interactive',
+      widgetType: 'simulation',
+      brief: 'Interactive simulation',
+    } as never);
+    expect(users[0]).toBeDefined();
+    expect(users[0]).not.toContain('Course Visual Style');
   });
 
   it('tells the agent to keep one course-wide design style across slide designs', () => {
     const guidance = DSL_TOOLS_PROMPT;
-    expect(guidance).toContain('pass design (how the page looks)');
+    expect(guidance).toContain('It holds how the page looks: the course style restated in full');
     expect(guidance).toContain('settle one design style for the whole course');
     for (const part of ['palette', 'type scale', 'title placement', 'layout grammar']) {
       expect(guidance).toContain(part);
     }
-    expect(guidance).toContain('restate that same style in every slide design');
+    expect(guidance).toContain('keep that same style on every slide');
     expect(guidance).toContain('keep its established style');
   });
 
@@ -791,13 +941,29 @@ describe('generation and deck tools', () => {
   });
 
   it('makes duplicate_scene idempotent for a replayed call id', async () => {
-    const current = state(document([slide('source', 1)]));
+    const source = slide('source', 1);
+    if (source.content.type !== 'slide') throw Error();
+    const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
+    const frame = { ...createDefaultTextElement('x'), height: 182 };
+    source.content.canvas.elements = [
+      {
+        ...frame,
+        autoHeight: true,
+        textOverflow: { key: 'v1:' + 'a'.repeat(64), left: 0, right: 0, top: 0, bottom: 0 },
+      },
+    ];
+    const current = state(document([source]));
     const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');
     const params = { stageId: 'stage-test', templateSceneId: 'source', targetOrder: 2 };
     await duplicate.execute('same-call', params as never);
     const replay = await duplicate.execute('same-call', params as never);
     expect(current.get()?.scenes).toHaveLength(2);
     expect(replay.details).toMatchObject({ replay: true });
+    expect(current.get()?.scenes[1]?.content).toMatchObject({ canvas: { elements: [frame] } });
+    const copy = current.get()?.scenes[1]?.content;
+    if (copy?.type !== 'slide') throw Error();
+    expect(copy.canvas.elements).toEqual([frame]);
+    expect(current.get()?.scenes[0]?.content).toEqual(source.content);
   });
 
   it('renumbers scenes and outline entries together for reorder and delete', async () => {
@@ -852,6 +1018,84 @@ describe('generation and deck tools', () => {
     for (const name of ['list_scenes', 'read_stage', 'grep_stage']) {
       expect(find(tools, name)).not.toHaveProperty('executionMode');
     }
+  });
+
+  it('does not restore older page content when generate_tts writes narration after a concurrent edit', async () => {
+    const page = slide('a', 1, 'Intro');
+    page.actions = [{ id: 'speech-1', type: 'speech', text: 'Hello there' }];
+    page.content = {
+      type: 'slide',
+      canvas: {
+        ...(page.content as SlideContent).canvas,
+        elements: [{ id: 'el-1', type: 'text', content: 'original body' }],
+      },
+    } as Scene['content'];
+    const current = state(document([page]));
+    const synthesizeTts = vi.fn(async (input: { scene: Scene }) => {
+      const live = current.get()!;
+      const previous = live.scenes[0]!;
+      live.scenes = [
+        {
+          ...previous,
+          title: 'User title',
+          content: {
+            ...previous.content,
+            canvas: {
+              ...(previous.content as SlideContent).canvas,
+              elements: [{ id: 'el-1', type: 'text', content: 'user body' }],
+            },
+          },
+        } as Scene,
+      ];
+      const speech = input.scene.actions?.[0] as { audioId?: string; audioUrl?: string };
+      speech.audioId = '/api/classroom-media/stage-test/media/tts-new.mp3';
+      speech.audioUrl = speech.audioId;
+      return { available: true, changed: true, generated: 1, skipped: 0, failed: [] };
+    });
+    const tools = buildDslCourseToolset(deps(current.store, { synthesizeTts }));
+    await find(tools, 'generate_tts').execute('tts', {
+      stageId: 'stage-test',
+      order: 1,
+    } as never);
+
+    const persisted = current.get()!.scenes[0]!;
+    expect(persisted.title).toBe('User title');
+    expect((persisted.content as SlideContent).canvas.elements[0]).toMatchObject({
+      content: 'user body',
+    });
+    expect(persisted.actions?.[0]).toMatchObject({
+      id: 'speech-1',
+      text: 'Hello there',
+      audioId: '/api/classroom-media/stage-test/media/tts-new.mp3',
+    });
+  });
+
+  it('includes the target stageId with persisted sceneActions on generate_tts success', async () => {
+    const page = slide('scene-p1', 1, 'Intro');
+    page.actions = [{ id: 'speech-1', type: 'speech', text: 'Hello there' }];
+    const current = state(document([page]));
+    const synthesizeTts = vi.fn(async (input: { scene: Scene }) => {
+      const speech = input.scene.actions?.[0] as { audioId?: string; audioUrl?: string };
+      speech.audioId = 'tts-new';
+      speech.audioUrl = '/api/classroom-media/stage-test/audio/tts-new.mp3';
+      return { available: true, changed: true, generated: 1, skipped: 0, failed: [] };
+    });
+    const response = await find(
+      buildDslCourseToolset(deps(current.store, { synthesizeTts })),
+      'generate_tts',
+    ).execute('tts', { stageId: 'stage-test', order: 1 } as never);
+
+    expect(response.details).toMatchObject({
+      stageId: 'stage-test',
+      sceneId: 'scene-p1',
+    });
+    expect((response.details as { sceneActions?: unknown }).sceneActions).toEqual([
+      expect.objectContaining({
+        id: 'speech-1',
+        text: 'Hello there',
+        audioId: 'tts-new',
+      }),
+    ]);
   });
 
   it('names the narration voice and the kept lines in the generate_tts result', async () => {

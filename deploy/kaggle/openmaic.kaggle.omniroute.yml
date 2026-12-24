@@ -1,0 +1,90 @@
+# openmaic.yml for APP_MODE on the Kaggle kernel, OmniRoute edition.
+#
+# The standalone Next.js app, OmniRoute and every GPU service run in the SAME
+# kernel, so every endpoint is a loopback port: no Cloudflare Access header and
+# no loopback proxy (that is only needed when the app lives on Colab, see
+# deploy/colab/openmaic.colab.yml).
+#
+# Secrets are referenced with ${VAR}; keep them in .env.local (KELASKA_ENV_B64).
+# kelaska-gpu.py injects OMNIROUTE_API_KEY from the Kaggle Secret
+# KELASKA_OMNIROUTE_API_KEY, and only selects this manifest when that key is
+# present: ${VAR} interpolation is fatal at boot, so a missing key must never
+# reach this file. Without OmniRoute (or without its key) the kernel writes
+# openmaic.kaggle.yml (llm.riau.ai) or openmaic.kaggle.google.yml instead.
+#
+# OmniRoute (npm package `omniroute`) is installed once into the private model
+# dataset, never at boot: deploy/scripts/package-omniroute.sh builds
+# <model-dataset>/omniroute and the kernel copies it into /kaggle/temp. Its
+# proxy is published on https://omniroute.riau.ai, a second public hostname on
+# the api. tunnel (no dedicated connector and no Cloudflare Access in front).
+#
+# The VoxCPM python-api adapter appends /tts/upload to its baseUrl, hence the
+# bare http://127.0.0.1:8001 here.
+
+providers:
+  omniroute:
+    preset: openai-compatible
+    baseUrl: http://127.0.0.1:20128/v1
+    apiKey: ${OMNIROUTE_API_KEY}
+    # The stable virtual ids (auto/*). OmniRoute also lists every model of the
+    # providers connected in its dashboard, but that catalogue depends on the
+    # operator's connections, so only these ids are shipped here. A deployment
+    # is authorized only for the models its provider block names
+    # (lib/server/model-config/model-authorization.ts); add a connected id here
+    # (and in deploy/spa/lib/api-key.ts) when it should be selectable.
+    models:
+      - auto
+      - auto/chaos
+      - auto/cheap
+      - auto/coding
+      - auto/fast
+      - auto/lkgp
+      - auto/offline
+      - auto/smart
+      - auto/subscription
+      - auto/thrifty
+
+  google:
+    preset: google
+    apiKey: ${GOOGLE_API_KEY}
+    models:
+      - gemini-3.5-flash-lite
+      - gemini-3.1-flash-lite
+
+  comfyui:
+    preset: comfyui-image
+    baseUrl: http://127.0.0.1:8188
+
+  funasr:
+    preset: funasr-asr
+    baseUrl: http://127.0.0.1:8000/v1
+
+  voxcpm:
+    preset: voxcpm-tts
+    baseUrl: http://127.0.0.1:8001
+    options:
+      backend: python-api
+
+  ollama:
+    preset: ollama
+    baseUrl: http://127.0.0.1:11434/v1
+    models:
+      - llama3.2:3b
+
+slots:
+  # `auto` lets OmniRoute pick a healthy connected provider (and fail over
+  # inside the gateway) instead of pinning one upstream vendor. Gemini stays
+  # the retry target for an OmniRoute outage or a box with no eligible route.
+  llm:
+    model: omniroute:auto
+    fallback: google:gemini-3.5-flash-lite
+  agent:
+    model: omniroute:auto
+    fallback: google:gemini-3.5-flash-lite
+  agent.title: ollama:llama3.2:3b
+  asr: funasr
+  tts: voxcpm
+  image: comfyui
+  classroom:
+    model: omniroute:auto
+    fallback: google:gemini-3.5-flash-lite

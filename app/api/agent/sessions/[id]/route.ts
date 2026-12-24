@@ -6,7 +6,10 @@ import { NextResponse } from 'next/server';
 import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
 import { apiError } from '@/lib/server/api-response';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
+import { sessionQueueWait } from '@/lib/server/agent-runtime/queue-signal';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { isOwnerRetiredError, ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
+import { renameSession, SessionNotFoundError } from '@/lib/server/sessions/commands';
 import { normalizeSessionTitleOverride } from '@/lib/workbench/session-title';
 
 export const runtime = 'nodejs';
@@ -25,7 +28,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!meta || meta.ownerId !== ownerId) {
       return new Response('Not found', { status: 404, headers: responseHeaders });
     }
-    return NextResponse.json(meta, { headers: responseHeaders });
+    // The queue-wait word rides on the session resource: a preview waiting on
+    // this session re-reads the cluster's capacity with the status it already
+    // polls, with no separate probe endpoint to hit (see sessionQueueWait).
+    const queueWait = await sessionQueueWait(store);
+    return NextResponse.json({ ...meta, queueWait }, { headers: responseHeaders });
   });
 }
 
@@ -54,11 +61,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return new Response('Not found', { status: 404 });
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
     if (isPBLRoleSession(id))
       return new Response('Not found', { status: 404, headers: responseHeaders });
-    const store = await getAgentSessionStore();
 
     let body: { title?: unknown } | null;
     try {
@@ -78,11 +84,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       responseHeaders.forEach((value, name) => response.headers.append(name, value));
       return response;
     }
-    const title = normalizeSessionTitleOverride(body.title);
-    const meta = await store.setManualSessionTitle(id, ownerId, title);
-    if (!meta) {
-      return new Response('Not found', { status: 404, headers: responseHeaders });
+    try {
+      const title = await renameSession(principal, id, normalizeSessionTitleOverride(body.title));
+      return NextResponse.json({ title }, { headers: responseHeaders });
+    } catch (error) {
+      // The sessions of a retired identity moved with the claim: it has none.
+      if (error instanceof SessionNotFoundError || isOwnerRetiredError(error)) {
+        return new Response('Not found', { status: 404, headers: responseHeaders });
+      }
+      const claimed = ownerWriteErrorResponse(error, responseHeaders);
+      if (claimed) return claimed;
+      throw error;
     }
-    return NextResponse.json({ title: meta.title ?? null }, { headers: responseHeaders });
   });
 }

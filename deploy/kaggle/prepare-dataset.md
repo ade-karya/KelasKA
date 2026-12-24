@@ -10,6 +10,12 @@ only into the kernel and linked into the writable model directory by
 
 ```
 kelaska-gpu-models/
+├── app/                                        (prebuilt standalone Next.js app)
+├── app.bin                                     (single-file alternative to app/, see below)
+├── omniroute/                                  (prebuilt OmniRoute gateway, see below)
+├── omniroute.bin                               (single-file alternative to omniroute/)
+├── omniroute-data/                             (optional preconfigured OmniRoute SQLite)
+│   └── storage.sqlite
 ├── comfyui/
 │   └── models/
 │       └── checkpoints/
@@ -30,7 +36,11 @@ kelaska-gpu-models/
 
 The container paths are read-only. `gpu-services.sh` only **links** files that
 already exist there; anything missing is still downloaded into
-`/kaggle/temp/gpu-models`, so a partial dataset degrades gracefully.
+`/kaggle/temp/gpu-models`, so a partial dataset degrades gracefully. The kernel
+detects a mount by any of `comfyui/`, `ollama/`, `omniroute/`, `omniroute-data/`
+or `app/` (weights take precedence), so publishing only `omniroute/` into the
+small `kelaska-gpu-models` dataset is enough to start the gateway before the
+weights are uploaded.
 
 ## Building it once on a machine with a GPU
 
@@ -51,6 +61,61 @@ cp -a "$GPU_DIR/ollama/." "$STAGE/ollama/"
 Without an existing GPU host, let one Kaggle run populate `/kaggle/temp/gpu-models`
 (the Worker's first start), then copy that directory into a new dataset version.
 Subsequent starts are fast.
+
+## Prebuilt app (APP_MODE)
+
+Consumed by the deploy/kaggle branch kernel (the Colab branch kernel is
+GPU-only and does not mount the app). `app/` is the prebuilt standalone
+Next.js app from
+`deploy/scripts/package-kaggle-app.sh`. Upload
+**one** form, not both: with `--dir-mode zip` the directory becomes `app.zip`,
+and Kaggle's dataset processor unpacks archives by extension and drops a
+version that expands to many files (observed 2026-12-10: a 191 MB `app.zip`
+of 13.7k files was accepted — "Dataset version is being created" — but `app/`
+never appeared in `kaggle datasets files` while the status stayed `ready`).
+Ship `app.bin` instead, the same single-file form as `omniroute.bin`:
+
+```bash
+bash deploy/scripts/package-kaggle-app.sh --out "$STAGE/app" --archive "$STAGE/app.bin"
+# then remove "$STAGE/app" from the staging folder before uploading
+```
+
+`app.bin` is a gzipped tar with the tree contents at its root; the kernel
+detects the compression by magic, extracts it into a staging dir, verifies
+`server.js`, and only then swaps it into place. Keep the uncompressed
+directory out of the staging folder once the archive exists.
+
+## OmniRoute gateway
+
+`omniroute/` is the prebuilt npm package tree (plus the Node runtime that built
+its native better-sqlite3 module). Build it once on a Linux x64 host; a cold
+Kaggle kernel only copies it, so no `npm install` happens at boot:
+
+```bash
+bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" \
+  --archive "$STAGE/omniroute.bin"
+# or embed the configured provider connections and API keys in it:
+bash deploy/scripts/package-omniroute.sh --out "$STAGE/omniroute" \
+  --data ~/.omniroute --archive "$STAGE/omniroute.bin"
+```
+
+Upload **one** form, not both. Kaggle's dataset processor unpacks archives by
+extension and drops a version whose archive expands to the ~150k-file
+`node_modules` tree (observed 2026-12-01: the directory, its auto-zip and a
+plain `omniroute.tar.gz` all failed; the identical tar.gz bytes named
+`omniroute.bin` stayed `Ready`). `omniroute.bin` is a gzipped tar with the tree
+contents at its root; the kernel detects the compression by magic and extracts
+it into `/kaggle/temp/omniroute`. Keep the uncompressed directory out of the
+staging folder once the archive exists.
+
+The version is pinned in `deploy/omniroute.version` (currently the latest
+stable release). Stop OmniRoute before copying `~/.omniroute` so SQLite
+checkpoints the WAL; the kernel warns when the packaged version differs from the
+pin. A data dir left outside the artifact goes in `omniroute-data/` (the kernel
+looks for `storage.sqlite` there). Create the API keys in that data dir with the
+same `API_KEY_SECRET` as the Kaggle Secret `KELASKA_OMNIROUTE_API_KEY_SECRET`, or
+they are rejected; its `.env` also carries `STORAGE_ENCRYPTION_KEY`, which
+decrypts the connected provider credentials, so keep the dataset private.
 
 ## Publishing
 
@@ -73,7 +138,8 @@ The dataset slug must match the Worker's `KAGGLE_DATASET` variable
 ## Size and quota notes
 
 - Kaggle private datasets have a size limit; check the current limit before
-  adding more checkpoints. SDXL alone is ~6.9 GB and VoxCPM2 a few GB.
+  adding more checkpoints. SDXL alone is ~6.9 GB and VoxCPM2 a few GB, and the
+  prebuilt OmniRoute tree is ~3 GB (its embedded `node` runtime included).
 - Do not copy the `.venv*`, ComfyUI source tree, logs or PID files into the
   dataset — those are installed or created on every run by the kernel.
 - Keep `hf/` and `modelscope/` caches in the dataset even if a model appears

@@ -1,5 +1,7 @@
 'use client';
 
+import type { ChatInputAttribution } from '@/lib/types/chat';
+
 import { DockResizeHandle, useDockBox } from '@/components/classroom/dock-box';
 import { dockBubbleVars } from '@/lib/edit/dock-height';
 import {
@@ -10,6 +12,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Mic,
@@ -65,6 +68,7 @@ interface RoundtableProps {
   readonly onMobileBack?: () => void;
   readonly mobile?: boolean;
   readonly mobileComposerHost?: HTMLElement | null;
+  readonly mobileQuickReplyHost?: HTMLElement | null;
   /** Mobile classroom tabs, rendered between the playback toolbar and the roundtable. */
   readonly onRevealSpeech?: ChatAreaRef['revealSpeech'];
   readonly onQuestionFocus?: () => void;
@@ -96,7 +100,8 @@ interface RoundtableProps {
   readonly softCloseDeadline?: number;
   readonly isTopicPending?: boolean;
   readonly canSendMessage?: () => boolean;
-  readonly onMessageSend?: (message: string) => void;
+  readonly onMessageSend?: (message: string, attribution?: ChatInputAttribution) => void;
+  readonly transcriptionFields?: Readonly<Record<string, string>>;
   readonly onDiscussionStart?: (request: DiscussionAction) => void;
   readonly onDiscussionSkip?: () => void;
   readonly onStopDiscussion?: () => void;
@@ -155,6 +160,7 @@ export function Roundtable({
   onMobileBack,
   mobile = false,
   mobileComposerHost,
+  mobileQuickReplyHost,
   mobileNav,
   onQuestionFocus,
   onRevealSpeech,
@@ -184,6 +190,7 @@ export function Roundtable({
   softCloseDeadline,
   isTopicPending,
   onMessageSend,
+  transcriptionFields,
   canSendMessage,
   onDiscussionStart,
   onDiscussionSkip,
@@ -399,16 +406,28 @@ export function Roundtable({
   const teacherName = teacherParticipant?.name || t('roundtable.teacher');
   const userAvatar = userParticipant?.avatar || DEFAULT_USER_AVATAR;
 
+  const transcriptionCalls = useRef<string[]>([]);
+  const hasSpeechInput = useRef(false);
+  useEffect(() => {
+    if (!inputValue.trim()) {
+      transcriptionCalls.current = [];
+      hasSpeechInput.current = false;
+    }
+  }, [inputValue]);
+
   // Audio recording
   const { isStarting, isRecording, isProcessing, startRecording, stopRecording, cancelRecording } =
     useAudioRecorder({
-      onTranscription: (text) => {
+      transcriptionFields,
+      onTranscription: (text, attribution) => {
         if (!text.trim()) {
           toast.info(t('roundtable.noSpeechDetected'));
           setIsVoiceOpen(false);
           return;
         }
         if (mobile) {
+          hasSpeechInput.current = true;
+          if (attribution?.callId) transcriptionCalls.current.push(attribution.callId);
           const transcript = text.trim();
           setInputValue((draft) => {
             const separator = draft && !/\s$/.test(draft) ? ' ' : '';
@@ -422,6 +441,9 @@ export function Roundtable({
           setIsVoiceOpen(false);
           return;
         }
+        hasSpeechInput.current = true;
+        // Desktop replaces the draft; only mobile appends successive transcripts.
+        transcriptionCalls.current = attribution?.callId ? [attribution.callId] : [];
         if (canSendMessage?.() === false) {
           setInputValue(text);
           setIsInputOpen(true);
@@ -429,7 +451,14 @@ export function Roundtable({
           return;
         }
         showLocalUserMessage(text);
-        onMessageSend?.(text);
+        onMessageSend?.(text, {
+          inputSource: 'speech',
+          ...(transcriptionCalls.current.length
+            ? { transcriptionCallIds: [...transcriptionCalls.current] }
+            : {}),
+        });
+        transcriptionCalls.current = [];
+        hasSpeechInput.current = false;
         setIsSendCooldown(true);
         isSendCooldownRef.current = true;
         setIsVoiceOpen(false);
@@ -444,7 +473,16 @@ export function Roundtable({
     if (!inputValue.trim() || isSendCooldown || canSendMessage?.() === false) return;
 
     showLocalUserMessage(inputValue);
-    onMessageSend?.(inputValue);
+    if (hasSpeechInput.current)
+      onMessageSend?.(inputValue, {
+        inputSource: 'speech',
+        ...(transcriptionCalls.current.length
+          ? { transcriptionCallIds: [...transcriptionCalls.current] }
+          : {}),
+      });
+    else onMessageSend?.(inputValue);
+    transcriptionCalls.current = [];
+    hasSpeechInput.current = false;
     setIsSendCooldown(true);
     isSendCooldownRef.current = true;
     setInputValue('');
@@ -1273,13 +1311,17 @@ export function Roundtable({
         onToggleFocus={() => onToggleMobileFocus?.()}
         onOpenChat={onToggleChat}
         quickReplies={
-          showSuggestedReplies ? (
-            <QuickReplyOptions
-              labels={quickReplyLabels}
-              disabled={isSendCooldown}
-              onPick={handleQuickReply}
-            />
-          ) : null
+          showSuggestedReplies && mobileQuickReplyHost
+            ? createPortal(
+                <QuickReplyOptions
+                  labels={quickReplyLabels}
+                  disabled={isSendCooldown}
+                  onPick={handleQuickReply}
+                  full
+                />,
+                mobileQuickReplyHost,
+              )
+            : null
         }
         referencePill={referencePill}
         participantDescription={(id) => getAgentConfig(id)?.persona}

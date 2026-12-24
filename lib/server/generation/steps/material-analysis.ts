@@ -211,8 +211,12 @@ export async function analyzeMaterial(
       fileName,
       fileSize,
       mimeType,
-      // The caller's signal stops the extractor's requests and commands.
-      config: ctx.signal ? { ...extractorConfig, signal: ctx.signal } : extractorConfig,
+      config: {
+        ...extractorConfig,
+        // The caller's signal stops the extractor's requests and commands.
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+        ...(ctx.onWaiting ? { onWaiting: ctx.onWaiting } : {}),
+      },
     });
     const result = documentArtifactToParsedPdfContent(artifact);
 
@@ -296,7 +300,7 @@ export async function analyzeMaterial(
               : requestConfig.accessKeySecret || undefined,
             // Env fallback is a last resort for a managed provider whose creds
             // weren't resolved above (defensive; resolver already covers env+YAML).
-            allowEnvFallback: mediaManaged,
+            allowEnvFallback: false,
           },
     });
     trace.resolvedProviderId = mediaArtifact.metadata.providerId || requestConfig.providerId || '';
@@ -459,7 +463,7 @@ export async function analyzeMaterial(
       : requestConfig.accessKeySecret || undefined,
     // Env fallback is a last resort for a managed provider (defensive; the
     // resolver already covers env+YAML).
-    allowEnvFallback: managed,
+    allowEnvFallback: false,
     managed,
   };
 

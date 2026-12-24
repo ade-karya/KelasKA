@@ -13,18 +13,17 @@ script kernel and starts it when a generation asks for a GPU. The kernel:
      it or the box has been idle, so the weekly GPU quota is not burned by a
      warm tunnel with no traffic.
 
-With KELASKA_APP_MODE=1 the kernel also runs the prebuilt standalone Next.js
-app (deployed from the model dataset) behind a second tunnel, so the browser's
-SPA has an API backend while the GPU services are on the same 2x T4 box.
+This Colab-branch kernel is GPU-only: it never runs the Next.js app and
+never reads the app/general/api tunnel tokens. App sessions (prebuilt app +
+OmniRoute gateway behind the app and general tunnels) run from the
+deploy/kaggle branch kernel (kelaska-vercel-kernel.py, woken by Vercel's
+/api/wake), which owns those three tunnel tokens. This kernel owns only the
+GPU tunnel token. The split is pinned by
+tests/deploy/deploy-omniroute.test.ts.
 
 Required Kaggle Secrets (Secrets -> Add new secret):
   KELASKA_GPU_TUNNEL_TOKEN   token of the named Cloudflare Tunnel for gpu.
   KELASKA_GPU_LEASE_KEY      same value as the Worker's GPU_LEASE_KEY.
-  APP_MODE additionally:
-    KELASKA_APP_TUNNEL_TOKEN  named tunnel for app.kelaska.riau.ai -> :3000
-    KELASKA_ENV_B64           base64 of the production .env.local
-    KELASKA_OPENMAIC_YML_B64  optional; otherwise openmaic.kaggle.yml is used
-    KELASKA_APP_MODE          "1" enables APP_MODE when no env var is set
 
 Optional Kaggle Secrets / environment:
   KELASKA_REPO_URL           default https://github.com/ade-karya/KelasKA.git
@@ -36,7 +35,6 @@ Optional Kaggle Secrets / environment:
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import os
 import shutil
@@ -59,16 +57,17 @@ LEASE_URL = os.environ.get(
 LEASE_SECONDS = int(os.environ.get("KELASKA_GPU_LEASE_SECONDS", "60"))
 MAX_RUNTIME_SECONDS = int(os.environ.get("KELASKA_GPU_MAX_RUNTIME", "42000"))  # 11h40m
 PROXY_PORT = int(os.environ.get("KELASKA_GPU_PROXY_PORT", "8790"))
+# Required secrets share one retry budget: the Kaggle secrets service can be
+# unavailable for the first minutes of a batch session (observed 2026-11-29:
+# one secret recovered after ~2 min, the next stayed down for 10 min).
+SECRET_RETRY_SECONDS = int(os.environ.get("KELASKA_SECRET_RETRY_SECONDS", "1800"))
+SECRET_RETRY_MAX_DELAY = int(os.environ.get("KELASKA_SECRET_RETRY_MAX_DELAY", "60"))
+
+
 def parse_flag(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes"}
 
 
-# With APP_MODE on, the same kernel also runs the standalone Next.js app on
-# :3000 (behind its own tunnel) so the SPA's /api/* calls have a live backend.
-# A Kaggle Secret can enable it too (see main()); env still takes precedence.
-APP_MODE = parse_flag(os.environ.get("KELASKA_APP_MODE", ""))
-APP_PORT = 3000
-APP_DIR = Path(os.environ.get("KELASKA_APP_DIR", "/kaggle/temp/kelaska-app"))
 SERVICES = [
     name.strip()
     for name in os.environ.get("KELASKA_GPU_SERVICES", "comfyui,funasr,voxcpm,ollama").split(",")
@@ -86,28 +85,51 @@ def log(message: str) -> None:
     print(f"[kelaska-gpu] {time.strftime('%H:%M:%S')} {message}", flush=True)
 
 
-def secret(name: str, default: str = "", retries: int = 6) -> str:
+def secret(name: str, default: str = "", retries: int | None = None) -> str:
     value = os.environ.get(name, "")
     if value:
         return value
-    # The secrets service can be briefly unavailable right after a new kernel
-    # starts. Retry a few times before giving up; a transient connection error
-    # must not waste the whole GPU session. Optional flags use retries=0 so an
-    # unset secret does not stall every GPU-only start for ~18 seconds.
-    for attempt in range(retries):
+    # The secrets service can be unavailable right after a new kernel starts
+    # ("Connection error trying to communicate with service"). It killed a real
+    # GPU session on 2026-11-26 after 18 s of retries, a ten-minute window still
+    # lost the 2026-11-29 run (the tunnel token recovered after ~2 min, the
+    # lease key stayed down for another 10 min), so required secrets share one
+    # startup budget instead of each retrying on its own. Give up immediately
+    # when Kaggle says the secret does not exist: that is configuration, not an
+    # outage. Optional flags pass retries=0 for a single attempt so an unset
+    # secret never stalls a GPU-only start.
+    if retries == 0:
+        deadline = time.monotonic()
+    elif retries is None:
+        deadline = time.monotonic() + SECRET_RETRY_SECONDS
+    else:
+        deadline = time.monotonic() + retries * SECRET_RETRY_MAX_DELAY
+    delay = 3
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             from kaggle_secrets import UserSecretsClient  # type: ignore
 
             value = UserSecretsClient().get_secret(name) or default
             if value:
                 return value
+            # The secret resolved to an empty value: retrying cannot help.
+            return default
         except Exception as error:  # local dry run without the Kaggle runtime
-            if attempt == retries - 1:
-                log(f"secret {name} unavailable: {error}")
-            else:
-                log(f"secret {name} attempt {attempt + 1} failed: {error}; retrying")
-        time.sleep(3)
-    return default
+            message = str(error)
+            missing = "No user secrets exist" in message or "does not exist" in message
+            if missing:
+                log(f"secret {name} is not set: {message}")
+                return default
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                log(f"secret {name} unavailable after {attempt} attempts: {message}")
+                return default
+            wait = min(delay, max(1, int(remaining)))
+            log(f"secret {name} attempt {attempt} failed: {message}; retrying in {wait}s")
+            time.sleep(wait)
+            delay = min(delay * 2, SECRET_RETRY_MAX_DELAY)
 
 
 def run(
@@ -140,9 +162,14 @@ def find_dataset_dir() -> Path | None:
     root = Path("/kaggle/input")
     if not root.is_dir():
         return None
-    for candidate in sorted(root.iterdir()):
-        if (candidate / "comfyui").is_dir() or (candidate / "ollama").is_dir():
-            return candidate
+    candidates = sorted(root.iterdir())
+    # Only a mount with model weights counts here: gateway/app-only dataset
+    # mounts belong to the deploy/kaggle branch kernel, which runs the app
+    # sessions this GPU-only kernel does not.
+    for name in ("comfyui", "ollama"):
+        for candidate in candidates:
+            if (candidate / name).is_dir():
+                return candidate
     return None
 
 
@@ -187,85 +214,6 @@ def start_services() -> None:
         log(state.read_text(encoding="utf-8").strip())
 
 
-# ------------------------------------------------------------------ app
-def prepare_app() -> None:
-    """Install the prebuilt standalone app from the dataset into APP_DIR.
-
-    Building Next.js here would cost 10-15 minutes on a Kaggle kernel, so the
-    artifact is produced once by deploy/scripts/package-kaggle-app.sh and
-    mounted as a subfolder of the model dataset.
-    """
-    artifact = Path(os.environ.get("KELASKA_APP_ARTIFACT_DIR", "") or "")
-    if not artifact.is_dir():
-        dataset = find_dataset_dir()
-        candidate = dataset / "app" if dataset else None
-        if candidate and (candidate / "server.js").is_file():
-            artifact = candidate
-    if not (artifact / "server.js").is_file():
-        raise SystemExit(
-            "KELASKA_APP_MODE needs a prebuilt standalone app: "
-            "put server.js in <model-dataset>/app or set KELASKA_APP_ARTIFACT_DIR"
-        )
-
-    log(f"app artifact: {artifact}")
-    if APP_DIR.exists():
-        shutil.rmtree(APP_DIR)
-    shutil.copytree(artifact, APP_DIR)
-
-    env_b64 = secret("KELASKA_ENV_B64")
-    if not env_b64:
-        raise SystemExit("KELASKA_ENV_B64 must be set as a Kaggle Secret in APP_MODE")
-    env_text = base64.b64decode(env_b64).decode("utf-8")
-    # Behind the Worker, the app would otherwise mint sign-in redirects from
-    # its own 0.0.0.0:3000 origin (see AUTH_PUBLIC_URL in deploy/README.md).
-    if "AUTH_PUBLIC_URL=" not in env_text:
-        env_text += "\nAUTH_PUBLIC_URL=https://kelaska.riau.ai\n"
-    (APP_DIR / ".env.local").write_text(env_text, encoding="utf-8")
-
-    yml_b64 = secret("KELASKA_OPENMAIC_YML_B64")
-    if yml_b64:
-        (APP_DIR / "openmaic.yml").write_text(
-            base64.b64decode(yml_b64).decode("utf-8"), encoding="utf-8"
-        )
-    else:
-        shipped = SRC_DIR / "deploy/kaggle/openmaic.kaggle.yml"
-        if shipped.is_file():
-            shutil.copy(shipped, APP_DIR / "openmaic.yml")
-
-
-def start_app() -> None:
-    """Run the standalone server in the same kernel as the GPU services."""
-    bun = APP_DIR / "bun"
-    if bun.is_file():
-        bun.chmod(0o755)
-        command = [str(bun), "server.js"]
-    else:
-        node = shutil.which("node")
-        if not node:
-            raise SystemExit("no bun in the app artifact and no node on PATH")
-        command = [node, "server.js"]
-
-    log("starting standalone app on 127.0.0.1:3000")
-    logfile = (GPU_DIR / "logs" / "app.log").open("ab")
-    child = subprocess.Popen(
-        command,
-        cwd=str(APP_DIR),
-        env=os.environ.copy(),
-        stdout=logfile,
-        stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL,
-    )
-    CHILDREN.append(child)
-    for _ in range(120):
-        if port_open(APP_PORT):
-            log("app is listening on :3000")
-            return
-        if child.poll() is not None:
-            raise SystemExit("app exited during startup; see logs/app.log")
-        time.sleep(1)
-    raise SystemExit("app did not open :3000 in 120 s; see logs/app.log")
-
-
 # ------------------------------------------------------------------ proxy
 def make_proxy_app():
     try:
@@ -285,16 +233,17 @@ def make_proxy_app():
 
     async def health(request):
         services = {name: port_open(port) for name, port in PORTS.items() if name in SERVICES}
-        app_ready = (not APP_MODE) or port_open(APP_PORT)
-        # The Worker flips gpu:status from this response. In APP_MODE it must
-        # also prove the app is up before API traffic is sent to the session.
-        ready = READY and app_ready
+        # The Worker flips gpu:status from this response. GPU-only kernel:
+        # the app/omniroute fields stay null for response-shape compatibility
+        # (app sessions run from the deploy/kaggle branch kernel).
+        ready = READY
         response = {
             "ok": ready,
             "ready": ready,
             "port": PROXY_PORT,
             "services": services,
-            "app": app_ready if APP_MODE else None,
+            "app": None,
+            "omniroute": None,
             "time": int(time.time()),
         }
         return web.json_response(response, status=200 if ready else 503)
@@ -410,7 +359,7 @@ def cleanup(signum=None, frame=None) -> None:
     if CLEANED:
         return
     CLEANED = True
-    log("shutting down GPU services and tunnel")
+    log("shutting down GPU services, OmniRoute and tunnels")
     for child in CHILDREN:
         if child.poll() is None:
             child.send_signal(signal.SIGTERM)
@@ -439,10 +388,7 @@ def request_stop(signum=None, frame=None) -> None:
 
 
 def main() -> None:
-    global APP_MODE, READY
-    if not APP_MODE and parse_flag(secret("KELASKA_APP_MODE", retries=0)):
-        APP_MODE = True
-        log("APP_MODE enabled via Kaggle Secret")
+    global READY
     started_at = time.time()
     (GPU_DIR / "logs").mkdir(parents=True, exist_ok=True)
 
@@ -452,18 +398,11 @@ def main() -> None:
         raise SystemExit(
             "KELASKA_GPU_TUNNEL_TOKEN and KELASKA_GPU_LEASE_KEY must be set as Kaggle Secrets"
         )
-    app_token = secret("KELASKA_APP_TUNNEL_TOKEN") if APP_MODE else ""
-    if APP_MODE and not app_token:
-        raise SystemExit("KELASKA_APP_TUNNEL_TOKEN must be set as a Kaggle Secret in APP_MODE")
-
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
 
     prepare_repo()
     prepare_models()
-    if APP_MODE:
-        prepare_app()
-        start_app()
     start_services()
 
     import threading
@@ -481,8 +420,6 @@ def main() -> None:
     log(f"services ready: {READY}" + (f" (missing: {', '.join(missing)})" if missing else ""))
 
     start_tunnel(tunnel_token, "gpu.kelaska.riau.ai", "cloudflared.log")
-    if APP_MODE:
-        start_tunnel(app_token, "app.kelaska.riau.ai", "cloudflared-app.log")
 
     log(f"entering lease loop ({LEASE_SECONDS}s); lease endpoint {LEASE_URL}")
     while not STOP_REQUESTED:

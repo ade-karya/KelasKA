@@ -3,6 +3,7 @@
 CLAUDE.local.md
 .claude
 .superpowers
+.codegraph/
 
 # dependencies
 /node_modules
@@ -45,9 +46,8 @@ __pycache__/
 /build
 /dist
 
-# generated: synced from packages/@openmaic/importer/dist for runtime URL import
-/public/vendor/maic-importer
 /public/vendor/standalone-player
+/lib/document/local-parser/dist
 
 # misc
 .DS_Store
@@ -121,7 +121,8 @@ render-service/.owner-bound-parent-*/
 /public/code-editor/
 
 # Generated interactive libraries
-/public/vendor/interactive
+/public/vendor/interactive/*
+!/public/vendor/interactive/popbook@1.0.0/
 
 # Local forced-child eval results
 eval/orchestration/results-child-failure/

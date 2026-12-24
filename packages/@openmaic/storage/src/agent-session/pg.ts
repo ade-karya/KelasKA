@@ -17,6 +17,7 @@ import {
   AgentSessionAccessError,
   AgentSessionEntryTreeError,
   AgentSessionLeaseLostError,
+  AgentSessionQuestionClosedError,
   normalizeObservedUrl,
   type AgentSessionEntry,
   type AgentSessionEntryTree,
@@ -31,8 +32,11 @@ import {
   type AgentSessionSkillStore,
   type AgentSessionTitleStore,
   type AgentSessionTransaction,
+  type AgentClusterCapacity,
+  type AgentSessionSummary,
   type AgentSessionUrlSource,
   type AgentSessionUrlStore,
+  type AgentSessionQuestionAnswer,
   type AgentSessionUserMessage,
   type ClaimedAgentSession,
   type ClaimAgentSessionOptions,
@@ -42,7 +46,9 @@ import {
   type NewOwnerSessionEvent,
   type OwnerSessionEventProjection,
   type PersistedAgentSessionEvent,
+  type RunnerWorkerHeartbeat,
   type PersistedOwnerSessionEvent,
+  type PostAgentUserMessageInput,
   type PostAgentUserMessageOptions,
   type PostAgentUserMessageResult,
 } from './types.js';
@@ -56,6 +62,7 @@ export interface AgentSessionTableNames {
   ownerEventCounters: string;
   ownerEvents: string;
   urls: string;
+  workers: string;
 }
 
 export const DEFAULT_AGENT_SESSION_TABLE_NAMES: Readonly<AgentSessionTableNames> = {
@@ -65,6 +72,7 @@ export const DEFAULT_AGENT_SESSION_TABLE_NAMES: Readonly<AgentSessionTableNames>
   ownerEventCounters: 'agent_owner_session_event_counters',
   ownerEvents: 'agent_owner_session_events',
   urls: 'agent_session_urls',
+  workers: 'agent_runner_workers',
 };
 
 const OWNER_EVENT_TYPE_CONSTRAINT_V2 = 'agent_owner_session_events_type_known_v2';
@@ -302,12 +310,13 @@ $agent_session_owner_event_type_validation$;
 `;
 
 /**
- * Version 4: the event seq of the session's unanswered `user_question`, kept
- * on the session row so the owner list can say "waiting for your answer"
- * without reading any event log. Maintained by every event append (see
- * `insertEvent`); this backfill derives it once from the existing logs with the
- * same rule `postUserMessage` uses for an outstanding ask: the newest question
- * that no later non-blank user message follows.
+ * Version 5 (v4 upstream): the event seq of the session's unanswered
+ * `user_question`, kept on the session row so the owner list can say "waiting
+ * for your answer" without reading any event log. Maintained by every event
+ * append (see `insertEvent`); this backfill derives it once from the existing
+ * logs with the same rule `postUserMessage` uses for an outstanding ask: the
+ * newest question that no later non-blank user message follows.
+ * (The fork spent v4 on `driver_model`.)
  */
 const AGENT_SESSION_PG_OPEN_QUESTION_V5 = `
 ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS open_question_seq INTEGER;
@@ -328,6 +337,58 @@ FROM (
   GROUP BY question.session_id
 ) pending
 WHERE s.id = pending.session_id AND s.open_question_seq IS NULL;
+`;
+
+/**
+ * Version 6 (v5 upstream): one row per runner replica, the capacity word its
+ * heartbeat refreshes (cap, busy slots, draining, when it last spoke). The
+ * claim loop is cluster-wide — `claimNextSession` scans this shared store — so
+ * the queue-wait signal a session's owner sees has to sum every live,
+ * non-draining replica's slots, not one instance's cap. A replica that stops
+ * speaking stops counting: its sessions are claimable again exactly as an
+ * expired lease is, so no row is trusted past the lease TTL. A clean shutdown
+ * deletes its row and owes no TTL wait.
+ * (The fork already records `open_question_seq` as v5.)
+ */
+const AGENT_SESSION_PG_RUNNER_WORKERS_V6 = `
+CREATE TABLE IF NOT EXISTS agent_runner_workers (
+  worker_id      TEXT PRIMARY KEY,
+  max_concurrent INTEGER NOT NULL,
+  active_count   INTEGER NOT NULL DEFAULT 0,
+  draining       BOOLEAN NOT NULL DEFAULT FALSE,
+  heartbeat_at   BIGINT NOT NULL,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT agent_runner_workers_counts_nonnegative
+    CHECK (max_concurrent >= 0 AND active_count >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS agent_runner_workers_live_idx
+  ON agent_runner_workers (heartbeat_at) WHERE NOT draining;
+`;
+
+/**
+ * Version 6: what a list of sessions is ordered by and followed with.
+ *
+ * `activity_at` is when the conversation last moved: a user message, or a run
+ * queued, started, stopped or settled. Unlike `updated_at` it ignores lease
+ * heartbeats, so it can be paged by. Existing rows take `updated_at`, the
+ * closest record they have; the default covers inserts by older releases.
+ *
+ * `summary_seq` is the seq of the session's newest `session_updated` event. It
+ * stays 0 until the first summary change recorded after this migration.
+ */
+const AGENT_SESSION_PG_SUMMARY_V6 = `
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS summary_seq INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS activity_at TIMESTAMPTZ;
+
+UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL;
+
+ALTER TABLE agent_sessions
+  ALTER COLUMN activity_at SET DEFAULT now(),
+  ALTER COLUMN activity_at SET NOT NULL;
 `;
 
 /**
@@ -363,6 +424,18 @@ export const AGENT_SESSION_PG_MIGRATIONS: SchemaMigrationSet = {
       version: 5,
       name: 'open_question_seq',
       up: AGENT_SESSION_PG_OPEN_QUESTION_V5,
+      transaction: true,
+    },
+    {
+      version: 6,
+      name: 'runner_workers',
+      up: AGENT_SESSION_PG_RUNNER_WORKERS_V6,
+      transaction: true,
+    },
+    {
+      version: 7,
+      name: 'summary_seq_and_activity_at',
+      up: AGENT_SESSION_PG_SUMMARY_V6,
       transaction: true,
     },
   ],
@@ -402,6 +475,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
   const c = quoteIdentifier(names.ownerEventCounters);
   const o = quoteIdentifier(names.ownerEvents);
   const u = quoteIdentifier(names.urls);
+  const w = quoteIdentifier(names.workers);
   // Index names derive from the table-name substitution verbatim: the template
   // index names (`agent_sessions_status_live_idx`, ...) are re-keyed by the
   // same replaceAll that re-keys their tables, so no separate prefix rewriting
@@ -411,6 +485,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
     .replaceAll(OWNER_EVENT_TYPE_CONSTRAINT_V2, OWNER_EVENT_TYPE_CONSTRAINT_V2_SENTINEL)
     .replaceAll('agent_owner_session_event_counters', names.ownerEventCounters)
     .replaceAll('agent_owner_session_events', names.ownerEvents)
+    .replaceAll('agent_runner_workers', names.workers)
     .replaceAll('agent_session_entries', names.entries)
     .replaceAll('agent_session_events', names.events)
     .replaceAll('agent_session_urls', names.urls)
@@ -436,6 +511,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
       `CREATE TABLE IF NOT EXISTS ${o}`,
     )
     .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.urls}`, `CREATE TABLE IF NOT EXISTS ${u}`)
+    .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.workers}`, `CREATE TABLE IF NOT EXISTS ${w}`)
     .replaceAll(OWNER_EVENT_TYPE_CONSTRAINT_V2_SENTINEL, OWNER_EVENT_TYPE_CONSTRAINT_V2)
     .replaceAll(TITLE_STATE_CONSTRAINT_SENTINEL, TITLE_STATE_CONSTRAINT);
 }
@@ -587,6 +663,35 @@ function decodedObject(value: unknown): Record<string, unknown> {
   return decoded && typeof decoded === 'object' ? (decoded as Record<string, unknown>) : {};
 }
 
+const QUESTION_ANSWER_SOURCES: ReadonlySet<string> = new Set([
+  'option',
+  'free_text',
+  'auto_confirm',
+]);
+
+/**
+ * A user message's `ask_user` answer provenance in its stored shape, or
+ * undefined when the value is not one. Used on write, so only the known
+ * fields reach the log, and on read, so a hand-edited row cannot surface a
+ * malformed value.
+ */
+function questionAnswerOf(value: unknown): AgentSessionQuestionAnswer | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { questionSeq, source, optionIds } = value as Record<string, unknown>;
+  if (typeof questionSeq !== 'number' || !Number.isSafeInteger(questionSeq) || questionSeq < 1) {
+    return undefined;
+  }
+  if (typeof source !== 'string' || !QUESTION_ANSWER_SOURCES.has(source)) return undefined;
+  const ids = Array.isArray(optionIds)
+    ? optionIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : [];
+  return {
+    questionSeq,
+    source: source as AgentSessionQuestionAnswer['source'],
+    ...(ids.length ? { optionIds: ids } : {}),
+  };
+}
+
 let savepointSerial = 0;
 
 export class PgAgentSessionStore
@@ -613,6 +718,7 @@ export class PgAgentSessionStore
   private readonly sessionEventHook?: AgentSessionHooks['onSessionEventAppended'];
   private readonly ownerEventHook?: AgentSessionHooks['onOwnerEventAppended'];
   private readonly cancelHook?: AgentSessionHooks['onCancelRequested'];
+  private readonly recordsSummary: NonNullable<AgentSessionHooks['recordsSessionSummary']>;
 
   constructor(queryable: Queryable, options: PgAgentSessionStoreOptions) {
     if (typeof options?.withTransaction !== 'function') {
@@ -637,6 +743,7 @@ export class PgAgentSessionStore
     this.sessionEventHook = options.onSessionEventAppended;
     this.ownerEventHook = options.onOwnerEventAppended;
     this.cancelHook = options.onCancelRequested;
+    this.recordsSummary = options.recordsSessionSummary ?? (() => false);
   }
 
   private table(name: keyof AgentSessionTableNames): string {
@@ -703,6 +810,7 @@ export class PgAgentSessionStore
         },
         tx,
       );
+      await this.recordSummary(tx, id);
       return meta;
     });
   }
@@ -741,6 +849,7 @@ export class PgAgentSessionStore
         { type: 'session_title', sessionId, title: meta.title ?? null, ts: meta.updatedAt },
         tx,
       );
+      await this.recordSummary(tx, sessionId);
       return meta;
     });
   }
@@ -773,19 +882,28 @@ export class PgAgentSessionStore
     });
   }
 
-  async claimAutomaticSessionTitle(sessionId: string, ownerId: string): Promise<string | null> {
+  async claimAutomaticSessionTitle(
+    sessionId: string,
+    ownerId: string,
+    options: { resume?: boolean } = {},
+  ): Promise<string | null> {
     return this.transaction(async (tx) => {
       const locked = await tx.query<{
         prompt: string;
         existing_course: boolean;
+        title: string | null;
         title_state: string;
       }>(
-        `SELECT prompt, existing_course, title_state FROM ${this.table('sessions')}
+        `SELECT prompt, existing_course, title, title_state FROM ${this.table('sessions')}
          WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL FOR UPDATE`,
         [sessionId, ownerId],
       );
       const session = locked.rows[0];
-      if (!session || session.title_state !== 'pending') return null;
+      // A blank title is still the reservation: any rename, clear or commit
+      // since then replaced it.
+      const resumed =
+        options.resume === true && session?.title_state === 'automatic' && session.title === '';
+      if (!session || (session.title_state !== 'pending' && !resumed)) return null;
 
       let text = session.prompt;
       if (session.existing_course) {
@@ -799,6 +917,7 @@ export class PgAgentSessionStore
         text = firstMessage.rows[0]?.text ?? '';
       }
       if (text.trim() === '') return null;
+      if (resumed) return text;
 
       const claimed = await tx.query<{ id: string }>(
         `UPDATE ${this.table('sessions')} SET title_state = 'automatic'
@@ -834,6 +953,7 @@ export class PgAgentSessionStore
         { type: 'session_title', sessionId, title: meta.title ?? null, ts: meta.updatedAt },
         tx,
       );
+      await this.recordSummary(tx, sessionId);
       return meta;
     });
   }
@@ -848,6 +968,7 @@ export class PgAgentSessionStore
       );
       if (!result.rows[0]) return false;
       await this.appendProjection({ type: 'session_deleted', sessionId, ts: this.clock() }, tx);
+      await this.recordSummary(tx, sessionId);
       return true;
     });
   }
@@ -938,7 +1059,8 @@ export class PgAgentSessionStore
                  ELSE 0
                END,
                lease_worker_id = $2,
-               lease_worker_pid = $3, lease_heartbeat_at = $4, error = NULL, updated_at = now()
+               lease_worker_pid = $3, lease_heartbeat_at = $4, error = NULL, updated_at = now(),
+               activity_at = clock_timestamp()
            WHERE id = $1 AND deleted_at IS NULL RETURNING ${SESSION_COLUMNS}`,
           [candidate.id, workerId, workerPid, now],
         );
@@ -954,6 +1076,7 @@ export class PgAgentSessionStore
           },
           tx,
         );
+        await this.recordSummary(tx, candidate.id);
         const seq = await tx.query<{ max: number | string | null }>(
           `SELECT max(seq) AS max FROM ${this.table('events')} WHERE session_id = $1`,
           [candidate.id],
@@ -967,6 +1090,68 @@ export class PgAgentSessionStore
       if (claimed) return claimed;
     }
     return null;
+  }
+
+  /**
+   * Write or refresh a runner's capacity word. Upsert by worker id: a
+   * restarted replica (same identity or not) overwrites its stale row rather
+   * than colliding with it.
+   */
+  async heartbeatWorker(heartbeat: RunnerWorkerHeartbeat): Promise<void> {
+    await this.queryable.query(
+      `INSERT INTO ${this.table('workers')}
+         (worker_id, max_concurrent, active_count, draining, heartbeat_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT (worker_id) DO UPDATE SET
+         max_concurrent = EXCLUDED.max_concurrent,
+         active_count = EXCLUDED.active_count,
+         draining = EXCLUDED.draining,
+         heartbeat_at = EXCLUDED.heartbeat_at,
+         updated_at = now()`,
+      [
+        heartbeat.workerId,
+        heartbeat.maxConcurrent,
+        heartbeat.activeCount,
+        heartbeat.draining,
+        heartbeat.at,
+      ],
+    );
+  }
+
+  async removeRunnerWorker(workerId: string): Promise<void> {
+    await this.queryable.query(`DELETE FROM ${this.table('workers')} WHERE worker_id = $1`, [
+      workerId,
+    ]);
+  }
+
+  /**
+   * Sum the claimable slots of every live, non-draining runner as of the
+   * cutoff. A runner the cutoff has expired counts for nothing — its leases
+   * are expired too, so its slots are exactly as claimable as its sessions.
+   * `busySlots` is the runners' own word (`activeCount`), the same number
+   * their claim loop compares against `maxConcurrent` before scanning.
+   */
+  async clusterCapacity(staleBefore: number): Promise<AgentClusterCapacity> {
+    const result = await this.queryable.query<{
+      total: number | string;
+      busy: number | string;
+      workers: number | string;
+    }>(
+      `SELECT coalesce(sum(max_concurrent), 0) AS total,
+              coalesce(sum(active_count), 0) AS busy,
+              count(*) AS workers
+       FROM ${this.table('workers')}
+       WHERE NOT draining AND heartbeat_at >= $1`,
+      [staleBefore],
+    );
+    const total = Number(result.rows[0]?.total ?? 0);
+    const busy = Number(result.rows[0]?.busy ?? 0);
+    return {
+      totalSlots: total,
+      busySlots: busy,
+      freeSlots: Math.max(0, total - busy),
+      liveWorkers: Number(result.rows[0]?.workers ?? 0),
+    };
   }
 
   /**
@@ -987,7 +1172,7 @@ export class PgAgentSessionStore
       `UPDATE ${this.table('sessions')}
        SET status = 'cancelled', attempt = 0, error = NULL,
            lease_worker_id = NULL, lease_worker_pid = NULL, lease_heartbeat_at = NULL,
-           cancel_requested_at = NULL, updated_at = now()
+           cancel_requested_at = NULL, updated_at = now(), activity_at = clock_timestamp()
        WHERE id = $1 AND deleted_at IS NULL AND cancel_requested_at IS NOT NULL
        RETURNING ${SESSION_COLUMNS}`,
       [sessionId],
@@ -1004,6 +1189,7 @@ export class PgAgentSessionStore
       type: AGENT_SESSION_LIFECYCLE.sessionEnd,
       data: { status: 'cancelled' },
     });
+    await this.recordSummary(tx, sessionId);
   }
 
   async heartbeat(sessionId: string, workerId: string): Promise<boolean> {
@@ -1067,7 +1253,7 @@ export class PgAgentSessionStore
                WHEN $8::bigint IS NOT NULL AND cancel_requested_at = $8 THEN NULL
                ELSE cancel_requested_at
              END,
-             updated_at = now()
+             updated_at = now(), activity_at = clock_timestamp()
          WHERE id = $1 AND lease_worker_id = $2 AND deleted_at IS NULL
            AND ($8::bigint IS NULL OR cancel_requested_at = $8)
            AND ($9::integer IS NULL OR attempt = $9)
@@ -1096,6 +1282,7 @@ export class PgAgentSessionStore
         },
         tx,
       );
+      await this.recordSummary(tx, sessionId);
       return true;
     });
   }
@@ -1186,6 +1373,73 @@ export class PgAgentSessionStore
     );
   }
 
+  /**
+   * Append `session_updated` when the session's summary differs from the last
+   * one recorded. Call it last in a transaction that may have changed the
+   * summary and holds the session row lock. Comparing with the log rather than
+   * with the row before the write also records what an older release, which
+   * writes no such events, changed in between.
+   */
+  private async recordSummary(tx: Queryable, sessionId: string): Promise<void> {
+    if (!this.recordsSummary(sessionId)) return;
+    const result = await tx.query<{
+      status: AgentSessionMeta['status'];
+      attempt: number;
+      title: string | null;
+      stage_id: string;
+      open_question_seq: number | null;
+      cancel_requested: boolean;
+      deleted: boolean;
+      recorded: unknown;
+    }>(
+      `SELECT s.status, s.attempt, s.title, s.stage_id, s.open_question_seq,
+              s.cancel_requested_at IS NOT NULL AS cancel_requested,
+              s.deleted_at IS NOT NULL AS deleted, e.data AS recorded
+       FROM ${this.table('sessions')} s
+       LEFT JOIN ${this.table('events')} e ON e.session_id = s.id AND e.seq = s.summary_seq
+       WHERE s.id = $1`,
+      [sessionId],
+    );
+    const row = result.rows[0];
+    if (!row) return;
+    const summary: AgentSessionSummary = {
+      status: row.status,
+      title: row.title || null,
+      awaitingAnswer: awaitsAnswer(row.status, row.open_question_seq),
+      courseId: row.stage_id,
+      cancelRequested: row.cancel_requested,
+      deleted: row.deleted,
+    };
+    const recorded = decodedObject(row.recorded);
+    if (Object.entries(summary).every(([key, value]) => recorded[key] === value)) return;
+    const seq = await this.insertEvent(tx, sessionId, {
+      ts: this.clock(),
+      attempt: Number(row.attempt),
+      type: AGENT_SESSION_LIFECYCLE.sessionUpdated,
+      data: summary,
+    });
+    await tx.query(`UPDATE ${this.table('sessions')} SET summary_seq = $2 WHERE id = $1`, [
+      sessionId,
+      seq,
+    ]);
+  }
+
+  /** Append a caller's event, and the summary change it makes if it opens or closes a question. */
+  private async insertEventAndSummary(
+    tx: Queryable,
+    sessionId: string,
+    event: NewAgentSessionEvent,
+  ): Promise<number> {
+    const seq = await this.insertEvent(tx, sessionId, event);
+    if (
+      event.type === AGENT_SESSION_LIFECYCLE.userQuestion ||
+      event.type === AGENT_SESSION_LIFECYCLE.userMessage
+    ) {
+      await this.recordSummary(tx, sessionId);
+    }
+    return seq;
+  }
+
   async appendRunEvent(
     sessionId: string,
     workerId: string,
@@ -1194,7 +1448,7 @@ export class PgAgentSessionStore
     return this.transaction(async (tx) => {
       const parent = await this.lockForAppend(tx, sessionId, workerId);
       if (!parent || Number(parent.attempt) !== event.attempt) return null;
-      return this.insertEvent(tx, sessionId, event);
+      return this.insertEventAndSummary(tx, sessionId, event);
     });
   }
 
@@ -1262,7 +1516,7 @@ export class PgAgentSessionStore
       if (!parent) return null;
       // The stored attempt is the current generation under the row lock
       // (reference material-event semantics), never a host-chosen value.
-      return this.insertEvent(tx, sessionId, {
+      return this.insertEventAndSummary(tx, sessionId, {
         ...event,
         attempt: Number(parent.attempt),
       });
@@ -1271,33 +1525,39 @@ export class PgAgentSessionStore
 
   async appendUserMessage(
     sessionId: string,
-    input: { text: string; delivery: 'steer' | 'queued'; clientRequestId?: string },
+    input: {
+      text: string;
+      delivery: 'steer' | 'queued';
+      clientRequestId?: string;
+      questionAnswer?: AgentSessionQuestionAnswer;
+    },
   ): Promise<number> {
     return this.transaction(async (tx) => {
       const parent = await this.lockForAppend(tx, sessionId, null);
       if (!parent)
         throw new Error(`@openmaic/storage: unknown session ${JSON.stringify(sessionId)}`);
-      return this.insertEvent(tx, sessionId, {
+      const { questionAnswer, ...rest } = input;
+      const answer = questionAnswerOf(questionAnswer);
+      return this.insertEventAndSummary(tx, sessionId, {
         ts: this.clock(),
         attempt: 0,
         type: AGENT_SESSION_LIFECYCLE.userMessage,
-        data: input,
+        data: { ...rest, ...(answer ? { questionAnswer: answer } : {}) },
       });
     });
   }
 
   async postUserMessage(
     sessionId: string,
-    input: {
-      text: string;
-      materials?: unknown[];
-      elementRefs?: unknown[];
-      courseRefs?: unknown[];
-      locale?: string;
-    },
+    input: PostAgentUserMessageInput,
     options: PostAgentUserMessageOptions = {},
   ): Promise<PostAgentUserMessageResult> {
     const clientRequestId = this.createId();
+    const questionAnswer = questionAnswerOf(input.questionAnswer);
+    const { answersQuestionSeq } = options;
+    if (answersQuestionSeq !== undefined && !input.text.trim()) {
+      throw new Error('@openmaic/storage: the answer to a question must have text');
+    }
     return this.transaction(async (tx) => {
       if (options.expectedOwnerId) {
         const finalOwner = await this.resolveOwnerHook(tx, options.expectedOwnerId);
@@ -1309,25 +1569,27 @@ export class PgAgentSessionStore
       if (options.expectedOwnerId && parent.owner_id !== options.expectedOwnerId) {
         throw new AgentSessionAccessError(sessionId);
       }
-      const pendingAsk = await tx.query<{ pending: boolean }>(
-        `SELECT EXISTS (
-           SELECT 1 FROM ${this.table('events')} question
-           WHERE question.session_id = $1
-             AND question.type = $2
-             AND NOT EXISTS (
-               SELECT 1 FROM ${this.table('events')} answer
-               WHERE answer.session_id = question.session_id
-                 AND answer.seq > question.seq
-                 AND answer.type = $3
-                 AND length(btrim(COALESCE(answer.data->>'text', ''))) > 0
-             )
-         ) AS pending`,
+      const pendingAsk = await tx.query<{ seq: number | null }>(
+        `SELECT max(question.seq) AS seq FROM ${this.table('events')} question
+         WHERE question.session_id = $1
+           AND question.type = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM ${this.table('events')} answer
+             WHERE answer.session_id = question.session_id
+               AND answer.seq > question.seq
+               AND answer.type = $3
+               AND length(btrim(COALESCE(answer.data->>'text', ''))) > 0
+           )`,
         [sessionId, AGENT_SESSION_LIFECYCLE.userQuestion, AGENT_SESSION_LIFECYCLE.userMessage],
       );
+      const openQuestionSeq = pendingAsk.rows[0]?.seq ?? null;
+      if (answersQuestionSeq !== undefined && Number(openQuestionSeq) !== answersQuestionSeq) {
+        throw new AgentSessionQuestionClosedError(sessionId, answersQuestionSeq);
+      }
       // Once ask_user is durable, even a textual answer belongs to the next
       // turn. Label it queued so the UI and wake drain do not promise a steer
       // into the run whose terminal question it is answering.
-      const live = parent.status === 'running' && pendingAsk.rows[0]?.pending !== true;
+      const live = parent.status === 'running' && openQuestionSeq === null;
       const delivery = live ? 'steer' : 'queued';
       const seq = await this.insertEvent(tx, sessionId, {
         ts: this.clock(),
@@ -1341,6 +1603,7 @@ export class PgAgentSessionStore
           ...(input.elementRefs?.length ? { elementRefs: input.elementRefs } : {}),
           ...(input.courseRefs?.length ? { courseRefs: input.courseRefs } : {}),
           ...(input.locale ? { locale: input.locale.slice(0, 35) } : {}),
+          ...(questionAnswer ? { questionAnswer } : {}),
         },
       });
       const row = await this.loadSession(tx, sessionId, false);
@@ -1369,6 +1632,11 @@ export class PgAgentSessionStore
       } else if (!live) {
         requeued = await this.requeueIn(tx, sessionId, true);
       }
+      await tx.query(
+        `UPDATE ${this.table('sessions')} SET activity_at = clock_timestamp() WHERE id = $1`,
+        [sessionId],
+      );
+      await this.recordSummary(tx, sessionId);
       return { seq, delivery, requeued };
     });
   }
@@ -1386,6 +1654,7 @@ export class PgAgentSessionStore
     );
     return result.rows.map((row) => {
       const data = decodedObject(row.data);
+      const questionAnswer = questionAnswerOf(data.questionAnswer);
       return {
         seq: Number(row.seq),
         ts: Number(row.ts),
@@ -1394,6 +1663,7 @@ export class PgAgentSessionStore
         materials: Array.isArray(data.materials) ? data.materials : [],
         ...(Array.isArray(data.courseRefs) ? { courseRefs: data.courseRefs } : {}),
         ...(typeof data.locale === 'string' && data.locale ? { locale: data.locale } : {}),
+        ...(questionAnswer ? { questionAnswer } : {}),
       };
     });
   }
@@ -1515,7 +1785,7 @@ export class PgAgentSessionStore
     const result = await tx.query<{ attempt: number }>(
       `UPDATE ${this.table('sessions')}
        SET status = 'queued', attempt = CASE WHEN $2::boolean THEN 0 ELSE attempt END,
-           error = NULL, cancel_requested_at = NULL, updated_at = now()
+           error = NULL, cancel_requested_at = NULL, updated_at = now(), activity_at = clock_timestamp()
        WHERE id = $1 AND deleted_at IS NULL
          AND status IN ('succeeded', 'failed', 'cancelled') RETURNING attempt`,
       [sessionId, reset],
@@ -1535,12 +1805,20 @@ export class PgAgentSessionStore
     return true;
   }
 
+  private requeue(sessionId: string, reset: boolean): Promise<boolean> {
+    return this.transaction(async (tx) => {
+      const requeued = await this.requeueIn(tx, sessionId, reset);
+      if (requeued) await this.recordSummary(tx, sessionId);
+      return requeued;
+    });
+  }
+
   async requeueSession(sessionId: string): Promise<boolean> {
-    return this.transaction((tx) => this.requeueIn(tx, sessionId, true));
+    return this.requeue(sessionId, true);
   }
 
   async requeueForRetry(sessionId: string): Promise<boolean> {
-    return this.transaction((tx) => this.requeueIn(tx, sessionId, false));
+    return this.requeue(sessionId, false);
   }
 
   async requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void> {
@@ -1548,7 +1826,7 @@ export class PgAgentSessionStore
       const ts = this.clock();
       const result = await tx.query<{ id: string }>(
         `UPDATE ${this.table('sessions')}
-         SET cancel_requested_at = $2, updated_at = now()
+         SET cancel_requested_at = $2, updated_at = now(), activity_at = clock_timestamp()
          WHERE id = $1 AND deleted_at IS NULL AND cancel_requested_at IS NULL
            AND (NOT $3::boolean OR status IN ('queued','running')) RETURNING id`,
         [sessionId, ts, options?.settle === true],
@@ -1570,6 +1848,7 @@ export class PgAgentSessionStore
         if (pending.rows[0])
           await this.settleCancelledAtClaim(tx, sessionId, ts, Number(pending.rows[0].attempt));
       }
+      if (result.rows[0]) await this.recordSummary(tx, sessionId);
     });
   }
 
@@ -1593,14 +1872,18 @@ export class PgAgentSessionStore
     attempt: number,
     expectedRequestedAt: number,
   ): Promise<boolean> {
-    const result = await this.queryable.query<{ id: string }>(
-      `UPDATE ${this.table('sessions')}
-       SET cancel_requested_at = NULL, updated_at = now()
-       WHERE id = $1 AND lease_worker_id = $2 AND attempt = $3
-         AND cancel_requested_at = $4 AND deleted_at IS NULL RETURNING id`,
-      [sessionId, workerId, attempt, expectedRequestedAt],
-    );
-    return result.rows.length > 0;
+    return this.transaction(async (tx) => {
+      const result = await tx.query<{ id: string }>(
+        `UPDATE ${this.table('sessions')}
+         SET cancel_requested_at = NULL, updated_at = now()
+         WHERE id = $1 AND lease_worker_id = $2 AND attempt = $3
+           AND cancel_requested_at = $4 AND deleted_at IS NULL RETURNING id`,
+        [sessionId, workerId, attempt, expectedRequestedAt],
+      );
+      if (!result.rows[0]) return false;
+      await this.recordSummary(tx, sessionId);
+      return true;
+    });
   }
 
   async registerSessionUrls(

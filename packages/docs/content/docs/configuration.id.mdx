@@ -13,7 +13,7 @@ Kelas Kecerdasan Artifisial memiliki tiga sumber konfigurasi, dan masing-masing 
 
 `DATABASE_URL` wajib diisi; variabel lingkungan lain bersifat opsional (lihat [Deployment](./deployment.mdx)). Penyedia yang memakai kredensial server untuk pemilihan model juga memerlukan daftar model yang diotorisasi, seperti dijelaskan di bawah. Lihat [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) untuk variabel lingkungan, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) untuk contoh konfigurasi model, dan [Model yang didukung](./supported-models.mdx) untuk preset dan id model.
 
-Rilis sebelumnya mengonfigurasi model hanya melalui variabel lingkungan penyedia, `server-providers.yml`, `DEFAULT_MODEL`, dan `MODEL_ROUTES`. Semuanya masih berfungsi untuk sementara ini, kecuali `MODEL_ROUTES`, dan sudah deprekasi; lihat [Migrasi dari konfigurasi legacy](#migrasi-dari-konfigurasi-legacy).
+Rilis sebelumnya mengonfigurasi model hanya melalui variabel lingkungan penyedia, `server-providers.yml`, `DEFAULT_MODEL`, dan `MODEL_ROUTES`. Sejak 1.6.0, gunakan Pengaturan Model atau `openmaic.yml`; lihat [Migrasi dari konfigurasi legacy](#migrasi-dari-konfigurasi-legacy).
 
 ## Model dan penyedia
 
@@ -27,7 +27,7 @@ Sebuah kemampuan tersedia tepat ketika slot-nya ter-resolve ke sebuah penetapan.
 
 ### openmaic.yml
 
-Server membaca `openmaic.yml` dari direktori tempat ia dijalankan (root repositori; `/app` di image Docker). Set `OPENMAIC_CONFIG` untuk memakai path lain; path relatif di-resolve terhadap direktori yang sama, dan berkas tersebut harus ada. Tanpa berkas itu, server memakai pengaturan web dan, selama masih di-set, [variabel legacy](#migrasi-dari-konfigurasi-legacy).
+Server membaca `openmaic.yml` dari direktori tempat ia dijalankan (root repositori; `/app` di image Docker). Set `OPENMAIC_CONFIG` untuk memakai path lain; path relatif di-resolve terhadap direktori yang sama, dan berkas tersebut harus ada. Tanpa berkas itu, server memakai pengaturan web.
 
 Berkas dibaca sekali saat startup: restart server setelah mengubahnya. Berkas divalidasi sepenuhnya sebelum server mulai. `${VAR}` yang tidak di-set, preset atau slot yang tidak dikenal, referensi ke penyedia yang tidak dideklarasikan, atau penyedia yang tidak menawarkan kemampuan sebuah slot akan menghentikan server, dan setiap masalah dicantumkan beserta lokasinya:
 
@@ -97,16 +97,31 @@ Setiap entri di bawah `providers` mendeklarasikan satu penyedia. Key-nya adalah 
 | `preset` | Ya | Preset bawaan mana yang dipakai penyedia ini. Lihat [Model yang didukung → Preset](./supported-models.mdx#preset). |
 | `apiKey` | Biasanya | API key-nya. Layanan tanpa key (server lokal, Brave, SearXNG, unpdf) tidak mencantumkannya. |
 | `baseUrl` | Sebagian preset | Endpoint yang dipanggil alih-alih endpoint milik preset. Wajib untuk `openai-compatible`, `azure`, `searxng`, dan `mineru`. |
-| `models` | Untuk kredensial yang dikelola server | Id model yang diotorisasi. Default/fallback slot deployment untuk kemampuan tersebut juga diotorisasi; katalog dan penetapan workspace tidak memberikan model tambahan. |
+| `models` | Untuk kredensial yang dikelola server | Id model yang diotorisasi. Default/fallback slot deployment untuk kemampuan tersebut juga diotorisasi; katalog dan penetapan workspace tidak memberikan model tambahan. Untuk penyedia chat, sebuah entri juga dapat berupa objek `{ id, vision: true }` untuk menyatakan dukungan gambar bagi model yang tidak dikenal katalog bawaan (katalog tetap menang ketika mengenal model itu). |
+| `modelVision` | Tidak | Hanya penyedia chat. Map `modelId: boolean` yang menyatakan dukungan gambar opt-in untuk model chat yang dilayani penyedia ini (juga diisi dari entri `{ id, vision }` di `models`). Metadata katalog tetap menang ketika katalog mengenal model itu; model yang tidak dikenal tetap tidak didukung secara default. |
 | `proxy` | Tidak | URL proxy HTTP untuk permintaan penyedia ini. |
 | `credentials` | Sebagian preset | Pasangan key untuk layanan yang tidak memakai satu key. AliDocMind memakai `accessKeyId` dan `accessKeySecret`. |
 | `options` | Tidak | Pengaturan khusus penyedia yang bukan rahasia, seperti `backend` untuk `voxcpm-tts` atau field `/infer` FLUX.1-dev (`seed`, `randomizeSeed`, `width`, `height`, `guidanceScale`, `numInferenceSteps`) untuk penyedia gambar Hugging Face. Nama berupa huruf, angka, `_`, dan `-`; nilainya string, angka, atau boolean (tanpa map atau list bersarang), dan `${VAR}` berfungsi. Pengaturan model menampilkan opsi deployment sebagai hanya-baca (misalnya panel FLUX), jadi jangan pernah menaruh key di dalamnya. Khusus deployment: suntingan workspace tidak dapat menyetelnya. Opsi penyedia yang dikonfigurasi menang atas opsi permintaan. |
 | `voices` | Tidak | Hanya untuk preset TTS. Menggantikan katalog bawaan dengan daftar entri yang tidak boleh kosong: `id` dan `name` wajib, `language` dan `gender` opsional (`male`, `female`, `neutral`). ID harus unik dan tidak boleh mengandung pembatas binding yang dicadangkan, `::`. Profil suara pengguna tetap tersedia; klon Qwen tetap memakai model klonnya. Tidak mencantumkan field ini mempertahankan katalog bawaan. |
 | `options.defaultVoice` | Tidak | ID suara default lokal penyedia; harus string yang tidak kosong. Memerlukan daftar `voices` tidak kosong yang memuat ID ini. Dengan `voices` saja, entri pertamanya yang dipakai. Pemilihan eksplisit yang valid lebih diutamakan. Tanpa salah satu override itu, default yang ada tetap berlaku. |
 
+Untuk endpoint chat kustom (seperti `openai-compatible`), tandai model yang mampu visi sebaris di bawah `models` (atau melalui `modelVision` ketika sebuah model hanya dirujuk dari `slots`):
+
+```yaml
+providers:
+  relay:
+    preset: openai-compatible
+    baseUrl: https://relay.example.com/v1
+    apiKey: ${RELAY_KEY}
+    models:
+      - custom-text
+      - id: custom-vlm
+        vision: true
+```
+
 Sebagian besar preset mencakup satu kemampuan, mengikuti registri bawaan: preset `openai` hanya untuk chat, sedangkan gambar dan suara OpenAI adalah preset `openai-image`, `openai-tts`, dan `openai-whisper`. Deklarasikan satu penyedia per kemampuan, dan rujuk `${VAR}` yang sama ketika satu key mencakup beberapa kemampuan. **Preset paket token** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) mencakup beberapa kemampuan dengan satu key, masing-masing di endpoint milik paket tersebut. `baseUrl` pada sebuah penyedia menggantikan endpoint untuk setiap kemampuan yang dicakup penyedia itu, jadi berikan `baseUrl` pada paket token hanya ketika semua kemampuannya ikut berpindah bersamanya.
 
-Amazon Bedrock (`preset: bedrock`) menandatangani permintaan dengan rantai kredensial AWS milik server (environment, profil, atau role) dan membaca region dari `BEDROCK_REGION`, `AWS_REGION`, atau `AWS_DEFAULT_REGION`; `apiKey` adalah bearer token opsional.
+Amazon Bedrock (`preset: bedrock`) menandatangani permintaan dengan rantai kredensial AWS milik server (environment, profil, atau role) dan membaca region dari `BEDROCK_REGION`, `AWS_REGION`, atau `AWS_DEFAULT_REGION`; gunakan `AWS_BEARER_TOKEN_BEDROCK` untuk penyedia Bedrock yang dideklarasikan atau set `apiKey`-nya secara eksplisit. Klien tidak dapat memilih `bedrock:<model>` di permintaan. Tetapkan Bedrock melalui slot.
 
 ### Slot
 
@@ -220,6 +235,25 @@ Fallback melekat pada penetapan dan diwarisi bersamanya: `course.content.slide` 
 
 Tulis `null` pada slot-nya. `video: null` mematikan pembuatan video secara default, dan pengguna masih dapat menyalakannya di pengaturan model; tambahkan `lock: [video]` untuk menjaganya tetap mati bagi semua orang. `course.content.pbl: null` mematikan pembuatan adegan pembelajaran berbasis proyek sementara bagian lain `course.content` tetap berfungsi. Panggilan pada slot yang mati langsung gagal, dan rute media menjawab `403` alih-alih memilih vendor lain.
 
+### Menonaktifkan penyedia
+
+`openmaic.yml` mematikan kemampuan, bukan vendor. Untuk membuat satu penyedia bawaan tidak tersedia di seluruh deployment sementara kemampuannya tetap berjalan dengan penyedia lain, setel variabelnya ke `false` (di `.env.local` bila memakai Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+Penyedia itu lalu tetap mati siapa pun yang menetapkannya: Pengaturan Model tidak lagi menawarkannya, dan slot yang ditetapkan kepadanya di `openmaic.yml` atau di workspace gagal seperti slot yang mati (rute media menjawab `403`). Variabel yang tidak disetel atau kosong tidak mematikan apa pun dengan sendirinya; entri `enabled: false` yang masih tertinggal di `server-providers.yml` yang sudah dihentikan tetap berlaku. Saat bermigrasi dari berkas itu, pindahkan setiap entrinya ke variabelnya terlebih dahulu, lalu hapus berkasnya. Variabel dibaca saat startup. Penyedia chat dan dokumen tidak punya sakelar seperti ini.
+
+| Kemampuan | Variabel (id `server-providers.yml`) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Gambar | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Pencarian web | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (id yang sama dalam huruf kecil), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### Default, kunci, dan pengaturan model
 
 Apa yang ditulis `openmaic.yml` di bawah `slots` adalah **default** server: pengguna boleh mengubahnya di pengaturan model, tempat kartunya bertuliskan **Default server**, dan **Kembalikan ke default server** menghapus perubahan mereka. Apa yang disebutnya di bawah `lock` **dikunci oleh administrator** untuk semua orang, beserta seluruh subtreenya:
@@ -311,7 +345,7 @@ sandbox.
 allowUserKeys: false
 ```
 
-`allowUserKeys` (default `true`) menentukan apakah pengguna boleh menambahkan penyedia, key, dan paket token mereka sendiri. Dengan `false`, pengguna hanya memilih di antara penyedia yang dideklarasikan `openmaic.yml`, untuk slot yang tidak dikuncinya: Paket Token dan penambahan layanan tidak ditampilkan, dan penyedia yang ditambahkan workspace sebelumnya tidak lagi dipakai. Permintaan yang masih menyebut model, key, atau endpoint sendiri (header `x-model`, `x-api-key`, dan `x-base-url` yang deprekasi, serta field penyedia pada rute media) diabaikan saat itu, dan bentuk header dari tombol uji penyedia ditolak. Deployment multi-pengguna yang membayar semua pemakaian biasanya menyetelnya dan mengunci slot yang ingin dipatok.
+`allowUserKeys` (default `true`) menentukan apakah pengguna boleh menambahkan penyedia, key, dan paket token mereka sendiri. Dengan `false`, pengguna hanya memilih di antara penyedia yang dideklarasikan `openmaic.yml`, untuk slot yang tidak dikuncinya: Paket Token dan penambahan layanan tidak ditampilkan, dan penyedia yang ditambahkan workspace sebelumnya tidak lagi dipakai. Header penyedia yang deprekasi dan field permintaan mengembalikan HTTP 400 terlepas dari pengaturan ini. Deployment multi-pengguna yang membayar semua pemakaian biasanya menyetelnya dan mengunci slot yang ingin dipatok.
 
 ### Rahasia dan OPENMAIC_SECRET_KEY
 
@@ -337,32 +371,47 @@ Penyedia dari `openmaic.yml` dapat berupa apa pun yang diterima skema. Penyedia 
 - `baseUrl` kustom hanya diizinkan untuk preset yang menawarkan chat, dan penyedia dengan `baseUrl` seperti itu hanya melayani slot chat. URL tidak boleh mengandung kredensial, query string, atau fragmen, dan harus ter-resolve ke alamat publik kecuali server menyetel `ALLOW_LOCAL_NETWORKS=true`. Permintaan ke sana tidak mengikuti pengalihan (redirect).
 - Server model lokal (Ollama, Lemonade) harus menyebut endpoint-nya sendiri alih-alih memakai default `localhost` milik preset.
 - Layanan media, pencarian, dan dokumen yang di-host sendiri (VoxCPM2, FunASR, Lemonade speech dan images, ComfyUI, SearXNG, MinerU yang di-host sendiri) berjalan di jaringan server sendiri dan hanya untuk deployment.
-- Penyedia yang dimatikan operator dengan variabel legacy `<CAP>_<VENDOR>_ENABLED=false` tidak ditawarkan.
+- Penyedia yang dimatikan operator dengan `<CAP>_<VENDOR>_ENABLED=false` ([Menonaktifkan penyedia](#menonaktifkan-penyedia)) tidak ditawarkan.
 - Workspace tidak dapat mendeklarasikan id penyedia yang sudah dideklarasikan `openmaic.yml`.
 
 Deployment yang ingin penggunanya menjangkau layanan internal mendeklarasikan penyedia tersebut di `openmaic.yml`.
 
 ### Klien API dan field permintaan yang deprekasi
 
+Sejak 1.7.0, field koneksi di bawah mengembalikan HTTP 400 beserta petunjuk migrasi, terlepas dari `allowUserKeys`. Gunakan slot untuk panggilan biasa, `provider` untuk pengujian penyedia tersimpan, dan `previewProvider` / `previewModel` untuk pratinjau. Permintaan PDF masih boleh memilih parser lokal seperti `unpdf`. Pilihan thinking per permintaan dan sub-sumber Baidu diabaikan.
+
+| Rute | Field yang dihentikan |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (tanpa penyedia tersimpan) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (hanya remote) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | seluruh endpoint POST |
+
 Permintaan pembuatan tidak lagi perlu membawa key atau pilihan model: panggilan API tanpa browser seperti `/api/generate-classroom` ter-resolve melalui slot yang sama dengan aplikasi web, untuk workspace pemanggilnya.
 
-Header permintaan lama `x-model`, `x-api-key`, `x-base-url`, `x-provider-type`, `x-model-routes`, `x-image-provider`, `x-image-model`, `x-video-provider`, dan `x-video-model`, serta field body yang setara pada rute speech, search, dan document, sudah deprekasi. Semuanya dihormati hanya selama slot yang akan terpengaruh belum punya penetapan atau, pada server yang masih dikonfigurasi melalui variabel legacy, hanya punya default yang diterjemahkan dari variabel itu (sebagaimana `DEFAULT_MODEL` selalu berperingkat di bawah model yang disebut sebuah permintaan); default di `openmaic.yml`, pilihan workspace sendiri, dan slot yang terkunci menang, dan slot yang di-set ke `null` menolak permintaan apa pun yang disebutnya. Dengan `allowUserKeys: false` semuanya diabaikan sepenuhnya. Server mencatat peringatan saat pertama kali sebuah permintaan memakainya. Semuanya akan dihapus dua versi minor setelah pengaturan model yang dijelaskan di atas dirilis.
+Mulai 1.6.0, permintaan dengan header penyedia yang deprekasi seperti `x-model` atau `x-api-key` mengembalikan HTTP 400. Hapus header itu dan konfigurasikan penyedia serta slot melalui Pengaturan Model atau `openmaic.yml`. Gunakan `/api/generate-classroom/capabilities` untuk penemuan kemampuan pembuatan kursus dan `/api/health` untuk nilai konkurensi adegan yang sebelumnya dikembalikan oleh `/api/server-providers`. Endpoint `/api/health` mengabaikan header penyedia yang deprekasi agar pemeriksaan kesehatan tetap berfungsi.
 
 ### Migrasi dari konfigurasi legacy
 
-Ketika `openmaic.yml` tidak ada, server menerjemahkan konfigurasi legacy saat startup dan mencatat pemberitahuan deprekasi, ditambah pemberitahuan untuk setiap entri yang tidak dapat dibawa:
+Mulai 1.6.0, startup mencatat nama pengaturan penyedia legacy yang terdeteksi di level error dan melanjutkannya. Workspace tanpa konfigurasi tersimpan atau model terkonfigurasi dapat memakai penyiapan pertama kali jalan. Untuk memigrasi penyedia yang dikelola operator, deklarasikan penyedia dan penetapannya di `openmaic.yml` sebagai berikut:
 
-| Pengaturan legacy | Menjadi |
+| Pengaturan legacy | `openmaic.yml` |
 | --- | --- |
 | Variabel penyedia (`OPENAI_API_KEY`, `TTS_MINIMAX_API_KEY`, …) dan `server-providers.yml` | Penyedia deployment (hanya-baca di pengaturan model). Id penyedia adalah id preset, yaitu id penyedia legacy kecuali untuk web search MiniMax (`minimax-search`), web search Doubao (`doubao-search`), dan gambar Lemonade (`lemonade-image`) |
 | `<PREFIX>_MODELS` | `models` penyedia |
-| `DEFAULT_MODEL` | Penetapan `llm`, sebagai default yang dapat ditimpa workspace (tidak terkunci). Slot `agent` tetap mati, seperti sebelumnya |
-| `MODEL_FALLBACK` | Fallback dari `DEFAULT_MODEL`. Tanpa `DEFAULT_MODEL` ia dibuang dengan pemberitahuan |
-| Penyedia TTS, ASR, image, video, dan document pertama yang dikonfigurasi, serta web search dalam urutan prioritas lama | Penetapan default kemampuan tersebut (`DEFAULT_IMAGE_PROVIDER` memilih penyedia image) |
-| `MODEL_ROUTES` | **Tidak diterjemahkan.** Server menolak start (lihat di bawah) |
-| `<CAP>_<VENDOR>_ENABLED=false` | Tetap dihormati: penyedia tetap mati apa pun yang menetapkannya |
+| `DEFAULT_MODEL` | Set default yang dapat ditimpa workspace di `slots.llm`. Set `slots.agent: null` untuk menjaga agen tetap mati. |
+| `MODEL_FALLBACK` | Set `slots.llm.fallback` ketika menyatakan model utama di `slots.llm.model`. |
+| Penyedia TTS, ASR, image, video, dan document pertama yang dikonfigurasi, serta web search dalam urutan prioritas lama | Tetapkan setiap penyedia secara eksplisit di bawah `slots`. Gunakan `slots.image` untuk penyedia yang sebelumnya dipilih oleh `DEFAULT_IMAGE_PROVIDER`. |
+| `MODEL_ROUTES` | Tulis ulang pilihan per tahap sebagai slot (lihat di bawah) |
+| `<CAP>_<VENDOR>_ENABLED=false` | Tidak berubah: sakelar yang didukung, lihat [Menonaktifkan penyedia](#menonaktifkan-penyedia) |
+| `server-providers.yml` `<section>.<id>.enabled: false` | Dihentikan pada 1.7.0. Setel variabel untuk setiap penyedia dari [Menonaktifkan penyedia](#menonaktifkan-penyedia), misalnya `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Pindahkan setiap entri di berkas terlebih dahulu, lalu hapus berkasnya. Entri yang tertinggal tetap berlaku dan dicatat di level error saat startup. Selama berkas masih ada, penyedia yang dimatikannya hanya kembali dengan `…_ENABLED=true` eksplisit |
 
-Ketika `openmaic.yml` ada, variabel penyedia, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK`, dan `MODEL_ROUTES` diabaikan untuk resolusi model, dengan sebuah pemberitahuan. `<CAP>_<VENDOR>_ENABLED=false` tetap berlaku; untuk mematikan sebuah kemampuan, set slot-nya ke `null` sebagai gantinya.
+Variabel penyedia dan `server-providers.yml` tidak lagi menetapkan model atau menyediakan kredensial secara otomatis. Pertahankan variabel lingkungan yang dirujuk sebagai `${VAR}` di berkas baru. `<CAP>_<VENDOR>_ENABLED=false` tetap berlaku; `enabled: false` di `server-providers.yml` sudah dihentikan (lihat tabel).
 
 **Variabel lingkungan.** Sebelum:
 
@@ -371,7 +420,13 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEFAULT_MODEL=openai:gpt-5.5
 MODEL_FALLBACK=anthropic:claude-sonnet-4-6
+IMAGE_OPENAI_MODELS=gpt-image-2
 TTS_MINIMAX_API_KEY=...
+TTS_MINIMAX_MODELS=speech-2.8-turbo
+ASR_OPENAI_API_KEY=sk-...
+ASR_OPENAI_MODELS=whisper-1
+VIDEO_SEEDANCE_API_KEY=...
+VIDEO_SEEDANCE_MODELS=doubao-seedance-2-0-mini-260615
 TAVILY_API_KEY=tvly-...
 ```
 
@@ -385,9 +440,22 @@ providers:
   anthropic:
     preset: anthropic
     apiKey: ${ANTHROPIC_API_KEY}
+  openai-image:
+    preset: openai-image
+    apiKey: ${OPENAI_API_KEY}
+    models: [gpt-image-2]
   minimax-tts:
     preset: minimax-tts
     apiKey: ${TTS_MINIMAX_API_KEY}
+    models: [speech-2.8-turbo]
+  openai-whisper:
+    preset: openai-whisper
+    apiKey: ${ASR_OPENAI_API_KEY}
+    models: [whisper-1]
+  seedance:
+    preset: seedance
+    apiKey: ${VIDEO_SEEDANCE_API_KEY}
+    models: [doubao-seedance-2-0-mini-260615]
   tavily:
     preset: tavily
     apiKey: ${TAVILY_API_KEY}
@@ -396,11 +464,17 @@ slots:
   llm:
     model: openai:gpt-5.5
     fallback: anthropic:claude-sonnet-4-6
-  tts: minimax-tts
+  agent: null
+  image: openai-image:gpt-image-2
+  tts: minimax-tts:speech-2.8-turbo
+  asr: openai-whisper:whisper-1
+  video: seedance:doubao-seedance-2-0-mini-260615
   webSearch: tavily
 ```
 
-Hapus `DEFAULT_MODEL` dan `MODEL_FALLBACK` setelahnya. Variabel penyedia dapat tetap menjadi sumber referensi `${VAR}`. `<PREFIX>_BASE_URL` menjadi `baseUrl` penyedia (`OPENAI_BASE_URL` → `baseUrl` di bawah `openai`; tulis URL-nya, atau `${OPENAI_BASE_URL}` selama variabel itu tetap di-set), dan `<PREFIX>_MODELS` menjadi daftar `models`-nya. Seperti `DEFAULT_MODEL` yang diterjemahkan, `llm` yang ditulis di sini adalah default server yang dapat diubah workspace; tambahkan `lock: [llm]` untuk mematoknya bagi semua orang. Berbeda dengan penerjemahan, `agent` kini mengikuti `llm`: tulis `agent: null` untuk menjaga agen workbench tetap mati.
+Contoh ini memakai ulang `OPENAI_API_KEY` untuk chat dan pembuatan gambar, seperti fallback gambar OpenAI legacy dulu. Jika gambar punya key atau endpoint sendiri, setel pada `openai-image` memakai `IMAGE_OPENAI_API_KEY` atau `IMAGE_OPENAI_BASE_URL`. Untuk setiap slot media yang memilih model, salin model persis yang sebelumnya dipakai deployment lama ke dalam rujukan slot.
+
+Setelah menyalin daftar model ke YAML, hapus variabel `*_MODELS` lama beserta `DEFAULT_MODEL` dan `MODEL_FALLBACK`. Variabel penyedia dapat tetap menjadi sumber referensi `${VAR}`. `<PREFIX>_BASE_URL` menjadi `baseUrl` penyedia (`OPENAI_BASE_URL` → `baseUrl` di bawah `openai`; tulis URL-nya, atau `${OPENAI_BASE_URL}` selama variabel itu tetap di-set), dan `<PREFIX>_MODELS` menjadi daftar `models`-nya. Seperti `DEFAULT_MODEL` yang diterjemahkan, `llm` yang ditulis di sini adalah default server yang dapat diubah workspace; tambahkan `lock: [llm]` untuk mematoknya bagi semua orang. Berbeda dengan penerjemahan, `agent` kini mengikuti `llm`: tulis `agent: null` untuk menjaga agen workbench tetap mati.
 
 **server-providers.yml.** Sebelum:
 
@@ -445,13 +519,7 @@ slots:
 
 Setiap bagian `server-providers.yml` menjadi penyedia dengan preset yang sesuai (`providers` → preset chat, `tts`, `asr`, `pdf` → document, `image`, `video`, `web-search`), dan `accessKeyId`/`accessKeySecret` pindah ke bawah `credentials`.
 
-**MODEL_ROUTES.** Server yang menyetel `MODEL_ROUTES` tanpa `openmaic.yml` tidak akan start:
-
-```text
-MODEL_ROUTES does not carry over to the model configuration: write the per-stage models as slots in openmaic.yml (or the file named by OPENMAIC_CONFIG) and remove MODEL_ROUTES
-```
-
-Rute per tahap tidak dipetakan satu lawan satu ke slot, jadi tidak diterjemahkan. Tulis ulang setiap rute sebagai slot tempat tahapnya berada:
+**MODEL_ROUTES.** Rute per tahap tidak dipetakan satu lawan satu ke slot, jadi tidak diterjemahkan. Tulis ulang setiap rute sebagai slot tempat tahapnya berada:
 
 | Tahap `MODEL_ROUTES` | Slot |
 | --- | --- |
@@ -552,6 +620,12 @@ Chat kelas berbasis director-graph yang lama telah dihapus, dan `NEXT_PUBLIC_PI_
 
 Impor PPTX masih eksperimental, dan output hasil penguraiannya belum sepenuhnya terintegrasi ke alur data kelas. Semua variabel `NEXT_PUBLIC_*` di atas adalah flag build-time. Deployment Docker juga harus meneruskannya sebagai build arg; menyetelnya hanya sebagai variabel lingkungan runtime container tidak cukup.
 
+### Peluncuran SDK Exporter
+
+Aplikasi memakai `@openmaic/exporter` secara bawaan untuk ekspor PPTX, Resource Pack, HTML mandiri, ZIP HTML offline, dan ZIP kelas. Untuk kembali ke eksportir asli, setel variabel runtime server `OPENMAIC_ENABLE_EXPORTER_SDK=false` atau `0`. Hapus atau setel `true` atau `1` untuk memakai SDK lagi.
+
+Restart instance aplikasi dan segarkan halaman untuk menerapkan salah satu perubahan. Build yang sama dapat berjalan dengan salah satu pengaturan. Untuk Docker Compose, setel variabel di `.env.local` dan terapkan dengan `docker compose up -d --force-recreate openmaic`.
+
 ## Opsi server lainnya
 
 Opsi server berikut juga dapat dikonfigurasi dengan variabel lingkungan:
@@ -574,7 +648,7 @@ LLM_THINKING_DISABLED=false
 
 ## Variabel lingkungan penyedia legacy
 
-Variabel-variabel ini dan `server-providers.yml` adalah konfigurasi rilis sebelumnya. Semuanya masih berfungsi ketika tidak ada `openmaic.yml` (lihat [Migrasi dari konfigurasi legacy](#migrasi-dari-konfigurasi-legacy)) dan sudah deprekasi: akan dihapus dua versi minor setelah pengaturan model dirilis. Dengan `openmaic.yml`, gunakan hanya sebagai sumber referensi `${VAR}`. `DEFAULT_MODEL` dan `MODEL_FALLBACK` dibahas di bagian migrasi; `MODEL_ROUTES` tidak lagi dibaca.
+Tabel referensi ini menjelaskan nama-nama legacy untuk migrasi. Deklarasikan penyedia dan slot di `openmaic.yml` dan gunakan referensi `${VAR}` untuk nilai yang disimpan di environment.
 
 ### Penyedia LLM
 
@@ -755,7 +829,7 @@ slots:
   image: comfyui
 ```
 
-Letakkan JSON workflow yang diekspor dalam format API di direktori `public/` Kelas Kecerdasan Artifisial. Gunakan nama berkas yang cocok dengan `comfyui-*.json` atau mengandung `workflow`; Kelas Kecerdasan Artifisial menemukan berkas-berkas ini secara otomatis dan menawarkannya sebagai workflow. Dengan Docker, tambahkan workflow sebelum mem-build image atau mount satu berkas workflow ke `/app/public/` di dalam container. Karena penyedianya dideklarasikan oleh deployment, server ComfyUI di host atau di jaringan privat tidak memerlukan `ALLOW_LOCAL_NETWORKS`.
+Letakkan JSON workflow yang diekspor dalam format API di direktori `public/` Kelas Kecerdasan Artifisial. Gunakan nama berkas yang cocok dengan `comfyui-*.json` atau mengandung `workflow`; Kelas Kecerdasan Artifisial menemukan berkas-berkas ini secara otomatis dan menawarkannya sebagai workflow. Dengan Docker, tambahkan workflow sebelum mem-build image atau mount satu berkas workflow ke `/app/public/` di dalam container. Karena penyedianya dideklarasikan oleh deployment, server ComfyUI di host atau di jaringan privat tidak memerlukan `ALLOW_LOCAL_NETWORKS`. Untuk judul node yang diperlukan dan langkah-langkah ekspor format API, lihat [ComfyUI Image](./comfyui.mdx).
 
 ### Penyedia pembuatan video
 
@@ -790,7 +864,7 @@ Penguraian dokumen AliDocMind mendukung PDF, DOCX, PPTX, XLSX, dan PNG, JPG/JPEG
 
 ### Pencarian web
 
-Konfigurasikan Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG, atau MiniMax:
+Konfigurasikan Tavily, Exa, Firecrawl, Jina AI, Bocha, Brave, Baidu, SearXNG, atau MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -801,6 +875,9 @@ EXA_BASE_URL=https://api.exa.ai  # optional override
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # optional override
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # optional override
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # optional override
@@ -819,9 +896,7 @@ Brave dan SearXNG tidak memerlukan API key. Pencarian web tidak punya sakelar pe
 
 ### server-providers.yml
 
-Sudah deprekasi dan digantikan oleh `openmaic.yml`. Ketika keduanya ada, hanya `openmaic.yml` yang mengonfigurasi model.
-
-Selain variabel lingkungan, letakkan konfigurasi untuk penyedia yang terdaftar di kode pada `server-providers.yml` di root proyek. Server memuatnya saat startup, dan strukturnya mengikuti kategori variabel lingkungan:
+Dihentikan. Penyedia dipindahkan ke `openmaic.yml` pada 1.6.0, dan pada 1.7.0 entri `enabled: false`-nya juga dihentikan: ganti setiap entri dengan variabel di [Menonaktifkan penyedia](#menonaktifkan-penyedia), lalu hapus berkasnya. Sampai saat itu entri tetap berlaku, dan startup mencatat masing-masing di level error. Contoh di bawah menunjukkan berkas lama sebagai referensi migrasi:
 
 ```yaml title="server-providers.yml"
 providers:
@@ -863,17 +938,18 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
 
-Variabel lingkungan menimpa field penyedia YAML yang cocok satu per satu. Key harus memakai ID penyedia yang terdaftar di kode, seperti `openai`, `doubao-tts`, `openai-whisper`, `mineru`, `alidocmind`, `seedream`, `seedance`, `exa`, `tavily`, atau `searxng`. ID yang tidak dikenal tidak dapat mendaftarkan penyedia LLM kustom di sini.
 
 ## Otorisasi model untuk penyedia yang dikelola server
 
-Untuk penyedia yang memakai kredensial deployment untuk mengirim model terpilih ke upstream, set daftar `models` eksplisit di `openmaic.yml` (`providers.<id>.models`), atau variabel lingkungan `*_MODELS` yang setara / daftar `models` pada bagian `server-providers.yml`. Ini berlaku untuk chat, image, video, text to speech, pengenalan suara, dan pencarian web berbasis model. ID model dicocokkan persis, termasuk huruf besar-kecil, setelah spasi di sekitarnya dihapus saat pemuatan konfigurasi. Alias adaptor deterministik memakai ID model yang dideklarasikan untuk otorisasi. Permintaan untuk model yang tidak tercantum mengembalikan HTTP 403 dengan `PROVIDER_DISABLED` dan pesan “This model is not authorized for server-managed credentials”.
+Untuk penyedia yang memakai kredensial deployment untuk mengirim model terpilih ke upstream, set daftar `models` eksplisit di `openmaic.yml` (`providers.<id>.models`). Ini berlaku untuk chat, image, video, text to speech, pengenalan suara, dan pencarian web berbasis model. ID model dicocokkan persis, termasuk huruf besar-kecil, setelah spasi di sekitarnya dihapus saat pemuatan konfigurasi. Alias adaptor deterministik memakai ID model yang dideklarasikan untuk otorisasi. Permintaan untuk model yang tidak tercantum mengembalikan HTTP 403 dengan `PROVIDER_DISABLED` dan pesan “This model is not authorized for server-managed credentials”.
 
-**Perubahan yang memutus kompatibilitas:** tanpa daftar eksplisit, hanya model default/fallback deployment dan model primer/fallback yang dirujuk slot untuk kemampuan tersebut yang dapat dipakai. `DEFAULT_MODEL` dan `MODEL_FALLBACK` memberikan model chat pada deployment legacy. Slot media yang hanya menyebut penyedia memberikan satu model default adaptornya; ia tidak memberikan katalog preset. Penetapan workspace tidak dapat memperluas set yang diotorisasi deployment. Pendaftaran dan sintesis suara juga harus mengotorisasi model apa pun yang dipilih untuk kompatibilitas suara.
+**Perubahan yang memutus kompatibilitas:** tanpa daftar eksplisit, hanya model default/fallback deployment dan model primer/fallback yang dirujuk slot untuk kemampuan tersebut yang dapat dipakai. Slot media yang hanya menyebut penyedia memberikan satu model default adaptornya; ia tidak memberikan katalog preset. Penetapan workspace tidak dapat memperluas set yang diotorisasi deployment. Pendaftaran dan sintesis suara juga harus mengotorisasi model apa pun yang dipilih untuk kompatibilitas suara.
 
 Untuk bermigrasi, cantumkan setiap model yang seharusnya dapat dipilih pengguna, restart server, dan perbarui pilihan workspace mana pun yang tidak lagi diotorisasi. Log startup menyebutkan pengaturan yang harus ditambahkan untuk setiap penyedia yang punya kredensial tetapi tidak punya daftar. Kredensial penyedia milik pengguna dan penyedia lokal tanpa key seperti Ollama dan Lemonade tidak terpengaruh. Penyedia yang dikonfigurasi tanpa kredensial tidak dibatasi, jadi jangan mengarahkan satu pun ke gateway yang menambahkan kredensial upstream-nya sendiri (misalnya proxy kompatibel OpenAI internal): beri gateway itu key dan konfigurasikan sebagai penyedia berkredensial dengan daftar `models`, atau batasi model di gateway itu sendiri. Pengurai dokumen dan layanan pencarian tanpa pemilihan model (seperti Tavily) tidak memerlukan daftar model.
 
@@ -887,13 +963,12 @@ slots:
   llm: openai:gpt-5.4-mini
 ```
 
-Setara dengan legacy: `OPENAI_API_KEY=...` dan `OPENAI_MODELS=gpt-5.4-mini`. Untuk media, gunakan prefiks kemampuannya, misalnya `IMAGE_SEEDREAM_MODELS`, `VIDEO_SEEDANCE_MODELS`, `TTS_OPENAI_MODELS`, `ASR_OPENAI_MODELS`, dan `WEB_SEARCH_CLAUDE_MODELS`.
 
 ### Pencarian dan pengambilan web DeepSeek
 
 Preset `deepseek` berbagi `DEEPSEEK_API_KEY` dan API base untuk chat, pencarian web, dan ekstraksi Markdown yang di-host. Pencarian memakai `POST /v1/tools/search`, mengembalikan hingga 50 hasil, memotong kueri menjadi 128 code point Unicode, dan memakai `summary` dengan `snippet` sebagai fallback. Fetch memakai `POST /v1/tools/fetch` dan membaca `content` serta `title` opsional yang tidak kosong.
 
-Pada konfigurasi legacy, aktifkan dengan `WEB_SEARCH_DEEPSEEK_ENABLED=true` atau entri `web-search.deepseek` eksplisit di `server-providers.yml`. Kredensial chat saja tidak pernah mengaktifkan pencarian atau menggantikan default pencarian lain. `WEB_SEARCH_DEEPSEEK_ENABLED=false` memaksa mematikan pencarian. Ketika `openmaic.yml` ada, variabel legacy tidak dapat menetapkan slot: deklarasikan penyedianya secara eksplisit dan tetapkan `webSearch` dan/atau `webFetch`.
+Deklarasikan penyedianya dan tetapkan `webSearch` dan/atau `webFetch` di `openmaic.yml`. `WEB_SEARCH_DEEPSEEK_ENABLED=false` tetap memaksa mematikan pencarian.
 
 API base default-nya `https://api.deepseek.com/v1`. Di `api.deepseek.com`, setiap base path (termasuk `/beta`) dinormalisasi ke `/v1` sebelum menambahkan `/tools/search` atau `/tools/fetch`. Base gateway kustom mempertahankan prefiks path yang dikonfigurasi; root kosong lebih dulu mendapat `/v1`. Endpoint kustom termasuk dalam konfigurasi deployment, sedangkan override klien dan workspace tetap dibatasi ke endpoint resmi. Reader fetch default tetap `builtin`. Lihat [harga resmi DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) untuk biaya permintaan saat ini. Permintaan yang gagal dan pencarian tanpa hasil tidak ditagih.
 
@@ -924,12 +999,12 @@ slots:
   webSearch: kimi
 ```
 
-Untuk key Coding Plan, gunakan `preset: kimi-coding-plan` dan `llm: kimi:kimi-for-coding`; base default-nya `https://api.kimi.com/coding/v1`. Key Open Platform dan Coding Plan harus dipasangkan dengan base URL yang sesuai. Pada konfigurasi legacy, `KIMI_API_KEY` dan `KIMI_BASE_URL` opsional hanya menyediakan kredensial pencarian setelah opt-in eksplisit: set `WEB_SEARCH_KIMI_ENABLED=true` atau tambahkan `web-search.kimi` di `server-providers.yml` (misalnya dengan `enabled: true`). Kredensial chat saja tidak mengaktifkan pencarian atau mengubah penyedia pencarian default. `WEB_SEARCH_KIMI_ENABLED=false` menonaktifkan pencarian Kimi bahkan ketika sebuah slot menetapkannya. `WEB_SEARCH_KIMI_ENABLED` adalah satu-satunya sakelar pencarian Kimi. `KIMI_MODELS` hanya berlaku untuk chat. Akun chat dan pencarian legacy yang saling bertentangan menghasilkan peringatan dan entri pencarian dilewati; deklarasikan id penyedia terpisah di `openmaic.yml` ketika akun yang terpisah diperlukan. Ketika `openmaic.yml` ada, deklarasikan penyedianya dan tetapkan slot secara eksplisit. Pengaturan dan wizard pertama kali menawarkan kedua kemampuan melalui akun yang sama.
+Untuk key Coding Plan, gunakan `preset: kimi-coding-plan` dan `llm: kimi:kimi-for-coding`; base default-nya `https://api.kimi.com/coding/v1`. Key Open Platform dan Coding Plan harus dipasangkan dengan base URL yang sesuai. `WEB_SEARCH_KIMI_ENABLED=false` menonaktifkan pencarian Kimi bahkan ketika sebuah slot menetapkannya. Pengaturan dan wizard pertama kali menawarkan kedua kemampuan melalui akun yang sama.
 
 
 Pemilihan endpoint mengikuti base path: setelah garis miring di akhir dihapus, path yang berakhir dengan `/coding/v1` memakai `/search`; selain itu memakai `/tools/search_pro`. Proxy kustom yang dikonfigurasi deployment harus mempertahankan tata letak path tersebut. Wizard hanya merekomendasikan pencarian untuk base akun resmi, jadi proxy chat workspace kustom tidak otomatis memperoleh penetapan pencarian.
 
-Ketika `openmaic.yml` ada, deklarasikan `providers.<id>: { preset: kimi }` dan tetapkan `slots.webSearch: <id>`; variabel legacy `WEB_SEARCH_KIMI_ENABLED` tidak dapat menetapkan slot itu.
+Untuk mengonfigurasi pencarian Kimi untuk deployment, deklarasikan `providers.<id>: { preset: kimi }` di `openmaic.yml` dan set `slots.webSearch: <id>`.
 
 ## Slot penyedia pengambilan web
 
@@ -941,6 +1016,7 @@ Ketika `openmaic.yml` ada, deklarasikan `providers.<id>: { preset: kimi }` dan t
 | `kimi` | Key dan base URL penyedia Kimi yang sudah ada | Ekstraksi Markdown yang di-host, termasuk URL PDF |
 | `deepseek` | Key chat dan API base DeepSeek yang sudah ada | Ekstraksi Markdown yang di-host |
 | `firecrawl` | API key Firecrawl (`preset: firecrawl`) | Ekstraksi Markdown yang di-host atas konten utama halaman, termasuk URL PDF |
+| `jina` | API key Jina AI (`preset: jina`) | Ekstraksi Markdown yang di-host via Jina Reader (`https://r.jina.ai`), termasuk URL PDF |
 
 ```yaml
 providers:
@@ -961,6 +1037,8 @@ Di **Pengaturan → Layanan Model → Web Fetch**, gunakan kredensial penyedia y
 Berbeda dengan `kimi`, `firecrawl` punya key sendiri: deklarasikan penyedia dengan `preset: firecrawl` dan `apiKey` (misalnya `${FIRECRAWL_API_KEY}`), atau masukkan key-nya di **Pengaturan → Layanan Model → Web Fetch**. Ia mengirim `POST /v2/scrape` dengan autentikasi Bearer dan meminta konten utama halaman sebagai Markdown. Base default-nya `https://api.firecrawl.dev`; base Firecrawl yang di-host sendiri harus dideklarasikan administrator di `openmaic.yml`.
 
 Penyedia `firecrawl` yang sama juga melayani pencarian web (`POST /v2/search`): satu key dan base URL mencakup keduanya, jadi satu penyedia dapat ditetapkan ke `slots.webSearch` dan `slots.webFetch`. Variabel legacy `FIRECRAWL_API_KEY` dan `FIRECRAWL_BASE_URL` mengonfigurasi penyedia itu; web fetch tetap di `builtin` sampai `webFetch` ditetapkan kepadanya.
+
+Serupa dengan itu, `jina` berbagi satu API key Jina AI untuk pencarian web (`POST https://s.jina.ai/` dengan `X-Respond-With: no-content`) dan pengambilan web (`POST https://r.jina.ai/` dengan autentikasi Bearer). Mulai 1.6.0, deklarasikan penyedia `preset: jina` dengan `apiKey: ${JINA_API_KEY}` di `openmaic.yml` (atau masukkan key-nya di **Pengaturan → Layanan Model → Web Fetch**); satu penyedia dapat ditetapkan ke `slots.webSearch` dan `slots.webFetch` sekaligus, dan `webFetch` tetap di `builtin` sampai ditetapkan. Pemetaan lintas host otomatis hanya berlaku untuk root resmi `https://s.jina.ai` dan `https://r.jina.ai`: `baseUrl` gateway kustom yang dideklarasikan administrator di `openmaic.yml` mempertahankan host dan jalur yang dikonfigurasi apa adanya dan tidak ditulis ulang lintas host (deklarasikan penyedia terpisah bila pencarian dan reader memakai URL gateway kustom yang berbeda).
 
 Gerbang URL sesi, normalisasi URL yang ketat, dan semua pemeriksaan alamat DNS lokal berjalan sebelum meneruskan URL ke reader yang di-host. Pemeriksaan yang sama berjalan terhadap URL final yang dilaporkan sebelum kontennya diterima. Reader yang di-host mengendalikan DNS dan pengalihan perantara mereka sendiri; pemeriksaan lokal tidak dapat mematok jaringan mereka. Teksnya tetap tidak tepercaya, dengan deteksi halaman tantangan, batas byte, pemberitahuan pemotongan, serta persistensi materi web dan hasil `{trusted, untrusted}` yang sudah ada.
 

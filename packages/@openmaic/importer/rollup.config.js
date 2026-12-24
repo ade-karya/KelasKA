@@ -12,18 +12,39 @@ const onwarn = (warning) => {
 };
 
 // Minifying all three outputs costs ~1 min on a 2-vCPU Colab runtime.
-// dist/index.js is served to browsers from /vendor/maic-importer, so it must
-// stay minified (1.8 MB vs 3.7 MB); the UMD/CJS variants are legacy artifacts
-// the app never loads. OPENMAIC_FAST_MINIFY=1 skips minifying those two on
-// local installs. Release builds leave it unset and minify all three outputs.
+// dist/index.js is the ES entry the app imports, so it must stay minified
+// (1.8 MB vs 3.7 MB); the UMD/CJS variants are legacy artifacts the app never
+// loads. OPENMAIC_FAST_MINIFY=1 skips minifying those two on local installs.
+// Release builds leave it unset and minify all three outputs. The
+// webpackIgnore/turbopackIgnore comments the pdfjs plugin inserts must
+// survive minification, or the next bundling pass tries to resolve them.
 const fastMinify = process.env.OPENMAIC_FAST_MINIFY === '1';
-const minifier = (keep = false) => (keep || !fastMinify ? [terser()] : []);
+const minifier = (keep = false) =>
+  keep || !fastMinify ? [terser({ format: { comments: /webpackIgnore|turbopackIgnore/ } })] : [];
 
 const plugins = [
   nodeResolve({ browser: true, preferBuiltins: false }),
   commonjs(),
   json(),
   typescript({ tsconfig: './tsconfig.json' }),
+  {
+    name: 'pdfjs-worker-runtime-import',
+    renderDynamicImport({ moduleId, targetModuleId }) {
+      // PDF.js can load its already configured worker URL as a module when
+      // a real Worker cannot start. Leave that URL to the runtime in a
+      // second bundling pass such as Next.js, just as PDF.js does upstream.
+      if (
+        targetModuleId === null &&
+        /[/\\]pdfjs-dist[/\\]legacy[/\\]build[/\\]pdf\.mjs$/.test(moduleId)
+      ) {
+        return {
+          left: 'import(/* webpackIgnore: true */ /* turbopackIgnore: true */ ',
+          right: ')',
+        };
+      }
+      return null;
+    },
+  },
   globals({
     dirname: false,
     filename: false,

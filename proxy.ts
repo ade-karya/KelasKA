@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { isAgentRuntimeConfigured, isWorkbenchEnabled } from '@/lib/config/feature-flags';
+import {
+  DEPRECATED_PROVIDER_HEADERS,
+  PROVIDER_MIGRATION_URL,
+} from '@/lib/config/provider-migration';
 import { verifyAccessTokenEdge } from '@/lib/server/access-token-edge';
 import { cookiesAreSecure } from '@/lib/server/cookie-secure';
 import { AUTH_COOKIE, authEnabled, authPublicBaseUrl, authSecret } from '@/lib/server/auth/config';
@@ -9,6 +12,7 @@ import {
   anonymousOwnerForNavigation,
   type NavigationIdentity,
 } from '@/lib/server/identity/navigation';
+import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 
 /**
  * Let the request through, carrying the anonymous owner a page request
@@ -108,6 +112,15 @@ async function enforceAuth(request: NextRequest): Promise<NextResponse | undefin
   return response;
 }
 
+/** `/api/v1/*` answers in the Runtime contract's error shape, every other route in the app's. */
+function apiError(pathname: string, status: number, contractCode: string, message: string) {
+  return NextResponse.json(
+    pathname.startsWith('/api/v1/')
+      ? { error: { code: contractCode, message } }
+      : { success: false, errorCode: 'INVALID_REQUEST', error: message },
+    { status },
+  );
+}
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -125,25 +138,39 @@ export async function proxy(request: NextRequest) {
   // This machine-only route verifies its own signed gateway request in Node.
   if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
 
+  if (
+    (pathname === '/workbench' || pathname.startsWith('/workbench/')) &&
+    !isWorkbenchEntryEnabled()
+  ) {
+    return new NextResponse('Not found', { status: 404 });
+  }
+
   // Accounts, when this deployment has them: signed-out browsers go to the
   // login page and signed-out API calls answer 401 before any handler runs.
   const authResponse = await enforceAuth(request);
   if (authResponse) return authResponse;
 
-  // Return an actual server-side 404 when either half of the workbench is off.
-  // Edge proxy cannot reliably inspect server-only deployment variables,
-  // so it enforces the public gate and leaves the complete runtime/database
-  // check to Node. A Node-hosted proxy uses the same gate as startup.
-  const canInspectServerRuntime = process.env.NEXT_RUNTIME !== 'edge';
-  const workbenchEnabled =
-    isWorkbenchEnabled() && (!canInspectServerRuntime || isAgentRuntimeConfigured());
-  if (!workbenchEnabled && (pathname === '/workbench' || pathname.startsWith('/workbench/'))) {
-    return new NextResponse('Not found', { status: 404 });
-  }
+  // Keep the existing access/auth gates ahead of migration errors. Ported
+  // from upstream's `middleware.ts` (retired provider headers reject here,
+  // in the fork's Next 16 proxy).
+  const forward = (identity: NavigationIdentity | undefined) => {
+    if (pathname.startsWith('/api/') && pathname !== '/api/health') {
+      const deprecated = DEPRECATED_PROVIDER_HEADERS.filter((name) => request.headers.has(name));
+      if (deprecated.length) {
+        return apiError(
+          pathname,
+          400,
+          'INVALID_REQUEST',
+          `Remove deprecated provider headers: ${deprecated.join(', ')}. Configure providers and slots in OpenMAIC instead. Migration: ${PROVIDER_MIGRATION_URL}`,
+        );
+      }
+    }
+    return next(request, identity);
+  };
 
   // Accounts are the identity: no anonymous cookie is minted for them, and a
   // valid session already proves more than the shared access code does.
-  if (authEnabled()) return next(request, undefined);
+  if (authEnabled()) return forward(undefined);
 
   // One anonymous owner per browser, established on the page response before
   // any API request can mint its own.
@@ -155,26 +182,23 @@ export async function proxy(request: NextRequest) {
 
   const accessCode = process.env.ACCESS_CODE;
   if (!accessCode) {
-    return next(request, identity);
+    return forward(identity);
   }
 
   // Whitelist: access-code endpoints, health check
   if (pathname.startsWith('/api/access-code/') || pathname === '/api/health') {
-    return next(request, identity);
+    return forward(identity);
   }
 
   // Check cookie — validate HMAC signature, not just existence
   const cookie = request.cookies.get('openmaic_access');
   if (cookie?.value && (await verifyAccessTokenEdge(cookie.value, accessCode))) {
-    return next(request, identity);
+    return forward(identity);
   }
 
   // API requests without valid cookie → 401
   if (pathname.startsWith('/api/')) {
-    return NextResponse.json(
-      { success: false, errorCode: 'INVALID_REQUEST', error: 'Access code required' },
-      { status: 401 },
-    );
+    return apiError(pathname, 401, 'UNAUTHENTICATED', 'Access code required');
   }
 
   // Page requests → let through, frontend shows modal

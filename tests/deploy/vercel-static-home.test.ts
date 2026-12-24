@@ -1,8 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { staticHomeUsesWorkbench } from '@/components/static-ui/home-surface';
 import { roleHomePath } from '@/lib/server/auth/config';
 import { safeNextPath } from '@/lib/server/auth/guards';
+
+const ROOT = path.resolve(__dirname, '../..');
 
 /**
  * The static Vercel home cannot read the session cookie at build time, so the
@@ -10,6 +14,13 @@ import { safeNextPath } from '@/lib/server/auth/guards';
  * the workbench there would bypass `/workspace`'s teacher/admin gate.
  */
 describe('static home role routing', () => {
+  it('does not invoke the retired importer vendor build from the Vercel static script', () => {
+    const build = fs.readFileSync(path.join(ROOT, 'deploy/scripts/build-vercel-static.sh'), 'utf8');
+    expect(build).toContain('node scripts/build-standalone-player.mjs');
+    expect(build).toContain('park app/auth/callback');
+    expect(build).not.toMatch(/sync-maic-importer|assert-vendor-maic-importer/);
+  });
+
   it('keeps a signed-in student on the classic home in a workbench build', () => {
     expect(roleHomePath('student', true)).toBe('/');
     expect(staticHomeUsesWorkbench('signed-in', true, 'student')).toBe(false);
