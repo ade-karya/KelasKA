@@ -8,7 +8,7 @@
  * authenticated admin.
  */
 export function adminMutationInit(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown,
 ): RequestInit {
   if (method === 'GET') return { method, cache: 'no-store' };

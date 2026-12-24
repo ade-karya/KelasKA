@@ -51,6 +51,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { adminMutationInit } from '@/lib/admin/mutation-request';
 import { ONBOARDING_PROVIDERS, onboardingProvider } from '@/lib/config/api-key-onboarding';
 import { PROVIDERS } from '@/lib/ai/providers';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -95,12 +96,7 @@ async function mutate(
   method: 'PATCH' | 'PUT' | 'DELETE',
   body?: unknown,
 ): Promise<{ ok: boolean; code?: string; message?: string; status: number }> {
-  const response = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: 'no-store',
-  });
+  const response = await fetch(path, adminMutationInit(method, body));
   const data = (await response.json().catch(() => ({}))) as {
     errorCode?: string;
     error?: { code?: string; message?: string } | string;

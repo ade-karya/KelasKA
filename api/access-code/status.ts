@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import { applyVercelEnv, authEnabled } from '../_lib/env.js';
 import { getCookie, sendApiSuccess, sendMethodNotAllowed } from '../_lib/http.js';
 
 export const config = { api: { bodyParser: false } };
@@ -31,7 +32,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const accessCode = process.env.ACCESS_CODE?.trim();
+  const env = applyVercelEnv(process.env);
+  if (authEnabled(env)) {
+    sendApiSuccess(res, { enabled: false, authenticated: true });
+    return;
+  }
+
+  const accessCode = env.ACCESS_CODE?.trim();
   if (!accessCode) {
     sendApiSuccess(res, { enabled: false, authenticated: true });
     return;
