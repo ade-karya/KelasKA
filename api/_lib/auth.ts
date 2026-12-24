@@ -609,7 +609,7 @@ export async function resolveGoogleAccount(
 /* -------------------------------------------------------------------------- */
 
 /**
- * Only `ade781@gmail.com`, signed in with an active admin session, may start
+ * Only `ade781@dinas.belajar.id`, signed in with an active admin session, may start
  * the Kaggle compute node. Everyone else (including other admins) is refused.
  */
 export function canWakeCompute(user: AuthUser | null | undefined): boolean {

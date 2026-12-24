@@ -14,7 +14,7 @@
  */
 
 /** The only account allowed to start the on-demand Kaggle session. */
-export const WAKE_ADMIN_EMAIL = 'ade781@gmail.com';
+export const WAKE_ADMIN_EMAIL = 'ade781@dinas.belajar.id';
 
 /** The signed session cookie, shared with the Next.js app on the Kaggle node. */
 export const AUTH_COOKIE = 'kelaska_session';

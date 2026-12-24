@@ -78,7 +78,7 @@ by Vercel functions and Postgres.
 There is no wake or polling on page load and no wake when `/api/auth/me` fails.
 `/api/auth/me`, logout, account updates and the Supabase callback run directly
 on Vercel. The admin page shows the compute controls only to
-`ade781@gmail.com`; `POST /api/wake` independently verifies the signed,
+`ade781@dinas.belajar.id`; `POST /api/wake` independently verifies the signed,
 active admin session against the shared Postgres account tables.
 
 The page has two explicit actions:

@@ -1,7 +1,7 @@
 /**
  * Vercel function that wakes the on-demand Kaggle compute node.
  *
- * Only the account `ade781@gmail.com` may start the node, with an explicit
+ * Only the account `ade781@dinas.belajar.id` may start the node, with an explicit
  * button press on the static UI's `/admin` page (`AdminConsole` → `POST
  * /api/wake`). Nothing wakes it automatically: the account layer is served by
  * the Vercel auth functions, so the browser stays usable while the Kaggle
@@ -54,7 +54,7 @@ export interface WakeAuthorization {
 }
 
 /**
- * Authorize a wake request: an active admin session for `ade781@gmail.com`
+ * Authorize a wake request: an active admin session for `ade781@dinas.belajar.id`
  * (the token signature plus the revocable `auth_sessions` row, read from the
  * same environment the Kaggle app uses). Every other caller is refused,
  * including other admins and unauthenticated probes.

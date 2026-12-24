@@ -15,8 +15,37 @@ import {
   splitKernelRef,
   startColabGpuRuntime,
 } from '@/api/wake';
-import { wakeComputeBackend } from '@/lib/deploy/wake-compute';
+import { canWakeCompute } from '@/api/_lib/auth';
+import { isWakeAdminEmail as isServerWakeAdmin } from '@/api/_lib/env';
+import {
+  wakeComputeBackend,
+  isWakeAdminEmail as isClientWakeAdmin,
+} from '@/lib/deploy/wake-compute';
 import { isSameOriginJsonRequest } from '@/api/_lib/http';
+
+describe('wake authorization', () => {
+  const user = {
+    id: 'user-1',
+    email: 'ade781@dinas.belajar.id',
+    name: 'Admin',
+    role: 'admin' as const,
+    active: true,
+    createdAt: '2026-12-24T00:00:00.000Z',
+    updatedAt: '2026-12-24T00:00:00.000Z',
+    lastLoginAt: null,
+    apiKeyExempt: false,
+  };
+
+  it('allows only the active admin wake account', () => {
+    expect(isServerWakeAdmin('ade781@dinas.belajar.id')).toBe(true);
+    expect(isClientWakeAdmin('ADE781@DINAS.BELAJAR.ID')).toBe(true);
+    expect(isServerWakeAdmin('other-admin@example.com')).toBe(false);
+    expect(canWakeCompute(user)).toBe(true);
+    expect(canWakeCompute({ ...user, email: 'other-admin@example.com' })).toBe(false);
+    expect(canWakeCompute({ ...user, active: false })).toBe(false);
+    expect(canWakeCompute({ ...user, role: 'teacher' })).toBe(false);
+  });
+});
 
 describe('Kaggle wake function', () => {
   it('accepts only same-origin JSON wake requests', () => {

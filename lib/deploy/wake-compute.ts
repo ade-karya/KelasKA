@@ -2,14 +2,14 @@
  * Ask Vercel to start the on-demand compute service.
  *
  * The account layer (login, session, admin page) is served by the Vercel
- * functions, so nothing calls this automatically: the `ade781@gmail.com`
+ * functions, so nothing calls this automatically: the `ade781@dinas.belajar.id`
  * admin starts the Kaggle CPU app or requests a Colab API GPU runtime manually from
  * `/admin`. The Vercel function checks `kelaska_session` (active admin
- * `ade781@gmail.com`) before dispatching either operation.
+ * `ade781@dinas.belajar.id`) before dispatching either operation.
  */
 
 /** The only account allowed to start on-demand compute. */
-export const WAKE_ADMIN_EMAIL = 'ade781@gmail.com';
+export const WAKE_ADMIN_EMAIL = 'ade781@dinas.belajar.id';
 
 /** Whether an account e-mail may see the manual wake button (server re-checks). */
 export function isWakeAdminEmail(email: string | null | undefined): boolean {
