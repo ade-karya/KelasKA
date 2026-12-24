@@ -1,46 +1,48 @@
-# Pemecahan deployment — Vercel, Cloudflare, Kaggle, Colab
+# Deployment — Vercel, Cloudflare, Kaggle, Colab
 
-Satu codebase Next.js, beberapa profil deployment. Kode aplikasi **tidak** dipecah
-menjadi `apps/*`; yang dipecah adalah konfigurasi, env, skrip, dan dokumentasi
-per target. Satu baris kode bersama (`lib/config/deploy-target.ts`) memberi tahu
-proses apa yang boleh ia lakukan di host tempat ia berjalan.
+Satu codebase Next.js dengan profil deployment berbeda. Kode aplikasi **tidak**
+dipecah menjadi `apps/*`; yang berbeda adalah konfigurasi, env, skrip, dan
+dokumentasi tiap target.
 
-> **Active profile on the `deploy/vercel` and `deploy/kaggle` branches:** the
-> full workbench UI is exported statically with **zero** Vercel functions and
-> every `/api/*` call is a CDN rewrite to a Kaggle tunnel (see
-> [Two-branch deployment](#two-branch-deployment-vercel-ui--kaggle-compute-current-goal)
-> below). The `deploy/spa` + one-function profile in the matrix remains the
-> fallback for the Cloudflare-Worker topology.
+> **Current split topology:** Cloudflare routes the public hostname, Vercel
+> serves the static UI/status fallback, and the existing app backend keeps the
+> application, database, LLM, and generation queue. An explicit admin action
+> asks the Worker to provision/reuse a Colab GPU runtime through the official
+> Colab API. This does not start compute on page load or authentication failure.
+> The bounded Colab media-job transport is in place, but ordinary image/ASR/TTS
+> provider adapters are **not connected yet**; do not treat it as live media
+> generation. See [`split-deployment.md`](split-deployment.md) and
+> [`vercel/README.md`](vercel/README.md).
 
 ## Matriks kemampuan
 
-| Profil | Cara jalan | Worker latar belakang | FS lokal awet | Proses/GPU lokal | Peran |
-| --- | --- | --- | --- | --- | --- |
-| `self-hosted` | Docker Compose / `bun run start` / PM2 | ya | ya | ya | aplikasi penuh (default) |
-| `kaggle` | `install.sh --kaggle` di notebook | ya | tidak | ya (bila GPU ada) | aplikasi penuh + layanan GPU |
-| `colab` | `install.sh --colab` di runtime | ya | tidak | ya (bila GPU ada) | aplikasi penuh + layanan GPU |
-| `vercel` (Hobby) | `deploy/spa` + 1 function | **tidak** | tidak | tidak | UI statis, proxy `/api/*`, pemicu Kaggle |
-| `cloudflare` | Cloudflare Containers | **tidak** | tidak | tidak | UI, pustaka kursus, auth, API DB |
+| Profil | Peran | Catatan |
+| --- | --- | --- |
+| `self-hosted` | aplikasi penuh | Docker Compose / `bun run start` / PM2 |
+| `kaggle` | backend penuh atau worker GPU lama | Hanya jika diaktifkan eksplisit; bukan jalur GPU aktif untuk deployment split |
+| `colab` | app node atau runtime GPU API | App node manual dan runtime media API adalah runtime terpisah |
+| `vercel` (Hobby) | UI statis / fallback | Tidak menjalankan aplikasi Next.js penuh pada batas 12 function |
+| `cloudflare` | Worker routing/orchestration | Worker mengatur rute/queue dan Colab API; bukan runner model lokal |
 
-Vercel berjalan dalam **mode terbatas**: karena Hobby hanya mengizinkan 12
-Serverless Function, app Next.js penuh (~126 route) tidak bisa di-deploy. Yang
-dipakai adalah static export `deploy/spa` plus satu function catch-all yang
-meneruskan `/api/*` ke backend dan menjalankan kernel Kaggle lewat API.
-Pembuatan kursus, agen, dan media/GPU dijalankan oleh **worker eksternal** di
-Kaggle yang memakai `DATABASE_URL` yang sama. Cloudflare Containers memakai
-app penuh dalam mode terbatas.
+Vercel Hobby tidak dapat menjalankan app Next.js penuh (~126 route) karena
+batas Serverless Function. Pada split deployment, halaman statis dan API
+routing dipisahkan: Cloudflare Worker meneruskan trafik ke backend yang sudah
+ada dan hanya memulai Colab setelah permintaan eksplisit yang terautentikasi.
+Kaggle GPU worker yang lama masih terdokumentasi untuk kompatibilitas, tetapi
+bukan lagi jalur start media pada Worker ini.
 
-> Untuk deployment split lama (Cloudflare Worker + tunnel Colab/Kaggle), lihat
-> [`split-deployment.md`](split-deployment.md). Profil `deploy/spa` + satu
-> function (Vercel + Kaggle on-demand) tetap tersedia sebagai fallback; lihat
-> [`vercel/README.md`](vercel/README.md) dan [`kaggle/README.md`](kaggle/README.md).
+Untuk detail alur aktif dan batas integrasi, lihat
+[`split-deployment.md`](split-deployment.md) dan
+[`vercel/README.md`](vercel/README.md). Dokumentasi `kaggle/` yang lama
+menjelaskan profil kompatibilitas/legacy dan tidak berarti Worker aktif akan
+memulai GPU Kaggle.
 
-## Two-branch deployment: Vercel UI + Kaggle compute (current goal)
+## Legacy two-branch deployment: Vercel UI + Kaggle compute
 
-`deploy/vercel` and `deploy/kaggle` carry the same application code but different
-deployment config. Vercel Hobby serves the **static UI with zero functions**;
-every `/api/*` call is a CDN rewrite to the Kaggle tunnel, where the full app and
-the GPU services run in one 2× T4 session. See
+The `deploy/vercel` and `deploy/kaggle` branches retain an older topology.
+Vercel Hobby serves the **static UI with zero functions**; API traffic can be
+rewritten to a Kaggle tunnel where the full app and GPU services share one
+session. This is not the current Cloudflare/Colab API GPU-start path. See
 [`deploy/vercel/README.md`](./vercel/README.md) for the Vercel project setup and
 environment variables, and [`deploy/kaggle/README.md`](./kaggle/README.md) for
 the Kaggle notebook (`KelasKA-Kaggle-Deploy.ipynb`, generated from
@@ -50,13 +52,12 @@ the Kaggle notebook (`KelasKA-Kaggle-Deploy.ipynb`, generated from
  browser ──▶ Vercel (static UI, 0 functions)
                  │  /api/* → CDN rewrite → KAGGLE_ORIGIN + proxy token
                  ▼
-              Kaggle 2× T4: Next.js app :3000 + ComfyUI/VoxCPM/FunASR
+               Legacy Kaggle: Next.js app :3000 + GPU services
 ```
 
-The `deploy/spa` + one-function profile described below remains available for
-the Worker-driven topology (`kelas.riau.ai` and an on-demand Kaggle worker).
-Do not confuse its `STATIC_UI_ENABLED` switch with the `STATIC_UI=1` build used
-by these two branches.
+Use [`split-deployment.md`](split-deployment.md) for the current Worker-routed
+topology. Do not infer that a page/API request starts the legacy Kaggle GPU
+worker.
 
 ---
 

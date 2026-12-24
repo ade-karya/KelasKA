@@ -142,9 +142,10 @@ export async function saveAndRunKernel(
     language: 'python',
     kernelType: 'script',
     isPrivate: true,
-    enableGpu: true,
+    // This legacy coordinator starts only the CPU app topology. GPU media
+    // work is provisioned separately through the Colab API bridge.
+    enableGpu: false,
     enableInternet: true,
-    machineShape: env.KAGGLE_MACHINE_SHAPE || 'NvidiaTeslaT4',
     datasetDataSources: env.KAGGLE_DATASET ? [env.KAGGLE_DATASET] : [],
     categoryIds: [],
     // The Kaggle SDK serializes enums by *name*, not by numeric value; 1 here

@@ -11,6 +11,22 @@
       "dest": "/api/wake"
     },
     {
+      "src": "/api/auth/me",
+      "dest": "/api/auth/me"
+    },
+    {
+      "src": "/api/auth/logout",
+      "dest": "/api/auth/logout"
+    },
+    {
+      "src": "/api/auth/account",
+      "dest": "/api/auth/account"
+    },
+    {
+      "src": "/api/auth/supabase/callback",
+      "dest": "/api/auth/supabase/callback"
+    },
+    {
       "src": "/api/(.*)",
       "dest": "${KAGGLE_ORIGIN}/api/$1",
       "env": ["KAGGLE_ORIGIN"],

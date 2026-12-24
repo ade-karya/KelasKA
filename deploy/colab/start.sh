@@ -3,7 +3,7 @@
 # Start the Colab half of the deployment after `install.sh --colab` has built
 # the app once:
 #
-#   - the loopback GPU proxy (the app calls Kaggle through Cloudflare Access),
+#   - the legacy loopback compatibility proxy (it does not start model services),
 #   - the Cloudflare Tunnel that publishes the app at api.kelaska.riau.ai,
 #   - PM2 for the Next.js server.
 #
@@ -22,12 +22,15 @@ if [[ -f .env.local ]]; then
 fi
 
 : "${KELASKA_COLAB_TUNNEL_TOKEN:?Set KELASKA_COLAB_TUNNEL_TOKEN (Cloudflare Tunnel token) first.}"
-export KELASKA_GPU_ORIGIN="${KELASKA_GPU_ORIGIN:-https://gpu.kelaska.riau.ai}"
+export KELASKA_GPU_BACKEND="${KELASKA_GPU_BACKEND:-local}"
+export KELASKA_GPU_MODELS_DIR="${KELASKA_GPU_MODELS_DIR:-/content/gpu-models}"
 export KELASKA_GPU_PROXY_PORT="${KELASKA_GPU_PROXY_PORT:-8787}"
 
-if [[ -z "${CF_ACCESS_CLIENT_ID:-}" || -z "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
-  echo "[colab] WARNING: CF_ACCESS_CLIENT_ID/CF_ACCESS_CLIENT_SECRET are empty." >&2
-  echo "[colab]          gpu.kelaska.riau.ai is Access-protected, so every GPU request will fail with 403." >&2
+if [[ "$KELASKA_GPU_BACKEND" != "local" ]]; then
+  export KELASKA_GPU_ORIGIN="${KELASKA_GPU_ORIGIN:-https://gpu.kelaska.riau.ai}"
+  if [[ -z "${CF_ACCESS_CLIENT_ID:-}" || -z "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
+    echo "[colab] WARNING: remote GPU backend has no Cloudflare Access service token." >&2
+  fi
 fi
 
 PID_DIR="${KELASKA_PID_DIR:-/tmp}"
@@ -47,7 +50,7 @@ alive() {
 
 start_proxy() {
   if alive "$PROXY_PID"; then
-    echo "[colab] GPU proxy already running (PID $(cat "$PROXY_PID"))"
+    echo "[colab] compatibility proxy already running (PID $(cat "$PROXY_PID"))"
     return
   fi
   local runtime
@@ -56,7 +59,7 @@ start_proxy() {
   elif command -v bun >/dev/null 2>&1; then
     runtime=bun
   else
-    echo "[colab] neither node nor bun is available for the GPU proxy" >&2
+    echo "[colab] neither node nor bun is available for the compatibility proxy" >&2
     return 1
   fi
   : >"$PROXY_LOG"
@@ -64,11 +67,11 @@ start_proxy() {
   echo $! >"$PROXY_PID"
   sleep 1
   if ! alive "$PROXY_PID"; then
-    echo "[colab] GPU proxy failed to start; see $PROXY_LOG" >&2
+    echo "[colab] compatibility proxy failed to start; see $PROXY_LOG" >&2
     tail -n 40 "$PROXY_LOG" >&2 || true
     return 1
   fi
-  echo "[colab] GPU proxy started (PID $(cat "$PROXY_PID"), log $PROXY_LOG)"
+  echo "[colab] compatibility proxy started (PID $(cat "$PROXY_PID"), log $PROXY_LOG)"
 }
 
 install_cloudflared() {

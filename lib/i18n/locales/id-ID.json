@@ -4231,7 +4231,20 @@
     "exemptOff": "Akun wajib memasukkan key lagi.",
     "neverVerified": "Belum pernah",
     "keyUnreadable": "tersimpan tapi tidak terbaca",
-    "verifyFailed": "Penyedia menolak key"
+    "verifyFailed": "Penyedia menolak key",
+    "wakeTitle": "Kontrol sesi komputasi",
+    "wakeHint": "Mulai aplikasi Kaggle atau minta runtime GPU melalui API Colab. Kelayakan, kuota, dan kapasitas Colab berlaku; hanya akun ini yang dapat mengajukan permintaan.",
+    "wakeButton": "Mulai aplikasi Kaggle",
+    "wakeStarting": "Memulai aplikasi Kaggle…",
+    "wakeStarted": "Sesi Kaggle sedang dimulai. Proses boot memakan 10–15 menit; pengguna lain dapat masuk setelah sesi aktif.",
+    "wakePending": "Permintaan diterima (status: {{status}}). Sesi akan aktif setelah proses boot selesai.",
+    "wakeFailed": "Gagal memulai layanan komputasi: {{message}}",
+    "wakeForbidden": "Hanya akun yang berwenang yang dapat memulai layanan komputasi.",
+    "wakeOpenLog": "Buka tugas di Kaggle",
+    "wakeGpuButton": "Minta GPU Colab",
+    "wakeGpuStarting": "Meminta GPU Colab…",
+    "wakeGpuStarted": "Cloudflare menerima permintaan GPU Colab. Pembuatan runtime mungkin memerlukan beberapa menit.",
+    "wakeOpenColab": "Buka Colab"
   },
   "onboarding": {
     "badge": "Wajib sebelum mulai",

@@ -218,9 +218,10 @@ export async function saveAndRunKernel(
     language: 'python',
     kernelType: 'script',
     isPrivate: true,
-    enableGpu: true,
+    // Legacy launch helpers start CPU app sessions only. GPU work is routed
+    // to the Colab API runtime bridge, never to an on-demand Kaggle GPU kernel.
+    enableGpu: false,
     enableInternet: true,
-    machineShape: config.machineShape,
     datasetDataSources: config.dataset ? [config.dataset] : [],
     categoryIds: [],
     // The Kaggle SDK serializes enums by name, not by numeric value.

@@ -1,10 +1,16 @@
 import { Coordinator } from './coordinator';
 import { clearKernelSource } from './kaggle';
+import {
+  handleColabJob,
+  handleColabRuntimeStart,
+  reapAbandonedColabJobs,
+  resumePendingColabRuntime,
+} from './colab';
 import { checkAll } from './health';
 import { bearerToken, errorMessage, intEnv, json, secretEquals } from './http';
 import { backendOffline, proxyRequest } from './proxy';
 import { enqueueGenerationStart, pollQueuedJob, queueCount } from './queue';
-import { isDocumentRequest, isQueueableStart, needsGpu, upstreamFor } from './routing';
+import { isDocumentRequest, isQueueableStart, upstreamFor } from './routing';
 import {
   handleSessionStart,
   markSessionOnline,
@@ -31,18 +37,6 @@ async function coordinatorState(env: Env): Promise<CoordinatorState | null> {
   }
 }
 
-/** Ask the single-flight object for a GPU box. Never blocks the caller. */
-async function ensureGpu(env: Env): Promise<CoordinatorState | null> {
-  try {
-    const response = await coordinator(env).fetch('https://coordinator/desire', {
-      method: 'POST',
-    });
-    return (await response.json()) as CoordinatorState;
-  } catch {
-    return null;
-  }
-}
-
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -59,7 +53,8 @@ export default {
 
     if (path === '/__kelaska/status') return status(env);
     if (path === '/__kelaska/gpu/lease') return gpuLease(request, env);
-    if (path.startsWith('/__kelaska/admin/')) return admin(request, env);
+    if (path === '/__kelaska/colab/jobs') return handleColabJob(request, env);
+    if (path.startsWith('/__kelaska/admin/')) return admin(request, env, ctx);
     if (path.startsWith('/__kelaska/jobs/')) return pollQueuedJob(request, env);
 
     const staticUi = staticUiEnabled(env);
@@ -102,16 +97,9 @@ export default {
       if (!backendOnline) {
         const queued = await enqueueGenerationStart(request.clone(), env);
         if (queued) {
-          ctx.waitUntil(env.STATE.put('gpu:lastRequest', String(Date.now())));
-          ctx.waitUntil(ensureGpu(env));
           return queued;
         }
       }
-    }
-
-    if (needsGpu(path, request.method)) {
-      ctx.waitUntil(env.STATE.put('gpu:lastRequest', String(Date.now())));
-      ctx.waitUntil(ensureGpu(env));
     }
 
     if (staticUi && path.startsWith('/api/')) ctx.waitUntil(noteSessionActivity(env));
@@ -142,6 +130,8 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(checkAll(env));
+    ctx.waitUntil(resumePendingColabRuntime(env));
+    ctx.waitUntil(reapAbandonedColabJobs(env));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -183,6 +173,8 @@ async function status(env: Env): Promise<Response> {
     queue,
     kaggle,
     sessionStatus,
+    colabRuntimeStatus,
+    colabRuntimeLastReadyAt,
   ] = await Promise.all([
     env.STATE.get('colab:status'),
     env.STATE.get('colab:lastSeen'),
@@ -194,6 +186,8 @@ async function status(env: Env): Promise<Response> {
     queueCount(env),
     coordinatorState(env),
     env.STATE.get('session:status'),
+    env.STATE.get('colab:api:status'),
+    env.STATE.get('colab:api:lastReadyAt'),
   ]);
 
   return json({
@@ -223,6 +217,10 @@ async function status(env: Env): Promise<Response> {
       : null,
     queue,
     session: sessionStatus ?? 'unknown',
+    colabRuntime: {
+      status: colabRuntimeStatus ?? 'unknown',
+      lastReadyAt: numberOrNull(colabRuntimeLastReadyAt),
+    },
     lastCheck: numberOrNull(lastCheck),
   });
 }
@@ -254,14 +252,34 @@ async function gpuLease(request: Request, env: Env): Promise<Response> {
   });
 }
 
-async function admin(request: Request, env: Env): Promise<Response> {
+async function admin(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (!secretEquals(env.EDGE_ADMIN_TOKEN, bearerToken(request))) {
     return json({ error: 'forbidden' }, 401);
   }
   const action = new URL(request.url).pathname.slice('/__kelaska/admin/'.length);
   switch (action) {
+    case 'colab/start':
+      return handleColabRuntimeStart(request, env, ctx);
+    case 'colab/state': {
+      const [status, lastReadyAt, lastError] = await Promise.all([
+        env.STATE.get('colab:api:status'),
+        env.STATE.get('colab:api:lastReadyAt'),
+        env.STATE.get('colab:api:lastError'),
+      ]);
+      return json({
+        status: status ?? 'unknown',
+        lastReadyAt: numberOrNull(lastReadyAt),
+        lastError,
+      });
+    }
     case 'warmup':
-      return json((await ensureGpu(env)) ?? { status: 'unknown' });
+      return json(
+        {
+          success: false,
+          error: 'Kaggle GPU startup is disabled; use the Colab API runtime control.',
+        },
+        410,
+      );
     case 'stop': {
       const response = await coordinator(env).fetch('https://coordinator/stop', { method: 'POST' });
       return json(await response.json());

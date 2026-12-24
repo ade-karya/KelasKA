@@ -20,17 +20,6 @@ import type { Env, Upstream } from './types';
 /** Paths whose request body is small enough to park in KV while Colab wakes. */
 const QUEUEABLE_PATHS = new Set<string>(['/api/generation-runs']);
 
-/** Heavy paths that are worth starting the Kaggle GPU box for. */
-const GPU_PATHS = [
-  '/api/generate/image',
-  '/api/generate/tts',
-  '/api/generate/video',
-  '/api/generate/voice',
-  '/api/transcription',
-  '/api/chat/',
-  '/api/agent/',
-];
-
 export function isWorkerPath(pathname: string): boolean {
   return pathname === '/__kelaska' || pathname.startsWith('/__kelaska/');
 }
@@ -40,6 +29,16 @@ export function isWorkerPath(pathname: string): boolean {
  * assets go to Vercel, API calls go to the live app session.
  */
 export function upstreamFor(pathname: string, _method: string, env: Env): Upstream {
+  // Auth and the explicit wake function are Vercel functions. They must stay
+  // reachable even when the session app is offline; otherwise /api/auth/me,
+  // /api/auth/supabase/callback and /api/wake never reach the function host.
+  if (
+    pathname === '/api/wake' ||
+    pathname.startsWith('/api/wake/') ||
+    pathname.startsWith('/api/auth/')
+  ) {
+    return 'vercel';
+  }
   if (!staticUiEnabled(env)) return 'colab';
   return pathname.startsWith('/api/') ? 'session' : 'vercel';
 }
@@ -51,11 +50,4 @@ export function isDocumentRequest(request: Request): boolean {
 
 export function isQueueableStart(pathname: string, method: string): boolean {
   return method === 'POST' && QUEUEABLE_PATHS.has(pathname);
-}
-
-export function needsGpu(pathname: string, method: string): boolean {
-  if (pathname === '/api/generation-runs') return method === 'POST';
-  if (pathname === '/api/generate-classroom') return method === 'POST';
-  if (method !== 'POST' && method !== 'PUT') return false;
-  return GPU_PATHS.some((prefix) => pathname.startsWith(prefix));
 }

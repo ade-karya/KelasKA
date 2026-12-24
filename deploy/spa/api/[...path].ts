@@ -159,9 +159,9 @@ async function wakeKernel(): Promise<WakeResult> {
     language: 'python',
     kernelType: 'script',
     isPrivate: true,
-    enableGpu: true,
+    // CPU fallback only. GPU media work is routed through the Colab API bridge.
+    enableGpu: false,
     enableInternet: true,
-    machineShape: process.env.KAGGLE_MACHINE_SHAPE?.trim() || 'NvidiaTeslaT4',
     datasetDataSources: process.env.KAGGLE_DATASET?.trim()
       ? [process.env.KAGGLE_DATASET.trim()]
       : [],
@@ -249,9 +249,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       if (key === 'set-cookie') {
         // The SPA lives on kelas.riau.ai; a cookie scoped to a different host
         // would never come back to this proxy. Keep it host-only.
-        const cookies = value.split(/,(?=\s*[^;,=]+\s*=)/).map((cookie) =>
-          cookie.replace(/;\s*Domain=[^;]+/i, '').trim(),
-        );
+        const cookies = value
+          .split(/,(?=\s*[^;,=]+\s*=)/)
+          .map((cookie) => cookie.replace(/;\s*Domain=[^;]+/i, '').trim());
         for (const cookie of cookies) res.setHeader('set-cookie', cookie);
         return;
       }

@@ -32,6 +32,11 @@ VERCEL_ORIGIN = "https://kelaska.vercel.app"
 # are only called by this Worker (and by the Colab GPU proxy).
 COLAB_ORIGIN = "https://api.kelaska.riau.ai"
 GPU_ORIGIN = "https://gpu.kelaska.riau.ai"
+# Colab API GPU runtime requested by the admin and reused for bounded media
+# jobs. The OAuth secrets below must belong to the allowlisted Google account.
+COLAB_GPU_ACCELERATOR = "T4"
+COLAB_GPU_SHAPE = "SHAPE_STANDARD"
+COLAB_RUNTIME_ID = "kelaska-media-gpu"
 # Kaggle kernel that runs the GPU services. The Worker pushes the script from
 # KERNEL_SOURCE_URL as a new version, so the kernel stays versioned in git.
 # SaveKernel's `slug` is the full owner/kernel-slug ref, so keep the owner here.
@@ -66,6 +71,11 @@ new_sqlite_classes = ["Coordinator"]
 crons = ["*/2 * * * *"]
 
 # Secrets (set with `wrangler secret put <NAME>`):
+#   COLAB_API_CLIENT_ID       OAuth client used by the allowlisted Colab account.
+#   COLAB_API_CLIENT_SECRET
+#   COLAB_API_REFRESH_TOKEN   Offline refresh token with the Colab API scope.
+#   COLAB_JOB_TOKEN           Shared only with trusted app-server media adapters;
+#                             never place it in the browser bundle.
 #   CF_ACCESS_CLIENT_ID       Cloudflare Access service token for api./gpu.
 #   CF_ACCESS_CLIENT_SECRET
 #   KAGGLE_USERNAME           Kaggle username from kaggle.json, NOT the Gmail address

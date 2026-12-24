@@ -4258,7 +4258,20 @@
     "exemptOff": "The account must enter a key again.",
     "neverVerified": "Never",
     "keyUnreadable": "stored but unreadable",
-    "verifyFailed": "The provider refused the key"
+    "verifyFailed": "The provider refused the key",
+    "wakeTitle": "Compute controls",
+    "wakeHint": "Start the Kaggle app or request a Colab API GPU runtime. Colab eligibility, quota, and capacity apply; only this account can request it.",
+    "wakeButton": "Start Kaggle app",
+    "wakeStarting": "Starting Kaggle app…",
+    "wakeStarted": "The Kaggle session is starting. Booting takes 10–15 minutes; other users can sign in once it is online.",
+    "wakePending": "Request accepted (status: {{status}}). The session will be online once boot finishes.",
+    "wakeFailed": "Could not start the compute service: {{message}}",
+    "wakeForbidden": "Only the authorized account can start compute services.",
+    "wakeOpenLog": "Open the task on Kaggle",
+    "wakeGpuButton": "Request Colab GPU",
+    "wakeGpuStarting": "Requesting Colab GPU…",
+    "wakeGpuStarted": "Cloudflare accepted the Colab GPU request. Runtime creation may take several minutes.",
+    "wakeOpenColab": "Open Colab"
   },
   "onboarding": {
     "badge": "Required before you start",

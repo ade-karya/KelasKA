@@ -32,6 +32,17 @@ export interface Env {
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
 
+  /** User-authorized OAuth credentials for the Colab API beta. */
+  COLAB_API_CLIENT_ID?: string;
+  COLAB_API_CLIENT_SECRET?: string;
+  COLAB_API_REFRESH_TOKEN?: string;
+  /** Preferred accelerator from list_runtime_specs (for example T4 or L4). */
+  COLAB_GPU_ACCELERATOR?: string;
+  COLAB_GPU_SHAPE?: string;
+  COLAB_RUNTIME_ID?: string;
+  /** Server-to-server bearer for the Colab media job endpoint. */
+  COLAB_JOB_TOKEN?: string;
+
   /** Kaggle API credentials (Basic auth: username + API key). */
   KAGGLE_USERNAME?: string;
   KAGGLE_KEY?: string;
@@ -100,6 +111,6 @@ export interface QueuedJob {
   body: string;
   contentType: string;
   createdAt: number;
-  /** Wait for the GPU box as well as Colab before replaying this start. */
-  needsGpu: boolean;
+  /** Wait for the explicitly provisioned Colab API runtime before replay. */
+  needsColabRuntime: boolean;
 }

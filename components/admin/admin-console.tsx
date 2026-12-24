@@ -19,6 +19,7 @@ import {
   LayoutGrid,
   Loader2,
   Pencil,
+  Play,
   Plus,
   Search,
   ShieldCheck,
@@ -49,6 +50,12 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { adminMutationInit } from '@/lib/admin/mutation-request';
+import {
+  isWakeAdminEmail,
+  startColabGpuRuntime,
+  startKaggleCompute,
+  type WakeComputeResult,
+} from '@/lib/deploy/wake-compute';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { authRoleLabelKey, AUTH_ROLES, type AuthRole } from '@/lib/server/auth/config';
 
@@ -68,7 +75,11 @@ interface AdminUser {
 }
 
 interface AdminConsoleProps {
-  readonly currentUser: { readonly id: string; readonly name: string };
+  readonly currentUser: {
+    readonly id: string;
+    readonly name: string;
+    readonly email: string;
+  };
 }
 
 const ROLE_BADGE: Record<AuthRole, 'default' | 'secondary' | 'outline'> = {
@@ -123,6 +134,28 @@ export function AdminConsole({ currentUser }: AdminConsoleProps) {
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const [tab, setTab] = useState<'users' | 'keys'>('users');
+  const [waking, setWaking] = useState<'kaggle' | 'colab' | null>(null);
+  const [wakeResult, setWakeResult] = useState<{
+    readonly target: 'kaggle' | 'colab';
+    readonly result: WakeComputeResult;
+  } | null>(null);
+  const canWake = isWakeAdminEmail(currentUser.email);
+
+  const wake = useCallback(
+    async (target: 'kaggle' | 'colab') => {
+      if (waking) return;
+      setWaking(target);
+      setWakeResult(null);
+      try {
+        const result =
+          target === 'colab' ? await startColabGpuRuntime() : await startKaggleCompute();
+        setWakeResult({ target, result });
+      } finally {
+        setWaking(null);
+      }
+    },
+    [waking],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -206,6 +239,85 @@ export function AdminConsole({ currentUser }: AdminConsoleProps) {
             </Button>
           </div>
         </header>
+
+        {canWake && (
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Play className="h-4 w-4" />
+                  {t('admin.wakeTitle')}
+                </CardTitle>
+                <p className="mt-1 text-sm text-muted-foreground">{t('admin.wakeHint')}</p>
+              </div>
+              <Button onClick={() => void wake('kaggle')} disabled={waking !== null}>
+                {waking === 'kaggle' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                {t(waking === 'kaggle' ? 'admin.wakeStarting' : 'admin.wakeButton')}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => void wake('colab')}
+                disabled={waking !== null}
+              >
+                {waking === 'colab' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                {t(waking === 'colab' ? 'admin.wakeGpuStarting' : 'admin.wakeGpuButton')}
+              </Button>
+            </CardHeader>
+            {wakeResult && (
+              <CardContent className="space-y-2 text-sm">
+                {(() => {
+                  const result = wakeResult.result;
+                  const colab = wakeResult.target === 'colab';
+                  return (
+                    <>
+                      <p
+                        role="status"
+                        className={cn(
+                          'rounded-lg px-3 py-2',
+                          result.ok
+                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                            : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
+                        )}
+                      >
+                        {result.ok
+                          ? result.started
+                            ? t(colab ? 'admin.wakeGpuStarted' : 'admin.wakeStarted')
+                            : t('admin.wakePending', {
+                                status: result.state ?? String(result.httpStatus),
+                              })
+                          : result.httpStatus === 401 || result.httpStatus === 403
+                            ? t('admin.wakeForbidden')
+                            : t('admin.wakeFailed', {
+                                message:
+                                  result.message ??
+                                  `${t('admin.invalidRequest')} (${result.httpStatus || 'network'})`,
+                              })}
+                      </p>
+                      {result.url && (
+                        <a
+                          href={result.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block text-xs font-medium text-primary underline underline-offset-2"
+                        >
+                          {t(colab ? 'admin.wakeOpenColab' : 'admin.wakeOpenLog')}
+                        </a>
+                      )}
+                    </>
+                  );
+                })()}
+              </CardContent>
+            )}
+          </Card>
+        )}
 
         <div
           className="flex gap-1 overflow-x-auto"

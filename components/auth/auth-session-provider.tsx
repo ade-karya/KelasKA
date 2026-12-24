@@ -9,6 +9,10 @@
  * for an admin), and signing out is wired to the real logout route. The classic
  * home reads the same context for its corner account button.
  *
+ * It never starts compute: `/api/auth/me` is served by Vercel while the Kaggle
+ * node is stopped, and when even that probe fails the browser just stays
+ * signed out. Starting the session is a manual button on `/admin`.
+ *
  * On a deployment without accounts the provider is transparent: the status is
  * `disabled`, no shell extension is provided, and the workspace keeps showing
  * the local learner profile it always had.
@@ -27,16 +31,11 @@ import {
 import { LayoutGrid, KeyRound, ShieldCheck, Users } from 'lucide-react';
 
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { wakeComputeBackend } from '@/lib/deploy/wake-compute';
 import {
   WorkbenchShellExtensionsProvider,
   type WorkbenchShellExtensions,
 } from '@/lib/workbench/shell-extensions';
 import { authRoleLabelKey, type AuthRole } from '@/lib/server/auth/config';
-
-/** Keep the UI on the loading screen while a stopped Kaggle node starts. */
-const WAKE_POLL_MS = 8_000;
-const WAKE_MAX_WAIT_MS = 12 * 60 * 1000;
 
 export interface AuthSessionUser {
   readonly id: string;
@@ -83,57 +82,28 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
     refreshAbort.current?.abort();
     const controller = new AbortController();
     refreshAbort.current = controller;
-    const started = Date.now();
-    let woken = false;
-
-    for (;;) {
-      try {
-        const response = await fetch('/api/auth/me', {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error(`auth probe failed (${response.status})`);
-        const body = (await response.json()) as MeResponse;
-        if (controller.signal.aborted) return;
-        if (!body.enabled) {
-          setStatus('disabled');
-          setUser(null);
-          return;
-        }
-        setUser(body.user ?? null);
-        setStatus(body.user ? 'signed-in' : 'signed-out');
+    try {
+      const response = await fetch('/api/auth/me', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`auth probe failed (${response.status})`);
+      const body = (await response.json()) as MeResponse;
+      if (controller.signal.aborted) return;
+      if (!body.enabled) {
+        setStatus('disabled');
+        setUser(null);
         return;
-      } catch {
-        if (controller.signal.aborted) return;
-        if (!woken) {
-          // On the Vercel split deployment this asks the single function to
-          // start a Kaggle session. Other deployments have no wake route, so
-          // keep the old fail-fast behaviour there.
-          woken = await wakeComputeBackend();
-          if (controller.signal.aborted) return;
-          if (!woken) {
-            setStatus('signed-out');
-            setUser(null);
-            return;
-          }
-        }
-        if (Date.now() - started > WAKE_MAX_WAIT_MS) {
-          setStatus('signed-out');
-          setUser(null);
-          return;
-        }
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, WAKE_POLL_MS);
-          controller.signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
-        });
       }
+      setUser(body.user ?? null);
+      setStatus(body.user ? 'signed-in' : 'signed-out');
+    } catch {
+      if (controller.signal.aborted) return;
+      // Never wake compute from a page load: when the account API is
+      // unreachable the browser simply stays signed out (and `/login` still
+      // renders). Starting the Kaggle session is a manual `/admin` action.
+      setStatus('signed-out');
+      setUser(null);
     }
   }, []);
 

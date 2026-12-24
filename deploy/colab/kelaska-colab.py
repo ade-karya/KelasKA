@@ -1,25 +1,23 @@
 # %% [markdown]
 # # KelasKA — Colab app node
 #
-# This is the manually started half of the deployment. It runs the full
-# Next.js app (UI APIs, generation engine, agent runtime) and publishes it at
-# `api.kelaska.riau.ai` through a Cloudflare Tunnel. The public site
-# `kelaska.riau.ai` is a Cloudflare Worker that sends light traffic to Vercel
-# and heavy traffic here.
-#
-# GPU services do **not** run here. They run in the Kaggle kernel and are
-# reached through `gpu.kelaska.riau.ai` by the loopback proxy started below.
+# This is the manually started Colab app node. It runs the full Next.js app.
+# GPU media runtimes are separate and managed by the Cloudflare Colab API
+# bridge, not by this notebook or a Vercel-to-notebook startup endpoint.
 #
 # Before running:
-# 1. Colab → Secrets: add `KELASKA_ENV_B64` (base64 of the production
+# 1. A CPU runtime is sufficient for this app node. GPU runtime eligibility
+#    and creation are handled separately through the Colab API.
+# 2. Colab → Secrets: add `KELASKA_ENV_B64` (base64 of the production
 #    `.env.local`) and `KELASKA_COLAB_TUNNEL_TOKEN`.
-# 2. Optional: `KELASKA_LLMRIAU_API_KEY` (or `LLMRIAU_API_KEY`) for the
+# 3. Optional: `KELASKA_LLMRIAU_API_KEY` (or `LLMRIAU_API_KEY`) for the
 #    llm.riau.ai chat gateway. It may also be a line in `KELASKA_ENV_B64`.
 #    Without it, `deploy/colab/openmaic.colab.google.yml` (Gemini) is used
 #    instead of the gateway manifest.
-# 3. Optional: `KELASKA_OPENMAIC_YML_B64` (base64 of the full `openmaic.yml`).
+# 4. Optional: `KELASKA_OPENMAIC_YML_B64` (base64 of the full `openmaic.yml`).
 #    Without it, `deploy/colab/openmaic.colab.yml` is used.
-# 4. Use a **CPU** runtime. The Colab GPU is not needed; Kaggle owns the GPU.
+# 5. Optional: `KELASKA_GPU_MODELS_DIR` (default `/content/gpu-models`) for
+#    model storage during this runtime.
 #
 # Keep this tab open. Closing it (or the Colab idle timeout) stops the app.
 
@@ -33,7 +31,7 @@ import subprocess
 from pathlib import Path
 
 REPO_URL = os.environ.get("KELASKA_REPO_URL", "https://github.com/ade-karya/KelasKA.git")
-BRANCH = os.environ.get("KELASKA_BRANCH", "Colab")
+BRANCH = os.environ.get("KELASKA_BRANCH", "deploy/vercel")
 APP_DIR = Path(os.environ.get("KELASKA_APP_DIR", "/content/KelasKA"))
 
 
@@ -124,25 +122,19 @@ else:
     print(f"wrote openmaic.yml from deploy/colab/{name}")
 
 # %%
-# Start the loopback GPU proxy, the Cloudflare Tunnel, and PM2.
+# Start the legacy loopback compatibility proxy, the app tunnel, and PM2.
+# This proxy does not provision a runtime or start model services.
 tunnel_token = secret("KELASKA_COLAB_TUNNEL_TOKEN")
 if not tunnel_token:
     raise SystemExit("KELASKA_COLAB_TUNNEL_TOKEN is empty. Add it to Colab Secrets.")
 os.environ["KELASKA_COLAB_TUNNEL_TOKEN"] = tunnel_token
 
-# The loopback GPU proxy (started by start.sh) must present the Cloudflare
-# Access service token on every gpu. request. start.sh reads these from the
-# environment after sourcing .env.local, so export the Colab Secrets here too;
-# otherwise the proxy runs header-less and gpu. answers 403.
-for name in ("CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET", "KELASKA_GPU_ORIGIN", "KELASKA_GPU_PROXY_PORT"):
+# The loopback compatibility proxy routes to local service ports. It is not
+# the Cloudflare Colab API job bridge and does not provision a GPU runtime.
+for name in ("KELASKA_GPU_MODELS_DIR", "KELASKA_GPU_PROXY_PORT"):
     value = secret(name)
     if value:
         os.environ[name] = value
-if not os.environ.get("CF_ACCESS_CLIENT_ID") or not os.environ.get("CF_ACCESS_CLIENT_SECRET"):
-    print(
-        "WARNING: CF_ACCESS_CLIENT_ID/CF_ACCESS_CLIENT_SECRET are empty; "
-        "the GPU proxy cannot pass Cloudflare Access and gpu. will answer 403."
-    )
 
 run("bash", "deploy/colab/start.sh", cwd=APP_DIR)
 

@@ -1,299 +1,93 @@
-# Kaggle — worker penuh + GPU (on-demand)
+# Kaggle CPU app/backend
 
-Ada dua peran Kaggle. **Peran yang dipakai sekarang** adalah worker penuh untuk
-Vercel: halaman Vercel hanya SPA statis, dan function `/api/kaggle/wake`-nya
-menjalankan kernel ini lewat Kaggle API. Kernel
-[`worker-kernel.py`](./worker-kernel.py) meng-clone branch `deploy/kaggle`,
-menjalankan `install.sh --kaggle` (aplikasi penuh + generation runner + GPU),
-lalu mengklaim generation run dari `DATABASE_URL` yang sama dengan Vercel.
+Kaggle's current role is to host the CPU application/backend. It does not own
+GPU workloads. The Vercel UI and app APIs use the Kaggle session; GPU runtime
+provisioning is handled separately by the Colab API through Cloudflare.
 
-## Menyiapkan worker penuh
+See [the Vercel runbook](../vercel/README.md) for the project environment and
+the [deployment overview](../split-deployment.md) for the full topology.
 
-1. Buat Kaggle Secret `KELASKA_ENV_B64` — base64 dari `.env.local` produksi.
-   Nilainya harus memuat `DATABASE_URL`, `OPENMAIC_SECRET_KEY`, `GOOGLE_API_KEY`,
-   `HF_S3_*`, dan `WORKER_STATUS_TOKEN` yang sama dengan yang dipakai aplikasi.
-   Base64 ini dibuat operator dari `.env.local` produksi dan **jangan**
-   di-commit ke repo. Nilai `DATABASE_URL` port 6543 akan diganti kernel ke
-   5432 untuk koneksi panjang.
-2. Vercel menyimpan `KAGGLE_USERNAME`, `KAGGLE_KEY`, dan
-   `KAGGLE_KERNEL_REF=akjdev/kelaska-worker`. Saat ada kelas dibuat, Vercel
-   memanggil `SaveKernel` dengan `kernelExecutionType: SAVE_AND_RUN_ALL` dan
-   source `worker-kernel.py` dari branch `deploy/kaggle`.
-3. Kernel memilih `openmaic.yml` dari `deploy/kaggle/openmaic.yml` bila GPU
-   terlihat, atau `openmaic.cpu.yml` bila tidak. Slot media tidak pernah
-   diarahkan ke endpoint yang tidak lolos health check.
-4. Setelah `install.sh` selesai, kernel menunggu `/api/health`, lalu polling
-   `/api/worker/status` dengan `WORKER_STATUS_TOKEN`. Bila tidak ada run
-   `claimable`/`active` selama 10 menit, kernel keluar dan kuota GPU berhenti.
+## Starting the CPU app
 
-Verifikasi: `POST https://kelas.riau.ai/api/kaggle/wake` →
-`{ "success": true, "started": true }`, lalu log kernel menampilkan
-`[GenerationRunner] claimed`.
+Use the explicit **Start Kaggle app** control on the Vercel admin page. The
+Vercel function checks the signed active admin session before contacting Kaggle.
+The default `KAGGLE_WAKE_SCHEME` uses Kaggle's Benchmarks scheduler: it creates
+or reuses a task version and schedules a bounded CPU run. The default run cap is
+5,400 seconds; another explicit wake schedules a fresh run after one completes.
 
-### Menjalankan manual dari notebook
+`KAGGLE_WAKE_SCHEME=kernel` selects the older `SaveKernel` path for CPU app
+sessions. It is a compatibility fallback, not the GPU path. The admin page's
+separate **Start Colab GPU** action sends `{ "gpu": true }` to the Vercel wake
+function, which asks the Cloudflare Worker to create or reuse a Colab API GPU
+runtime.
 
-Tanpa pemicu Vercel, worker yang sama bisa dijalankan langsung:
+Nothing starts compute from a page load, auth check/failure, or ordinary API
+request. `GET /api/wake` only reports readiness/configuration; it does not start
+either runtime. The browser remains usable for sign-in and account controls
+while the Kaggle app is stopped.
 
-```python
-!git clone --depth 1 --branch deploy/kaggle https://github.com/ade-karya/KelasKA.git /kaggle/temp/KelasKA
-%cd /kaggle/temp/KelasKA
-!bash deploy/kaggle/run.sh
-```
+## Kaggle configuration
 
-Isi `.env.local` lebih dulu dari
-[`../shared/env.worker.example`](../shared/env.worker.example) — terutama
-`DATABASE_URL`, `OPENMAIC_SECRET_KEY`, `HF_S3_*`, `GOOGLE_API_KEY`, dan
-`OPENMAIC_AGENT_RUNTIME_ENABLED=true`. Nilai `DATABASE_URL` dan
-`OPENMAIC_SECRET_KEY` **harus sama persis** dengan Vercel.
+The Vercel CPU wake path needs these request-time settings:
 
-## Kaggle GPU node (mode split lama)
+- `KAGGLE_USERNAME`, `KAGGLE_KEY`, and `KAGGLE_KERNEL_REF` for the Kaggle API;
+- `KAGGLE_ORIGIN` for the CPU app tunnel (commonly
+  `https://api.kelaska.riau.ai`);
+- `KAGGLE_PROXY_TOKEN`, matching the backend's `KELASKA_PROXY_TOKEN`;
+- the private app environment payload (`KELASKA_ENV_B64`, or numbered chunks)
+  and the app tunnel settings listed in
+  [`vercel.env.example`](../vercel/vercel.env.example);
+- `KAGGLE_DATASETS` for any private prebuilt runtime/app artifacts the session
+  needs.
 
-This half of the deployment owns every GPU workload (ComfyUI/SDXL, VoxCPM2
-TTS, FunASR ASR, Ollama). It is started **only by the Cloudflare Worker**, via
-the Kaggle API, when a generation asks for a GPU. There is no always-on Kaggle
-server.
+The wake function injects the private app environment into the Kaggle session;
+the Vercel-triggered path does not require Kaggle Secrets. Keep the payload,
+Kaggle API key, and proxy token out of git and the client bundle. When rotating
+the payload or kernel source, follow the repush guidance in the Vercel runbook.
 
-## The Gmail sign-in and the API token
+The session serves the app on port `3000` behind the `api.` tunnel. Configure
+the Vercel rewrite to send `x-kelaska-proxy-token`; the backend rejects direct
+requests without that header (except its health probe). The Kaggle session is
+CPU-only: do not attach a T4 model dataset, configure a GPU tunnel, or point
+application media slots at local Kaggle GPU endpoints.
 
-Kaggle may be signed in with Gmail ("Continue with Google"), but the Worker
-cannot use that session: it calls the Kaggle API with a **Kaggle API key**.
-Generate it once in Kaggle → Settings → API → Create New Token. The downloaded
-`kaggle.json` has two fields:
+## GPU and media boundary
 
-- `username` → the Worker secret `KAGGLE_USERNAME` (this is the Kaggle username,
-  **not** the Gmail address);
-- `key` → the Worker secret `KAGGLE_KEY`.
+GPU work is requested through the Vercel admin **Start Colab GPU** control and
+the Cloudflare Worker. The Worker uses the official Colab API to provision or
+reuse the Colab GPU runtime; it does not wake the Kaggle GPU coordinator for
+media requests. The Colab runtime is not the Kaggle app server and has no
+public listener.
 
-Everything below must use the same Kaggle account: the kernel slug
-`KAGGLE_KERNEL_REF=<username>/kelaska-gpu`, the dataset
-`KAGGLE_DATASET=<username>/kelaska-gpu-models`, the Kaggle Secrets
-(`KELASKA_GPU_TUNNEL_TOKEN`, `KELASKA_GPU_LEASE_KEY`) and the weekly GPU quota.
-If the weights dataset was created by a different Gmail/Kaggle account, share
-it with this account or move it before going live. Delete `kaggle.json` after
-copying its key into Worker secrets; do not commit it.
+A server-only Worker transport exists for bounded Colab MCP jobs (`image`,
+`asr`, and `tts`), protected by `COLAB_JOB_TOKEN`. Ordinary KelasKA generation
+adapters are not wired to it yet, so this transport does not mean live media
+generation is currently available.
 
-## One-time setup
+## Verification and troubleshooting
 
-1. Create a private Kaggle dataset named `kelaska-gpu-models` with the layout in
-   [prepare-dataset.md](./prepare-dataset.md). The Worker mounts it into every
-   kernel run so a cold start never re-downloads ~10 GB of weights.
-2. Create a private **script** kernel `akjdev/kelaska-gpu` (or let the
-   Worker's `SaveKernel` call create it on first start). `machine_shape` must be
-   `NvidiaTeslaT4` — Kaggle's 2× T4 shape.
-3. Create a **named Cloudflare Tunnel** for `gpu.kelaska.riau.ai`. Its public
-   hostname must route to `http://127.0.0.1:8790` on the Kaggle container. The
-   tunnel token goes into Kaggle Secrets as `KELASKA_GPU_TUNNEL_TOKEN`.
-4. Put the same value as the Worker's `GPU_LEASE_KEY` into Kaggle Secrets as
-   `KELASKA_GPU_LEASE_KEY`.
-5. Protect the tunnel with a Cloudflare Access application that accepts only
-   the Worker's (and Colab proxy's) service token.
+1. Check `GET /api/wake` for the Vercel function's readiness response. This
+   probe must not start a session.
+2. Start the CPU app explicitly from the admin page and inspect the Kaggle
+   task/session logs.
+3. Confirm the configured `KAGGLE_ORIGIN/api/health` responds and that requests
+   from Vercel include the matching proxy token.
+4. Start Colab GPU separately from the admin page when GPU work needs to be
+   provisioned. Check the Worker's Colab runtime status; Kaggle GPU status is
+   not the readiness signal for this runtime.
 
-Kaggle Secrets are set in **Kaggle → Account → Secrets** (or via the notebook
-`UserSecretsClient.set_secret`); they are never placed in the kernel source.
+If the CPU app is offline, a page load or failed auth check will not wake it.
+Use the admin control and inspect the reported Kaggle task status, credentials,
+dataset attachments, tunnel, and proxy-token match.
 
-## Runtime flow
+## Retired Kaggle GPU files
 
-`deploy/kaggle/kelaska-gpu.py` is the file the Worker pushes on every start.
-It clones the repo, links the dataset into `/kaggle/temp/gpu-models`, calls
-`scripts/gpu-services.sh`, starts an aiohttp reverse proxy (path routing to the
-four service ports), starts `cloudflared`, then polls
-`GET /__kelaska/gpu/lease` every 60 seconds. When the Worker sets
-`gpu:stopRequested` or detects 30 minutes without a GPU request, the lease
-answers `keepAlive: false` and the kernel exits, ending the session and
-stopping the GPU quota clock. A hard 11h40m backstop prevents an orphan.
+The older Worker-started Kaggle GPU design is retired. `kelaska-gpu.py`,
+`prepare-dataset.md`, GPU model datasets, `KELASKA_GPU_TUNNEL_TOKEN`,
+`KELASKA_GPU_LEASE_KEY`, `gpu.kelaska.riau.ai`, and the old
+`openmaic.kaggle*.yml` GPU manifests are retained only for compatibility or
+historical deployments. They are not part of the current CPU app/GPU runtime
+split. Do not use the retired GPU kernel as a fallback for Colab API failures.
 
-The proxy exposes:
-
-- `/health` — `{ok, ready, services, app, omniroute}`; the Worker's cron reads
-  this. This branch's kernel is GPU-only, so `app`/`omniroute` are always
-  `null` here (app sessions run from the deploy/kaggle branch kernel).
-- `/comfyui/*` → `127.0.0.1:8188/*`
-- `/asr/*` → `127.0.0.1:8000/*`
-- `/tts/*` → `127.0.0.1:8001/*`
-- `/ollama/*` → `127.0.0.1:11434/*`
-
-The Colab app reaches these through its own loopback proxy
-(`deploy/colab/gpu-proxy.mjs`), which adds the Cloudflare Access service-token
-headers, so `openmaic.yml` keeps plain `http://127.0.0.1:8787/...` base URLs.
-
-## App mode (SPA backend) — deploy/kaggle branch kernel
-
-**Since 2026-12-10 this branch's `kelaska-gpu.py` is GPU-only** and owns just
-the GPU tunnel token. The app mode described below (standalone Next.js app on
-`:3000` behind the app tunnel, plus OmniRoute and the general tunnel) lives in
-the deploy/kaggle branch kernel (`kelaska-vercel-kernel.py`, woken by Vercel's
-`/api/wake`), which owns the app/general/api tunnel tokens. The details below
-describe that kernel; file names and secrets are the same there.
-
-Extra Kaggle Secrets:
-
-- `KELASKA_APP_TUNNEL_TOKEN` — named tunnel for `app.kelaska.riau.ai`;
-- `KELASKA_ENV_B64` — `base64 -w0 .env.local` from the production checkout;
-- `KELASKA_LLMRIAU_API_KEY` — optional; the `llm.riau.ai` gateway key. It is
-  also accepted as `LLMRIAU_API_KEY` and as a line in `KELASKA_ENV_B64`; when
-  none of them is present the kernel writes `openmaic.kaggle.google.yml`
-  instead of the gateway manifest, so the app still boots keyless;
-- `KELASKA_OPENMAIC_YML_B64` — optional; overrides every shipped manifest;
-- the `KELASKA_OMNIROUTE_*` secrets — see the OmniRoute section below.
-
-`openmaic.kaggle.yml` is the gateway-first deployment: every chat slot
-(`llm`, `agent`, `classroom`) runs on `riau:openai/gpt-6.2-astra` with Gemini
-as the fallback, and the `riau` provider lists the gateway's whole chat
-catalogue so the classic home and the workspace settings can pick any of its
-40 models. The gateway is chat-only; image/TTS/ASR stay on ComfyUI, VoxCPM and
-FunASR. A model is selectable only when the provider block names it
-(`lib/server/model-config/model-authorization.ts`), so re-fetch
-`GET https://llm.riau.ai/v1/models` and update both deploy manifests plus the
-SPA list in `deploy/spa/lib/api-key.ts` when the catalogue changes.
-
-The kernel picks the manifest in this order: `KELASKA_OPENMAIC_YML_B64` when
-set, then `openmaic.kaggle.omniroute.yml` when OmniRoute is running and
-`OMNIROUTE_API_KEY` resolved, then `openmaic.kaggle.yml` when the riau key is
-present, and `openmaic.kaggle.google.yml` otherwise. `${VAR}` interpolation is
-fatal at boot, so a keyless node never receives a manifest that references it.
-
-The app is **not built in the kernel** (10–15 min on 2 vCPU). Build once with
-the PM2 app stopped, package, and upload the folder as `app/` inside the
-private model dataset:
-
-```bash
-bash install.sh --colab --no-start          # from /kaggle/temp/KelasKA
-bash deploy/scripts/package-kaggle-app.sh --out /kaggle/temp/kelaska-app-artifact
-# then upload /kaggle/temp/kelaska-app-artifact as <dataset>/app
-kaggle datasets version -p /kaggle/temp/kelaska-app-artifact -m 'app artifact v1'
-```
-
-`KELASKA_APP_ARTIFACT_DIR` can point at a different mounted location. The
-kernel copies it to `/kaggle/temp/kelaska-app`, writes `.env.local` from the
-secret (adding `AUTH_PUBLIC_URL` if absent) and starts it with the bundled
-`bun` (falls back to `node`). `logs/app.log` and `logs/cloudflared-app.log`
-hold its output. On that kernel `/health` stays 503 until **both** the app and
-every configured GPU service answer, so no API call lands on a half-started
-session.
-
-Only flip `STATIC_UI_ENABLED=1` on the Worker after this mode is verified.
-
-## OmniRoute gateway (`omniroute.riau.ai`)
-
-The app-mode kernel also runs **OmniRoute** — the self-hosted, OpenAI-compatible AI router
-(`npm i omniroute`, currently pinned to the stable **3.8.54** in
-`deploy/omniroute.version`). It is the app's primary chat gateway: the kernel
-boots `openmaic.kaggle.omniroute.yml`, whose `llm`, `agent` and `classroom`
-slots point at `omniroute:auto` with Gemini as the fallback. The Vercel SPA
-offers the same endpoint as the `onboarding-omniroute` BYOK provider.
-
-A cold kernel must never `npm install` it (the production tree is ~3 GB plus a
-native better-sqlite3 build), so the package is installed **once** on a Linux
-x64 host and shipped in the private model dataset. The kernel only copies or
-extracts it to `/kaggle/temp/omniroute` and starts it with the dashboard on
-`127.0.0.1:20128`:
-
-```bash
-# on the operator host, from the repo root (Linux x64 — the Kaggle arch)
-bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
-  --archive /kaggle/temp/omniroute.bin
-# ship the configured providers/API keys with it
-bash deploy/scripts/package-omniroute.sh --out /kaggle/temp/omniroute-artifact \
-  --data ~/.omniroute --archive /kaggle/temp/omniroute.bin
-```
-
-Upload the archive as `<model-dataset>/omniroute.bin` (a gzipped tar, despite
-the name). A directory named `<model-dataset>/omniroute` still works, but
-Kaggle's dataset processor unpacks archives by extension and drops a version
-whose archive expands to the ~150k-file `node_modules` tree — a `.tar.gz` never
-persisted on 2026-12-01 while the same bytes named `.bin` did — and a single
-`.bin` is extracted at boot by magic. If the artifact contains a `data/` folder it is used as the data
-directory; a bare `<model-dataset>/omniroute-data/` is copied to
-`/kaggle/temp/omniroute-data` instead. The artifact embeds the Node runtime
-that built better-sqlite3, so the kernel's own Node version cannot break the
-native module. Refresh the dataset artifact when bumping
-`deploy/omniroute.version`; the kernel logs a warning when the shipped version
-differs from the pin. `KELASKA_OMNIROUTE_ARTIFACT_DIR`,
-`KELASKA_OMNIROUTE_ARCHIVE` and `KELASKA_OMNIROUTE_DATA_ARTIFACT_DIR` override
-those mounted locations.
-
-### Configure it once
-
-The dashboard is live: `https://omniroute.riau.ai/` redirects to `/dashboard`
-and then `/login` while a session is up, so provider connections and the client
-API key can be created there. Packaging a configured data directory is still
-the recommended route, because a fresh session otherwise starts with an empty
-catalogue (and must be configured again):
-
-```bash
-# same version as deploy/omniroute.version
-npm i -g omniroute@3.8.54
-# Generate once and save it: this exact value also goes into the Kaggle Secret
-# KELASKA_OMNIROUTE_API_KEY_SECRET, or the packaged keys stop matching.
-export OMNIROUTE_API_KEY_SECRET="$(openssl rand -base64 48)"
-DATA_DIR=~/.omniroute API_KEY_SECRET="$OMNIROUTE_API_KEY_SECRET" omniroute
-```
-
-In the local dashboard (`http://localhost:20128`) connect the upstream
-providers, create an API key under **Endpoints** (keep `REQUIRE_API_KEY` on),
-and copy the key. Set a strong dashboard password as well; it is stored in the
-data directory, and `KELASKA_OMNIROUTE_INITIAL_PASSWORD` (or the generated
-`<data-dir>/admin-password`) is the bootstrap for a fresh one. Stop OmniRoute
-(so SQLite checkpoints its WAL), then package with
-`--data ~/.omniroute`. The data directory also contains `.env` with
-`STORAGE_ENCRYPTION_KEY`, which decrypts the stored provider credentials: the
-dataset must stay **private**, and a data artifact created with one
-`API_KEY_SECRET` cannot be reused with another.
-
-Put the copied key in the Kaggle Secret `KELASKA_OMNIROUTE_API_KEY`; the kernel
-injects it as `OMNIROUTE_API_KEY` into the app's `.env.local`. Without it the
-app keeps the riau/Gemini manifest and OmniRoute stays unused.
-`KELASKA_OMNIROUTE_JWT_SECRET` is the server's session key (>= 32 chars; the
-kernel generates an ephemeral one when unset, so dashboard sessions do not
-survive a restart). `KELASKA_OMNIROUTE_ENABLED=0` skips the gateway entirely.
-
-### Tunnel
-
-OmniRoute gets **no tunnel of its own**: reuse the named tunnel that already
-serves `api.kelaska.riau.ai`. In Cloudflare → Zero Trust → Networks → Tunnels →
-that tunnel, add a public hostname:
-
-| Public hostname | Service |
-| --- | --- |
-| `omniroute.riau.ai` | `http://127.0.0.1:20128` |
-
-Do **not** put it behind the Cloudflare Access application that covers `api.`
-and `gpu.`: the SPA sends the user's OmniRoute key from the browser, which cannot
-carry an Access service token. Its own `REQUIRE_API_KEY=true` is the gate. The
-connector that owns `api.` must run on the host that runs this kernel (see the
-Kaggle app-mode note in `deploy/README.md` §1); the tunnel token does not change.
-
-`GET https://omniroute.riau.ai/api/monitoring/health` is public and answers 200
-while a session is up; `/v1/chat/completions` answers 401 without
-`Authorization: Bearer <OMNIROUTE_API_KEY>`, and `/` answers 307 to `/login`
-(200) instead of the headless 404. Device logs live in the kernel at
-`logs/omniroute.log`; the generated dashboard password (when no
-`KELASKA_OMNIROUTE_INITIAL_PASSWORD` secret is set) is at
-`<data-dir>/admin-password` (mode 600).
-
-## Manual smoke test
-
-With the secrets set, run the kernel once from Kaggle's editor and watch the
-log. Expected order: repo clone, service install (~10 min on a fresh kernel),
-`gpu-services.env` printing `up` for each service, proxy on 8790, cloudflared
-connected. Then from a machine with the Access token:
-
-```bash
-curl -H "CF-Access-Client-Id: ..." -H "CF-Access-Client-Secret: ..." \
-  https://gpu.kelaska.riau.ai/health
-curl -H "CF-Access-Client-Id: ..." -H "CF-Access-Client-Secret: ..." \
-  https://gpu.kelaska.riau.ai/comfyui/system_stats
-```
-
-Verify `machine_shape` on the first real run: Kaggle must report two T4s in
-`nvidia-smi`. `NvidiaTeslaT4` is the documented shape, but a Kaggle API change
-would show up here immediately.
-
-## GPU placement
-
-`scripts/gpu-services.sh` pins ComfyUI to GPU 0 and Ollama + FunASR + VoxCPM to
-GPU 1 (SDXL peaks ~10.4 GiB, so it must not share a card with a resident Ollama
-model). Ollama and VoxCPM together can approach the 15 GiB limit of GPU 1;
-they are rarely active at the same time (titles vs. narration). If OOM shows
-up in `logs/voxcpm.log`, remove `ollama` from `KELASKA_GPU_SERVICES` and let
-`agent.title` fall back to Gemini.
+`worker-kernel.py` is likewise from the earlier combined app + generation
+worker topology; it is not the current CPU-only app startup path.

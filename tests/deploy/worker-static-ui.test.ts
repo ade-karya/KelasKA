@@ -79,6 +79,13 @@ describe('static-UI route split', () => {
     expect(upstreamFor('/_next/static/chunk.js', 'GET', env)).toBe('vercel');
     expect(upstreamFor('/api/stages', 'GET', env)).toBe('session');
   });
+
+  it('routes auth and wake functions to Vercel even while the session is offline', () => {
+    const { env } = fakeEnv();
+    expect(upstreamFor('/api/auth/me', 'GET', env)).toBe('vercel');
+    expect(upstreamFor('/api/auth/supabase/callback', 'GET', env)).toBe('vercel');
+    expect(upstreamFor('/api/wake', 'POST', env)).toBe('vercel');
+  });
 });
 
 describe('session start endpoint', () => {

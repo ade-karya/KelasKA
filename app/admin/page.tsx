@@ -13,11 +13,10 @@ import { authEnabled } from '@/lib/server/auth/config';
 import { requirePageRole } from '@/lib/server/auth/guards';
 import { requireApiKeyPass } from '@/lib/server/auth/api-key-gate';
 
-
 export default async function AdminPage() {
   if (process.env.STATIC_UI === '1') return <StaticAdmin />;
   if (!authEnabled()) notFound();
   const user = await requirePageRole(['admin'], '/admin');
   await requireApiKeyPass(user);
-  return <AdminConsole currentUser={{ id: user.id, name: user.name }} />;
+  return <AdminConsole currentUser={{ id: user.id, name: user.name, email: user.email }} />;
 }

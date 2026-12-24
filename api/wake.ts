@@ -1,11 +1,12 @@
 /**
  * Vercel function that wakes the on-demand Kaggle compute node.
  *
- * The static Vercel UI has zero functions for normal traffic: `vercel.json`
- * rewrites `/api/*` straight to the tunnel. This single function exists only
- * for `/api/wake`, which the auth session provider calls when `/api/auth/me`
- * is unreachable (the Kaggle session was stopped). The browser polls
- * `/api/auth/me` until the app behind the named tunnel answers again.
+ * Only the account `ade781@gmail.com` may start the node, with an explicit
+ * button press on the static UI's `/admin` page (`AdminConsole` → `POST
+ * /api/wake`). Nothing wakes it automatically: the account layer is served by
+ * the Vercel auth functions, so the browser stays usable while the Kaggle
+ * session is stopped and the wake request is checked against the live
+ * `kelaska_session` + `auth_sessions` row in Postgres.
  *
  * CPU app sessions start through the Kaggle Benchmarks scheduler
  * (`CreateBenchmarkTask` + `BatchScheduleBenchmarkTaskRuns`, the
@@ -16,16 +17,16 @@
  * `deploy/kaggle/make-notebook.mjs` does for manual pushes. `KAGGLE_WAKE_SCHEME=kernel`
  * falls back to the old `SaveKernel` path for the CPU app.
  *
- * GPU worker sessions stay on `SaveKernel`: benchmarks runs are CPU-shaped
- * (no GPU/machine-shape option), and an interactive `CreateKernelSession`
- * GPU/TPU session starts instantly but dies seconds later without a Jupyter
- * websocket client — its channels URL (a signed proxy JWT) is only issued to
- * a browser notebook session, never through the public API, so a Vercel
- * function cannot provision or hold one.
+ * GPU media work uses the Colab API. `POST /api/wake {"gpu":true}` asks the
+ * Cloudflare Worker to create or reuse an eligible Colab GPU runtime; it does
+ * not start a Kaggle GPU kernel or require an open browser tab.
  *
  * Hobby allows at most 12 functions, so keep every wake path in this file.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import { canWakeCompute, functionEnv, sessionUserFromRequest } from './_lib/auth.js';
+import { isSameOriginJsonRequest } from './_lib/http.js';
 
 const KAGGLE_API = 'https://api.kaggle.com/v1/kernels.KernelsApiService';
 const BENCHMARKS_API = 'https://api.kaggle.com/v1/benchmarks.BenchmarkTasksApiService';
@@ -34,8 +35,8 @@ const BENCHMARKS_API = 'https://api.kaggle.com/v1/benchmarks.BenchmarkTasksApiSe
 // because the catalogue rotates slugs (KAGGLE_BENCHMARK_MODEL_SLUG).
 export const DEFAULT_BENCHMARK_MODEL_SLUG = 'gemini-3.8-flash';
 // A benchmark run is a bounded execution, not an 11 h kernel session: the
-// injected KELASKA_MAX_RUNTIME caps the kernel loop for this variant and the
-// next wake (browser polls /api/auth/me) schedules a fresh run.
+// injected KELASKA_MAX_RUNTIME caps the kernel loop for this variant. The
+// operator can request another run manually from the Vercel admin page.
 export const DEFAULT_BENCHMARK_MAX_RUNTIME_SECONDS = '5400';
 // Hobby functions default to a 10 s wall clock; keep each Kaggle call short.
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -44,6 +45,53 @@ export const DEFAULT_KERNEL_SOURCE_URL =
   'https://raw.githubusercontent.com/ade-karya/KelasKA/refs/heads/deploy/kaggle/deploy/kaggle/kelaska-vercel-kernel.py';
 
 export const config = { api: { bodyParser: false } };
+
+export interface WakeAuthorization {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly errorCode?: string;
+  readonly message?: string;
+}
+
+/**
+ * Authorize a wake request: an active admin session for `ade781@gmail.com`
+ * (the token signature plus the revocable `auth_sessions` row, read from the
+ * same environment the Kaggle app uses). Every other caller is refused,
+ * including other admins and unauthenticated probes.
+ */
+export async function authorizeWakeRequest(
+  req: IncomingMessage,
+  env: Env = functionEnv(),
+): Promise<WakeAuthorization> {
+  try {
+    const user = await sessionUserFromRequest(req, env);
+    if (!user) {
+      return {
+        ok: false,
+        status: 401,
+        errorCode: 'UNAUTHENTICATED',
+        message: 'Sign in as the wake admin account to start compute',
+      };
+    }
+    if (!canWakeCompute(user)) {
+      return {
+        ok: false,
+        status: 403,
+        errorCode: 'FORBIDDEN',
+        message: 'Only the wake admin account may start compute',
+      };
+    }
+    return { ok: true, status: 200 };
+  } catch (error) {
+    console.error('[vercel-wake] the session cookie could not be resolved', error);
+    return {
+      ok: false,
+      status: 503,
+      errorCode: 'INTERNAL_ERROR',
+      message: 'The session could not be verified',
+    };
+  }
+}
 
 export type KernelStatus = 'queued' | 'running' | 'complete' | 'error' | 'cancelled' | 'unknown';
 
@@ -138,13 +186,10 @@ export function injectedKernelSource(source: string, env: Env = process.env): st
     'KELASKA_AUTH_PUBLIC_URL',
     'KELASKA_APP_TUNNEL_TOKEN',
     'KELASKA_APP_PUBLIC_URL',
-    'KELASKA_GPU_TUNNEL_TOKEN',
     // The general tunnel owns `omniroute.riau.ai` (and the Webmin/dashboard
     // hostnames). The kernel starts it beside the `api.` connector when this
     // is set; without it a woken session answers 502 on the gateway URL.
     'KELASKA_GENERAL_TUNNEL_TOKEN',
-    'KELASKA_GPU_PUBLIC_URL',
-    'KELASKA_GPU_SERVICES',
     'KELASKA_MODE',
     // Benchmarks wake variant (see wakeBenchmarkCompute): the kernel wraps
     // main() in a kbench task and caps its loop via KELASKA_MAX_RUNTIME.
@@ -194,10 +239,6 @@ export function saveKernelBody(
 ): Record<string, unknown> {
   const { owner, slug } = splitKernelRef(ref);
   const timeout = Number(env.KAGGLE_SESSION_TIMEOUT_SECONDS ?? '');
-  // CPU is the default: a GPU session is started only when the caller asks
-  // for it with POST /api/wake {"gpu": true}.
-  const gpu = env.KAGGLE_ENABLE_GPU?.trim().toLowerCase() === 'true';
-  const shape = env.KAGGLE_MACHINE_SHAPE?.trim();
   return {
     slug: `${owner}/${slug}`,
     newTitle: env.KAGGLE_KERNEL_TITLE?.trim() || 'KelasKA Compute',
@@ -205,9 +246,8 @@ export function saveKernelBody(
     language: 'python',
     kernelType: 'script',
     isPrivate: true,
-    enableGpu: gpu,
+    enableGpu: false,
     enableInternet: true,
-    ...(gpu && shape ? { machineShape: shape } : {}),
     // Private datasets are attached read-only at /kaggle/input: the prebuilt
     // app + source (no clone/build) and the cached GPU weights.
     datasetDataSources: (env.KAGGLE_DATASETS?.trim() || env.KAGGLE_DATASET?.trim() || '')
@@ -295,7 +335,9 @@ export function pyPercentToNotebook(source: string): string {
         cells.push({
           cell_type: 'markdown',
           metadata: {},
-          source: text.split('\n').map((line, i, all) => (i === all.length - 1 ? line : `${line}\n`)),
+          source: text
+            .split('\n')
+            .map((line, i, all) => (i === all.length - 1 ? line : `${line}\n`)),
         });
       } else {
         cells.push({
@@ -356,9 +398,7 @@ export function scheduleBenchmarkRunBody(
 ): Record<string, unknown> {
   return {
     task_slugs: [{ ownerSlug: owner, taskSlug }],
-    model_version_slugs: [
-      env.KAGGLE_BENCHMARK_MODEL_SLUG?.trim() || DEFAULT_BENCHMARK_MODEL_SLUG,
-    ],
+    model_version_slugs: [env.KAGGLE_BENCHMARK_MODEL_SLUG?.trim() || DEFAULT_BENCHMARK_MODEL_SLUG],
   };
 }
 
@@ -398,10 +438,8 @@ let lastStartAt = 0;
 /**
  * Start the compute node only when nothing is already starting or running.
  *
- * GPU workers always take the `SaveKernel` path (benchmarks runs have no GPU
- * shape, and interactive sessions cannot be provisioned through the public
- * API — see the file header). CPU app sessions take the benchmarks path
- * unless `KAGGLE_WAKE_SCHEME=kernel` keeps the old batch-kernel behaviour.
+ * Kaggle starts only the CPU app session. Colab GPU runtime creation is
+ * delegated to Cloudflare and the Google Colab API.
  */
 export async function wakeKaggleCompute(env: Env = process.env): Promise<WakeResult> {
   const ref = env.KAGGLE_KERNEL_REF?.trim();
@@ -414,9 +452,8 @@ export async function wakeKaggleCompute(env: Env = process.env): Promise<WakeRes
     return { started: false, status: 'cooldown' };
   }
 
-  const gpu = env.KAGGLE_ENABLE_GPU?.trim().toLowerCase() === 'true';
   const scheme = env.KAGGLE_WAKE_SCHEME?.trim().toLowerCase();
-  if (!gpu && scheme !== 'kernel') {
+  if (scheme !== 'kernel') {
     return wakeBenchmarkCompute(env, ref, owner, slug);
   }
   return wakeKernelSession(env, ref, owner, slug);
@@ -506,7 +543,12 @@ async function wakeBenchmarkCompute(
   const scheduled = await kagglePost<{
     results?: Array<{ runScheduled?: boolean; run_scheduled?: boolean; runSkippedReason?: string }>;
     error?: string;
-  }>('BatchScheduleBenchmarkTaskRuns', scheduleBenchmarkRunBody(owner, slug, env), env, BENCHMARKS_API);
+  }>(
+    'BatchScheduleBenchmarkTaskRuns',
+    scheduleBenchmarkRunBody(owner, slug, env),
+    env,
+    BENCHMARKS_API,
+  );
   if (scheduled.error) throw new Error(scheduled.error);
   const result = scheduled.results?.[0];
   if (result && (result.runScheduled ?? result.run_scheduled) === false) {
@@ -529,7 +571,6 @@ async function wakeKernelSession(
   owner: string,
   slug: string,
 ): Promise<WakeResult> {
-
   // Status and source fetch do not depend on each other; running them together
   // keeps the whole function inside Hobby's 10 s wall clock.
   const statusCheck = kagglePost<{ status?: unknown }>(
@@ -575,17 +616,55 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-/** CPU app and GPU worker are separate kernels, tunnels and domains. */
-export function wakeEnv(base: Env, gpu: boolean): Env {
+/** Ask Cloudflare to provision or reuse the admin's Colab API GPU runtime. */
+export async function startColabGpuRuntime(env: Env = process.env): Promise<WakeResult> {
+  const origin = env.KELASKA_EDGE_ORIGIN?.trim() || 'https://kelaska.riau.ai';
+  const adminToken = env.KELASKA_EDGE_ADMIN_TOKEN?.trim();
+  if (!adminToken) throw new Error('KELASKA_EDGE_ADMIN_TOKEN is not configured on Vercel');
+
+  let url: URL;
+  try {
+    url = new URL('/__kelaska/admin/colab/start', origin);
+  } catch {
+    throw new Error('KELASKA_EDGE_ORIGIN is invalid');
+  }
+  if (url.protocol !== 'https:') throw new Error('KELASKA_EDGE_ORIGIN must use HTTPS');
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${adminToken}`,
+      'user-agent': 'kelaska-vercel-colab-api/1.0',
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  const raw = await response.text();
+  let payload: Record<string, unknown> = {};
+  if (raw) {
+    try {
+      payload = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      payload = { message: raw.slice(0, 300) };
+    }
+  }
+  if (!response.ok || payload.success !== true) {
+    const message =
+      (typeof payload.error === 'string' && payload.error) ||
+      (typeof payload.message === 'string' && payload.message) ||
+      `Cloudflare Colab runtime request failed (${response.status})`;
+    throw new Error(message);
+  }
+
   return {
-    ...base,
-    KAGGLE_ENABLE_GPU: gpu ? 'true' : 'false',
-    KAGGLE_MACHINE_SHAPE: gpu ? base.KAGGLE_MACHINE_SHAPE?.trim() || 'NvidiaTeslaT4' : '',
-    KAGGLE_KERNEL_REF: gpu
-      ? base.KAGGLE_GPU_KERNEL_REF?.trim() || base.KAGGLE_KERNEL_REF
-      : base.KAGGLE_KERNEL_REF,
-    KAGGLE_KERNEL_TITLE: gpu ? 'KelasKA GPU Worker' : base.KAGGLE_KERNEL_TITLE,
-    KELASKA_MODE: gpu ? 'gpu-worker' : 'app',
+    started: payload.started === true,
+    status: typeof payload.status === 'string' ? payload.status : 'starting',
+    ref: typeof payload.runtime === 'string' ? payload.runtime : 'colab-api',
+    message:
+      typeof payload.message === 'string'
+        ? payload.message
+        : 'Cloudflare accepted the Colab GPU runtime request.',
   };
 }
 
@@ -615,7 +694,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       success: true,
       configured: Boolean(process.env.KAGGLE_KEY && process.env.KAGGLE_KERNEL_REF),
       kernelRef: process.env.KAGGLE_KERNEL_REF?.trim() || null,
-      gpuKernelRef: process.env.KAGGLE_GPU_KERNEL_REF?.trim() || null,
+      colabGpuConfigured: Boolean(process.env.KELASKA_EDGE_ADMIN_TOKEN),
       wakeScheme:
         process.env.KAGGLE_WAKE_SCHEME?.trim().toLowerCase() === 'kernel' ? 'kernel' : 'benchmarks',
       benchmarkModelSlug:
@@ -627,15 +706,39 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     json(res, 405, { success: false, message: 'Method not allowed' });
     return;
   }
+  if (!isSameOriginJsonRequest(req)) {
+    json(res, 403, {
+      success: false,
+      errorCode: 'FORBIDDEN',
+      message: 'Wake requests must be same-origin JSON requests',
+    });
+    return;
+  }
   try {
+    const env = functionEnv();
+    const allowed = await authorizeWakeRequest(req, env);
+    if (!allowed.ok) {
+      json(res, allowed.status, {
+        success: false,
+        errorCode: allowed.errorCode,
+        message: allowed.message,
+      });
+      return;
+    }
     const body = await readJsonBody(req);
     const gpu = body.gpu === true;
-    // A GPU session is a separate worker kernel beside the running app, not a
-    // replacement: different tunnel (gpu.) and no second Next app/DB pool.
-    const env = wakeEnv(process.env, gpu);
+    if (gpu) {
+      json(res, 200, {
+        success: true,
+        mode: 'colab-api-gpu',
+        ...(await startColabGpuRuntime(env)),
+      });
+      return;
+    }
+    // CPU app sessions still use the manually requested Kaggle scheduler.
     json(res, 200, {
       success: true,
-      mode: gpu ? 'gpu' : 'cpu',
+      mode: 'kaggle-cpu',
       ...(await wakeKaggleCompute(env)),
     });
   } catch (error) {

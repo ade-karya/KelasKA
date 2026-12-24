@@ -97,7 +97,7 @@ describe('Kaggle API client', () => {
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer KGAT_token');
   });
 
-  it('pushes a full slug with SAVE_AND_RUN_ALL and GPU enabled', async () => {
+  it('pushes a full slug with SAVE_AND_RUN_ALL and GPU disabled', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(json({ ref: 'tester/worker-kernel', versionNumber: 7, kernelId: 42 }));
@@ -111,7 +111,8 @@ describe('Kaggle API client', () => {
     const body = JSON.parse(init.body as string);
     expect(body.slug).toBe('tester/worker-kernel');
     expect(body.kernelExecutionType).toBe('SAVE_AND_RUN_ALL');
-    expect(body.enableGpu).toBe(true);
+    expect(body.enableGpu).toBe(false);
+    expect(body.machineShape).toBeUndefined();
     expect(body.sessionTimeoutSeconds).toBe(3600);
     expect(body.text).toHaveLength(300);
   });

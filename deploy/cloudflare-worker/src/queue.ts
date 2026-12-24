@@ -1,7 +1,6 @@
 import { errorMessage, json, randomToken, secretEquals } from './http';
 import { probeColabIfStale } from './health';
 import { proxyRequest } from './proxy';
-import { needsGpu } from './routing';
 import { sessionOnline, staticUiEnabled } from './session-mode';
 import type { Env, QueuedJob } from './types';
 
@@ -37,7 +36,7 @@ export async function enqueueGenerationStart(request: Request, env: Env): Promis
     body,
     contentType: request.headers.get('content-type') || 'application/json',
     createdAt: Date.now(),
-    needsGpu: needsGpu(path, 'POST'),
+    needsColabRuntime: ['/api/generation-runs', '/api/generate-classroom'].includes(path),
   };
   await env.STATE.put(`${JOB_PREFIX}${id}`, JSON.stringify(job), {
     expirationTtl: JOB_TTL_SECONDS,
@@ -101,18 +100,19 @@ export async function pollQueuedJob(request: Request, env: Env): Promise<Respons
     );
   }
 
-  // Replaying before the GPU services answer would fail the run at its first
-  // image/TTS step. Hold the job until the Kaggle proxy reports healthy.
-  if (job.needsGpu) {
-    const gpuStatus = await env.STATE.get('gpu:status');
-    if (gpuStatus !== 'online') {
+  // The Colab runtime is requested explicitly by the admin. Hold a queued
+  // media run until the Colab API has provisioned the selected GPU runtime;
+  // never wake a Kaggle GPU worker from a browser generation request.
+  if (job.needsColabRuntime) {
+    const runtimeStatus = await env.STATE.get('colab:api:status');
+    if (runtimeStatus !== 'online') {
       return json(
         {
           status: 'queued',
           jobId: id,
           position: Math.max(1, await queueCount(env)),
           etaSeconds: 300,
-          waitingFor: 'gpu',
+          waitingFor: 'colab_runtime',
         },
         202,
         { 'retry-after': '15' },

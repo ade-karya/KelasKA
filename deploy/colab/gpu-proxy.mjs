@@ -16,14 +16,22 @@
  */
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 
 const PORT = Number(process.env.KELASKA_GPU_PROXY_PORT || 8787);
 const HOST = process.env.KELASKA_GPU_PROXY_HOST || '127.0.0.1';
 const GPU_ORIGIN = process.env.KELASKA_GPU_ORIGIN || 'https://gpu.kelaska.riau.ai';
+const BACKEND = process.env.KELASKA_GPU_BACKEND || 'local';
 const ACCESS_ID = process.env.CF_ACCESS_CLIENT_ID || '';
 const ACCESS_SECRET = process.env.CF_ACCESS_CLIENT_SECRET || '';
 
 const PREFIXES = ['/comfyui', '/tts', '/asr', '/ollama'];
+const SERVICE_PORTS = {
+  '/comfyui': 8188,
+  '/tts': 8001,
+  '/asr': 8000,
+  '/ollama': 11434,
+};
 const base = new URL(GPU_ORIGIN);
 const basePath = base.pathname.replace(/\/$/, '');
 
@@ -36,6 +44,14 @@ function accessHeaders() {
 }
 
 function targetFor(pathname, search) {
+  if (BACKEND === 'local') {
+    const prefix = PREFIXES.find(
+      (candidate) => pathname === candidate || pathname.startsWith(`${candidate}/`),
+    );
+    if (!prefix) return null;
+    const rest = pathname.slice(prefix.length) || '/';
+    return new URL(`${rest}${search}`, `http://127.0.0.1:${SERVICE_PORTS[prefix]}`);
+  }
   if (pathname === '/health' || pathname === '/healthz') {
     return new URL(`${basePath}/health`, base);
   }
@@ -47,8 +63,44 @@ function targetFor(pathname, search) {
   return new URL(`${basePath}${prefix}${rest}${search}`, base);
 }
 
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: '127.0.0.1', port });
+    const finish = (open) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.setTimeout(500, () => finish(false));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+  });
+}
+
+async function localHealth(res) {
+  const services = Object.fromEntries(
+    await Promise.all(
+      Object.entries(SERVICE_PORTS)
+        .filter(([prefix]) => prefix !== '/ollama')
+        .map(async ([prefix, port]) => [prefix.slice(1), await portOpen(port)]),
+    ),
+  );
+  const ready = Object.values(services).every(Boolean);
+  res.writeHead(ready ? 200 : 503, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(JSON.stringify({ ok: ready, ready, services, backend: 'colab' }));
+}
+
 const server = http.createServer((req, res) => {
   const incoming = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (
+    BACKEND === 'local' &&
+    (incoming.pathname === '/health' || incoming.pathname === '/healthz')
+  ) {
+    void localHealth(res);
+    return;
+  }
   const target = targetFor(incoming.pathname, incoming.search);
   if (!target) {
     res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' });
@@ -94,8 +146,12 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[gpu-proxy] listening on http://${HOST}:${PORT} -> ${GPU_ORIGIN}`);
-  if (!ACCESS_ID || !ACCESS_SECRET) {
+  const destination =
+    BACKEND === 'local'
+      ? 'local Colab services (8188/8001/8000)'
+      : GPU_ORIGIN;
+  console.log(`[gpu-proxy] listening on http://${HOST}:${PORT} -> ${destination}`);
+  if (BACKEND !== 'local' && (!ACCESS_ID || !ACCESS_SECRET)) {
     console.warn('[gpu-proxy] CF_ACCESS_CLIENT_ID/SECRET are empty; gpu. must not require Access.');
   }
 });

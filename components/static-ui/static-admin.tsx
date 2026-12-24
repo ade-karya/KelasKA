@@ -9,7 +9,9 @@ export function StaticAdmin() {
   return (
     <StaticAuthGate loginNext="/admin" roles={['admin']}>
       {(user) =>
-        user ? <AdminConsole currentUser={{ id: user.id, name: user.name }} /> : null
+        user ? (
+          <AdminConsole currentUser={{ id: user.id, name: user.name, email: user.email }} />
+        ) : null
       }
     </StaticAuthGate>
   );

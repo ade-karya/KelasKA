@@ -13,11 +13,42 @@ import {
   saveKernelBody,
   scheduleBenchmarkRunBody,
   splitKernelRef,
-  wakeEnv,
+  startColabGpuRuntime,
 } from '@/api/wake';
 import { wakeComputeBackend } from '@/lib/deploy/wake-compute';
+import { isSameOriginJsonRequest } from '@/api/_lib/http';
 
 describe('Kaggle wake function', () => {
+  it('accepts only same-origin JSON wake requests', () => {
+    expect(
+      isSameOriginJsonRequest({
+        headers: {
+          'content-type': 'application/json',
+          'sec-fetch-site': 'same-origin',
+          host: 'kelaska-ui.vercel.app',
+        },
+      } as never),
+    ).toBe(true);
+    expect(
+      isSameOriginJsonRequest({
+        headers: {
+          'content-type': 'text/plain',
+          'sec-fetch-site': 'same-origin',
+          host: 'kelaska-ui.vercel.app',
+        },
+      } as never),
+    ).toBe(false);
+    expect(
+      isSameOriginJsonRequest({
+        headers: {
+          'content-type': 'application/json',
+          'sec-fetch-site': 'cross-site',
+          host: 'kelaska-ui.vercel.app',
+        },
+      } as never),
+    ).toBe(false);
+  });
+
   it('uses Bearer for KGAT tokens and Basic for classic keys', () => {
     expect(kaggleAuthHeader({ KAGGLE_KEY: 'KGAT_abc' })).toBe('Bearer KGAT_abc');
     expect(kaggleAuthHeader({ KAGGLE_USERNAME: 'akjdev', KAGGLE_KEY: 'secret' })).toBe(
@@ -57,33 +88,6 @@ describe('Kaggle wake function', () => {
     expect(body.text).toBe('print("hello")');
   });
 
-  it('uses a separate kernel, tunnel and domain for CPU and GPU modes', () => {
-    const base = {
-      KAGGLE_KERNEL_REF: 'akjdev/kelaska-compute',
-      KAGGLE_GPU_KERNEL_REF: 'akjdev/kelaska-gpu-worker',
-      KELASKA_APP_TUNNEL_TOKEN: 'api-tunnel',
-      KELASKA_GPU_TUNNEL_TOKEN: 'gpu-tunnel',
-    };
-    const cpu = wakeEnv(base, false);
-    expect(cpu.KAGGLE_KERNEL_REF).toBe('akjdev/kelaska-compute');
-    expect(cpu.KELASKA_MODE).toBe('app');
-    expect(cpu.KAGGLE_ENABLE_GPU).toBe('false');
-    const gpu = wakeEnv(base, true);
-    expect(gpu.KAGGLE_KERNEL_REF).toBe('akjdev/kelaska-gpu-worker');
-    expect(gpu.KELASKA_MODE).toBe('gpu-worker');
-    expect(gpu.KAGGLE_ENABLE_GPU).toBe('true');
-    expect(gpu.KAGGLE_MACHINE_SHAPE).toBe('NvidiaTeslaT4');
-  });
-
-  it('requests a T4 only when GPU mode is explicitly enabled', () => {
-    const body = saveKernelBody('akjdev/kelaska-compute', 'print("hello")', {
-      KAGGLE_ENABLE_GPU: 'true',
-      KAGGLE_MACHINE_SHAPE: 'NvidiaTeslaT4',
-    });
-    expect(body.enableGpu).toBe(true);
-    expect(body.machineShape).toBe('NvidiaTeslaT4');
-  });
-
   it('attaches every staged dataset to the kernel', () => {
     const body = saveKernelBody('akjdev/kelaska-compute', 'print(1)', {
       KAGGLE_DATASETS: 'akjdev/kelaska-runtime, akjdev/kelaska-gpu-models',
@@ -108,7 +112,6 @@ describe('Kaggle wake function', () => {
       KELASKA_AUTH_PUBLIC_URL: 'https://kelaska-ui.vercel.app',
       KELASKA_APP_TUNNEL_TOKEN: 'tunnel',
       KELASKA_APP_PUBLIC_URL: 'https://api.kelaska.riau.ai',
-      KELASKA_GPU_SERVICES: 'comfyui,funasr,voxcpm',
       KELASKA_OPENMAIC_YML_B64: 'eW1sOiB0cnVlCg==',
       KELASKA_PROXY_TOKEN: 'proxy',
       KELASKA_OMNIROUTE_HEADLESS: '0',
@@ -127,7 +130,7 @@ describe('Kaggle wake function', () => {
     expect(decoded.KELASKA_AUTH_PUBLIC_URL).toBe('https://kelaska-ui.vercel.app');
     expect(decoded.KELASKA_APP_TUNNEL_TOKEN).toBe('tunnel');
     expect(decoded.KELASKA_APP_PUBLIC_URL).toBe('https://api.kelaska.riau.ai');
-    expect(decoded.KELASKA_GPU_SERVICES).toBe('comfyui,funasr,voxcpm');
+    expect(decoded.KELASKA_GPU_SERVICES).toBeUndefined();
     expect(decoded.KELASKA_OPENMAIC_YML_B64).toBe('eW1sOiB0cnVlCg==');
     expect(decoded.KELASKA_PROXY_TOKEN).toBe('proxy');
     expect(decoded.KELASKA_OMNIROUTE_HEADLESS).toBe('0');
@@ -186,6 +189,52 @@ describe('wakeComputeBackend', () => {
   });
 });
 
+describe('Colab API runtime wake', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks the Cloudflare Worker to start the Colab API runtime', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request, init?: RequestInit) =>
+        new Response(JSON.stringify({ success: true, started: false, status: 'starting' }), {
+          status: 202,
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      startColabGpuRuntime({
+        KELASKA_EDGE_ORIGIN: 'https://kelaska.example',
+        KELASKA_EDGE_ADMIN_TOKEN: 'worker-admin-token',
+      }),
+    ).resolves.toMatchObject({
+      started: false,
+      status: 'starting',
+      ref: 'colab-api',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'https://kelaska.example/__kelaska/admin/colab/start',
+    );
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+      'Bearer worker-admin-token',
+    );
+  });
+
+  it('rejects a non-HTTPS edge origin before sending the admin token', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      startColabGpuRuntime({
+        KELASKA_EDGE_ORIGIN: 'http://localhost:8787',
+        KELASKA_EDGE_ADMIN_TOKEN: 'worker-admin-token',
+      }),
+    ).rejects.toThrow('must use HTTPS');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('benchmarks wake helpers', () => {
   it('converts percent-format cells to a notebook without a kaggle metadata block', () => {
     const notebook = JSON.parse(
@@ -238,9 +287,9 @@ describe('benchmarks wake helpers', () => {
     expect(benchmarkCreationStatus('BENCHMARK_TASK_VERSION_CREATION_STATE_RUNNING')).toBe(
       'creating',
     );
-    expect(benchmarkCreationStatus('BENCHMARK_TASK_VERSION_CREATION_STATE_KERNEL_WITHOUT_RUN')).toBe(
-      'error',
-    );
+    expect(
+      benchmarkCreationStatus('BENCHMARK_TASK_VERSION_CREATION_STATE_KERNEL_WITHOUT_RUN'),
+    ).toBe('error');
     expect(benchmarkRunStatus('BENCHMARK_TASK_RUN_STATE_RUNNING')).toBe('running');
     expect(benchmarkRunStatus('BENCHMARK_TASK_RUN_STATE_QUEUED')).toBe('queued');
     expect(benchmarkRunStatus('BENCHMARK_TASK_RUN_STATE_ERRORED')).toBe('error');
@@ -385,19 +434,17 @@ describe('wakeKaggleCompute benchmarks path', () => {
     expect(injected.FOO).toBe('bar');
   });
 
-  it('keeps GPU wakes on the SaveKernel kernel path', async () => {
+  it('keeps the Kaggle app kernel CPU-only', async () => {
     const calls = stubKaggleFetch({
-      GetKernelSessionStatus: { status: 'COMPLETE' },
-      SaveKernel: { ref: 'akjdev/kelaska-gpu-worker' },
+      GetBenchmarkTask: {
+        creationState: 'BENCHMARK_TASK_VERSION_CREATION_STATE_COMPLETED',
+      },
+      ListBenchmarkTaskRuns: { runs: [{ state: 'BENCHMARK_TASK_RUN_STATE_ERRORED' }] },
+      BatchScheduleBenchmarkTaskRuns: { results: [{ runScheduled: true }] },
     });
     const wake = await loadWake();
-    const result = await wake.wakeKaggleCompute({
-      ...baseEnv,
-      KAGGLE_ENABLE_GPU: 'true',
-      KAGGLE_KERNEL_REF: 'akjdev/kelaska-gpu-worker',
-    });
-    expect(result).toMatchObject({ started: true, status: 'started' });
-    expect(calls.some((call) => call.url.includes('SaveKernel'))).toBe(true);
-    expect(calls.some((call) => call.url.includes('Benchmark'))).toBe(false);
+    await wake.wakeKaggleCompute({ ...baseEnv });
+    expect(calls.some((call) => call.url.includes('SaveKernel'))).toBe(false);
+    expect(calls.every((call) => !call.url.includes('GPU'))).toBe(true);
   });
 });
