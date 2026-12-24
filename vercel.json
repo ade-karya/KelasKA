@@ -7,6 +7,14 @@
   "cleanUrls": true,
   "routes": [
     {
+      "src": "/api/access-code/status",
+      "dest": "/api/access-code/status"
+    },
+    {
+      "src": "/api/access-code/verify",
+      "dest": "/api/access-code/verify"
+    },
+    {
       "src": "/api/wake",
       "dest": "/api/wake"
     },
