@@ -24,6 +24,24 @@ const ERROR_KEYS: Record<string, string> = {
   google_failed: 'auth.errorGoogleFailed',
 };
 
+/**
+ * The Supabase consent must return to a redirect URL registered in the
+ * project's Redirect URLs. The production alias is registered; per-commit
+ * deployment URLs (`<project>-<hash>-<team>.vercel.app`) are not, and a
+ * consent started on one falls back to the Supabase Site URL with the code
+ * attached — a dead end. So on any `*.vercel.app` host the callback is pinned
+ * to `NEXT_PUBLIC_SITE_URL` (the production alias): the browser finishes
+ * signed in there. Every other host (kelaska.riau.ai, localhost) keeps its own
+ * origin so the session cookie lands where the user is browsing.
+ */
+function googleCallbackUrl(): string {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, '');
+  if (siteUrl && /\.vercel\.app$/.test(window.location.hostname)) {
+    return `${siteUrl}/api/auth/supabase/callback`;
+  }
+  return new URL('/api/auth/supabase/callback', window.location.origin).toString();
+}
+
 export function LoginForm({
   next,
   error,
@@ -61,7 +79,7 @@ export function LoginForm({
       const secure = window.location.protocol === 'https:' ? '; Secure' : '';
       document.cookie = `kelaska_oauth_next=${encodeURIComponent(next)}; Path=/; SameSite=Lax; Max-Age=600${secure}`;
     }
-    const callbackUrl = new URL('/api/auth/supabase/callback', window.location.origin);
+    const callbackUrl = googleCallbackUrl();
     const { error: startError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
