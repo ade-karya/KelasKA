@@ -312,8 +312,8 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
       );
 
       // Uploaded twice at once: the second waits for the first, then reuses it.
-      const early = await upload('d.pdf', { sha: 'twice' });
-      const late = await upload('d-again.pdf', { sha: 'twice' });
+      const early = await upload('d.pdf', { sha: 'twice', createdAt: 1 });
+      const late = await upload('d-again.pdf', { sha: 'twice', createdAt: 2 });
       const held = await claim('worker-a');
       expect(held?.material.id).toBe(early.id);
       expect(await claim('worker-b')).toBeNull();
@@ -1405,7 +1405,7 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
       );
     });
 
-    it('fails with the extraction error of a failed material', async () => {
+    it('fails with the reason of a failed material, not the text its parser answered', async () => {
       const failed = await upload('failed.txt');
       await runNextOwnerMaterialExtraction(
         'worker-a',
@@ -1419,7 +1419,7 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
         }),
       ).rejects.toMatchObject({
         name: 'MaterialExtractionFailedError',
-        message: 'document extraction failed (unpdf: bad xref)',
+        message: 'The file could not be processed',
       });
       expect(MaterialExtractionFailedError.prototype).toBeInstanceOf(StepRefusal);
     });

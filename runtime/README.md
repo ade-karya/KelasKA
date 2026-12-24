@@ -69,7 +69,8 @@ What the forwarder does:
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
-  `content-encoding`, `accept-encoding`, `expect`).
+  `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
+  it passes the same without `cookie`, for `authorizeSessionTurn`.
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
@@ -176,7 +177,8 @@ The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
 `generation-runs`. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
-runtime's own credentials before any handler sees the headers. The hooks are
+runtime's own credentials before any handler sees the headers.
+`authorizeSessionTurn` is asked before each message to the agent. The hooks are
 registered in the process that is the Runtime: the web server by default,
 `pnpm runtime` in external mode.
 
@@ -221,7 +223,8 @@ not match the schema answers `400` and says where, not what it held.
 frame is read from the database only when the client took the ones before. An
 owner may hold as many streams as `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER`
 allows per process; one more answers `429 TOO_MANY_STREAMS` with
-`Retry-After`. A comment every 25 seconds keeps an idle stream open. When the
+`Retry-After`. A comment every 25 seconds keeps an idle stream open, and one follows a
+backlog, whose end WebKit would otherwise hold back until then. When the
 runtime stops, it ends the open streams at once, and a client goes on from its
 last `seq` when the runtime is back. Other open requests get up to 10 seconds.
 
@@ -356,10 +359,15 @@ part of it: they answer `404`, like a missing one, and are never listed or named
 - **A stream ends** when the owner no longer has the conversation: a deletion
   ends it after the event that says so, a claim of the owner without one. The
   client's next request answers `404`.
+- **The workbench** reads the snapshot for the state, and the log from the start
+  for the transcript (`lib/workbench/session-events.ts`). When its stream drops
+  it goes on from the last event it had. `/api/agent/sessions/{id}/events` stays
+  for pages that were open during an upgrade.
 - **Checks before the transaction.** The models, the skill and the course are
   looked up before it, and their refusal is thrown in it, after the key: a
   repeated key answers its receipt whatever they say by then. Courses follow
-  `lib/server/courses/access.ts`.
+  `lib/server/courses/access.ts`. The host is asked last
+  (`authorizeSessionTurn`), and not at all for a key that was accepted.
 
 ### Generation runs in the contract
 

@@ -16,6 +16,7 @@ import {
 } from '@openmaic/generation';
 
 import { putSceneBringingCurrent } from './document-writes';
+import { persistStampedNarration } from './narration-writeback';
 import { draftRequired, pendingProjectGuard } from './project-tools';
 
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
@@ -25,7 +26,7 @@ import type { Scene } from '@/lib/types/stage';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import type { CourseToolDeps } from './course-tools';
 import { runStageMutation } from './mutation-fence';
-import { shiftCourseOrders } from './course-edit/tools';
+import { persistLatestDocument, shiftCourseOrders } from './course-edit/tools';
 import { createGenerationAiCallFactory, sceneContentStage } from './generation-ai-call';
 import {
   describeNarrationVoice,
@@ -642,9 +643,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           language: doc.stage.languageDirective || undefined,
         });
         if (audio.changed) {
-          await runStageMutation(signal, () =>
-            putSceneBringingCurrent(deps.store, params.stageId, next),
-          );
+          await persistStampedNarration(deps.store, params.stageId, next, signal);
           deps.onCheckpoint({
             tool: 'generate_actions',
             stageId: params.stageId,
@@ -696,12 +695,6 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         : scenes.find((scene) => scene.order === params.templateOrder);
       if (!template) return result('Template page not found.', {}, true);
       const at = Math.min(params.targetOrder, scenes.length + 1);
-      const shifted = shiftCourseOrders(
-        scenes,
-        doc.outline as AppDocumentOutline | undefined,
-        at,
-        1,
-      );
       const now = Date.now();
       const created = {
         ...withoutImportedSizing(structuredClone(template)),
@@ -714,13 +707,21 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         createdAt: now,
         updatedAt: now,
       } as Scene;
-      await runStageMutation(signal, () =>
-        deps.store.saveDocument({
-          ...doc,
-          scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
-          outline: shifted.outline,
-        }),
-      );
+      const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+        const latestScenes = [...latest.scenes].sort((a, b) => a.order - b.order);
+        const latestShifted = shiftCourseOrders(
+          latestScenes,
+          latest.outline as AppDocumentOutline | undefined,
+          at,
+          1,
+        );
+        return {
+          ...latest,
+          scenes: [...latestShifted.scenes, created].sort((a, b) => a.order - b.order),
+          outline: latestShifted.outline,
+        };
+      });
+      if (!written) return result('No course document yet. Call create_stage first.', {}, true);
       deps.onCheckpoint({
         tool: 'duplicate_scene',
         stageId: params.stageId,

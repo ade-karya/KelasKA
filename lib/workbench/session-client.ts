@@ -15,6 +15,7 @@ import {
   type CommandReceipt,
   type CreateSessionBody,
   type SessionListItem,
+  type SessionSnapshot,
   type SessionStatus,
 } from '@/runtime/contract/generated/sdk';
 import { supportedLocaleOf } from '@/lib/i18n/types';
@@ -48,6 +49,16 @@ export interface NewConversation extends OutgoingMessage {
 /** Whether the question was answered, or closed by a message, before this answer. */
 export const isQuestionClosed = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'QUESTION_CLOSED';
+
+/**
+ * What the user is told of a message that did not go: why it was refused, in
+ * the words of the server or its host, or `fallback` for a fault. It is plain
+ * text; show it as such.
+ */
+export const sendFailureText = (error: unknown, fallback: string): string =>
+  error instanceof Error && !(error instanceof RuntimeApiError && error.status === 500)
+    ? error.message
+    : fallback;
 
 export const isUnknownSkill = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'UNKNOWN_SKILL';
@@ -181,6 +192,16 @@ export function createSessionClient(fetchImpl: typeof fetch) {
         if (status === 'queued' || status === 'running') throw error;
         return status;
       }
+    },
+
+    /** The conversation as it is now: what it is called, its course, how it stands. */
+    getSnapshot(id: string): Promise<SessionSnapshot> {
+      return runtime.getSessionSnapshot({ id });
+    },
+
+    /** Whether its message waits because every worker of the deployment is busy. */
+    async isWaitingForWorker(id: string): Promise<boolean> {
+      return (await runtime.getSessionSnapshot({ id })).queueWait;
     },
 
     /** Give a conversation a title, or none with `null`: it is then named by its prompt. */

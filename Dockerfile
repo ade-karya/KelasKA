@@ -84,6 +84,9 @@ RUN NODE_OPTIONS=--max-old-space-size=1024 bun run build:packages
 
 RUN bun run build
 
+# The Runtime as a process of its own (`node runtime/run.mjs`), in the same tree.
+RUN node scripts/collect-runtime.mjs .next/standalone
+
 # ---- Stage 4: Runner ----
 FROM node:24-alpine AS runner
 

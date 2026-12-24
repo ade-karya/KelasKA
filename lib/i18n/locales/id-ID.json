@@ -534,8 +534,6 @@
       "deckLabel": "Adegan",
       "moreActions": "Tindakan lainnya",
       "rename": "Ganti nama",
-      "sceneIncomplete": "Konten halaman ini belum lengkap",
-      "sceneHasErrors": "Halaman ini memiliki kesalahan",
       "addPage": "Tambah halaman",
       "nextPage": "Halaman berikutnya",
       "prevPage": "Halaman sebelumnya"
@@ -823,6 +821,29 @@
     "dock": {
       "elementRefHint": "Rujukan elemen — elemen terpilih dikirim ke Agent bersama pesan berikutnya",
       "globalTools": "Alat global"
+    },
+    "issues": {
+      "buttonLabel": "Masalah kursus",
+      "buttonLabelWithCount": "Masalah kursus ({{count}})",
+      "summary": "{{count}} masalah",
+      "summary_one": "{{count}} masalah",
+      "summary_other": "{{count}} masalah",
+      "empty": "Tidak ada masalah yang ditemukan di kursus ini.",
+      "goToPage": "Buka {{page}}",
+      "pageLabel": "Halaman {{index}} · {{title}}",
+      "untitledPage": "Halaman tanpa judul",
+      "kind": {
+        "speechWithoutAudio": "Narasi tidak memiliki audio",
+        "mediaNotGenerated": "Gambar atau video belum dibuat",
+        "danglingCue": "Sebuah aksi menunjuk ke elemen yang sudah tidak ada",
+        "emptyActions": "Halaman tidak memiliki aksi",
+        "emptySpeech": "Teks narasi kosong",
+        "unboundCue": "Sebuah aksi tidak terikat ke elemen",
+        "emptyDiscussion": "Diskusi tidak memiliki topik"
+      },
+      "fixWithAgent": "Perbaiki dengan AI",
+      "fixPrefill": "Mohon perbaiki masalah di kursus ini.",
+      "loadFailed": "Tidak dapat memeriksa masalah pada kursus ini."
     },
     "color": {
       "sampleFromScreen": "Ambil warna dari layar"
@@ -2624,11 +2645,11 @@
         },
         "no_text_extracted": {
           "label": "Tidak ada teks yang diekstrak",
-          "description": "Tidak ada teks yang dapat digunakan kali ini. Periksa isinya atau coba file lain."
+          "description": "Tidak ada teks yang dapat digunakan. Coba file lain."
         },
         "pptx_no_text": {
           "label": "Tidak ada teks ditemukan di PPTX",
-          "description": "Presentasi ini tidak memiliki teks yang dapat disunting atau catatan pembicara. Untuk slide yang hanya berisi gambar, konfigurasikan layanan dokumen yang mendukung OCR PPTX."
+          "description": "Tidak ada teks untuk diekstrak. Slide berisi gambar saja memerlukan layanan penguraian dengan OCR."
         },
         "processing_interrupted": {
           "label": "Penguraian tidak selesai",
@@ -2647,7 +2668,19 @@
         },
         "too_complex": {
           "label": "Berkas terlalu rumit",
-          "description": "Pemrosesan berkas ini membutuhkan memori atau waktu melebihi batas server. Pecah menjadi berkas yang lebih kecil, atau minta administrator mengonfigurasi layanan parsing."
+          "description": "Berkas terlalu rumit. Pisahkan lalu unggah bagian-bagiannya."
+        },
+        "service_unreachable": {
+          "label": "Layanan penguraian tidak dapat dijangkau",
+          "description": "Tidak dapat menjangkau layanan penguraian. Coba lagi nanti"
+        },
+        "service_credentials": {
+          "label": "Masalah kunci atau kuota layanan penguraian",
+          "description": "Masalah kunci atau kuota layanan penguraian. Tanyakan kepada administrator Anda"
+        },
+        "file_unreadable": {
+          "label": "Berkas rusak atau terlindungi",
+          "description": "Berkas rusak atau terlindungi. Unggah salinan lain"
         }
       },
       "status": {
@@ -2738,7 +2771,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Belum ada parser yang dikonfigurasi untuk jenis file ini. Minta administrator mengonfigurasinya."
-      }
+      },
+      "parsedLocally": "Diurai secara lokal; halaman hasil pindai dan rumus mungkin tidak terbaca"
     },
     "untitledCourse": "Kelas tanpa nama",
     "sceneCount": "{{count}} halaman",
@@ -2769,7 +2803,7 @@
       "materialAttached": "Sudah ada di percakapan ini",
       "materialStaged": "Sudah ada di pesan ini",
       "materialsCapped": "Menampilkan {{count}} materi pertama — terus ketik untuk mempersempit",
-      "materialUnavailableGuidance": "{{name}} tidak dapat dilampirkan. {{guidance}} Anda dapat mengelolanya di halaman basis pengetahuan."
+      "materialUnavailableGuidance": "{{name}} tidak dapat dilampirkan. Anda dapat mengelolanya di halaman basis pengetahuan. {{guidance}}"
     },
     "heroTitle": "Ingin menciptakan apa hari ini?",
     "heroSubtitle": "Sampaikan ide Anda dan ubah menjadi perjalanan belajar yang bisa dialami langsung",

@@ -534,8 +534,6 @@
       "deckLabel": "Scenes",
       "moreActions": "More actions",
       "rename": "Rename",
-      "sceneIncomplete": "This page has incomplete content",
-      "sceneHasErrors": "This page has errors",
       "addPage": "Add page",
       "nextPage": "Next page",
       "prevPage": "Previous page"
@@ -823,6 +821,29 @@
     "dock": {
       "elementRefHint": "Element references — pick elements to send with your next message",
       "globalTools": "Global tools"
+    },
+    "issues": {
+      "buttonLabel": "Course issues",
+      "buttonLabelWithCount": "Course issues ({{count}})",
+      "summary": "{{count}} issues",
+      "summary_one": "{{count}} issue",
+      "summary_other": "{{count}} issues",
+      "empty": "No issues found in this course.",
+      "goToPage": "Go to {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Untitled page",
+      "kind": {
+        "speechWithoutAudio": "Narration has no audio",
+        "mediaNotGenerated": "Image or video was not generated",
+        "danglingCue": "An action points at an element that no longer exists",
+        "emptyActions": "Page has no actions",
+        "emptySpeech": "Narration text is empty",
+        "unboundCue": "An action is not bound to an element",
+        "emptyDiscussion": "Discussion has no topic"
+      },
+      "fixWithAgent": "Fix with AI",
+      "fixPrefill": "Please fix the issues in this course.",
+      "loadFailed": "Couldn't check this course for issues."
     },
     "color": {
       "sampleFromScreen": "Sample a color from the screen"
@@ -2624,11 +2645,11 @@
         },
         "no_text_extracted": {
           "label": "No text extracted",
-          "description": "No usable text was extracted this time. Check the content or try another file."
+          "description": "No usable text. Try another file"
         },
         "pptx_no_text": {
           "label": "No text found in the PPTX",
-          "description": "This presentation has no editable text or speaker notes. For image-only slides, configure a document service that supports PPTX OCR."
+          "description": "No text to extract. Image-only slides need a parsing service with OCR"
         },
         "processing_interrupted": {
           "label": "Parsing did not finish",
@@ -2647,7 +2668,19 @@
         },
         "too_complex": {
           "label": "File too complex",
-          "description": "Parsing this file takes more memory or time than the server allows. Split it into smaller files, or ask your administrator to configure a parsing service."
+          "description": "File too complex. Split it and upload the parts"
+        },
+        "service_unreachable": {
+          "label": "Parsing service unreachable",
+          "description": "Can’t reach the parsing service. Try again later"
+        },
+        "service_credentials": {
+          "label": "Parsing service key or quota problem",
+          "description": "Parsing service key or quota problem. Ask your administrator"
+        },
+        "file_unreadable": {
+          "label": "File damaged or protected",
+          "description": "File damaged or protected. Upload another copy"
         }
       },
       "status": {
@@ -2738,7 +2771,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "No parser is configured for this file type. Ask an administrator to configure one."
-      }
+      },
+      "parsedLocally": "Parsed locally; scanned pages and formulas may be missing"
     },
     "untitledCourse": "Untitled course",
     "sceneCount": "{{count}} pages",
@@ -2769,7 +2803,7 @@
       "materialAttached": "Already in this conversation",
       "materialStaged": "Already on this message",
       "materialsCapped": "Showing the first {{count}} materials — keep typing to narrow it down",
-      "materialUnavailableGuidance": "{{name}} can't be attached. {{guidance}} You can manage it on the knowledge base page."
+      "materialUnavailableGuidance": "{{name}} can't be attached. You can manage it on the knowledge base page. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

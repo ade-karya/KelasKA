@@ -522,8 +522,6 @@
       "deckLabel": "Scènes",
       "moreActions": "Autres actions",
       "rename": "Renommer",
-      "sceneIncomplete": "Le contenu de cette page est incomplet",
-      "sceneHasErrors": "Cette page contient des erreurs",
       "addPage": "Ajouter une page",
       "nextPage": "Page suivante",
       "prevPage": "Page précédente"
@@ -811,6 +809,29 @@
     "dock": {
       "elementRefHint": "Références d’éléments — choisissez les éléments à joindre au prochain message",
       "globalTools": "Outils globaux"
+    },
+    "issues": {
+      "buttonLabel": "Problèmes du cours",
+      "buttonLabelWithCount": "Problèmes du cours ({{count}})",
+      "summary": "{{count}} problèmes",
+      "summary_one": "{{count}} problème",
+      "summary_other": "{{count}} problèmes",
+      "empty": "Aucun problème trouvé dans ce cours.",
+      "goToPage": "Voir {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Page sans titre",
+      "kind": {
+        "speechWithoutAudio": "La narration n’a pas d’audio",
+        "mediaNotGenerated": "L’image ou la vidéo n’a pas été générée",
+        "danglingCue": "Une action vise un élément qui n’existe plus",
+        "emptyActions": "La page n’a aucune action",
+        "emptySpeech": "Le texte de narration est vide",
+        "unboundCue": "Une action n’est associée à aucun élément",
+        "emptyDiscussion": "La discussion n’a pas de sujet"
+      },
+      "fixWithAgent": "Corriger avec l'IA",
+      "fixPrefill": "Veuillez corriger les problèmes de ce cours.",
+      "loadFailed": "Impossible de vérifier les problèmes de ce cours."
     },
     "proMode": "Pro",
     "color": {
@@ -2598,11 +2619,11 @@
         },
         "no_text_extracted": {
           "label": "Aucun texte extrait",
-          "description": "Aucun texte exploitable n’a été extrait cette fois. Vérifiez le contenu ou essayez un autre fichier."
+          "description": "Aucun texte exploitable. Essayez un autre fichier"
         },
         "pptx_no_text": {
           "label": "Aucun texte trouvé dans le PPTX",
-          "description": "Cette présentation ne contient ni texte modifiable ni notes du présentateur. Pour les diapositives composées uniquement d’images, configurez un service de traitement de documents compatible avec l’OCR pour PPTX."
+          "description": "Aucun texte à extraire. Les diapositives en images nécessitent un service avec OCR"
         },
         "processing_interrupted": {
           "label": "Analyse non terminée",
@@ -2621,7 +2642,19 @@
         },
         "too_complex": {
           "label": "Fichier trop complexe",
-          "description": "L’analyse de ce fichier demande plus de mémoire ou de temps que le serveur n’en autorise. Divisez-le en fichiers plus petits ou demandez à votre administrateur de configurer un service d’analyse."
+          "description": "Fichier trop complexe. Divisez-le avant de l’importer"
+        },
+        "service_unreachable": {
+          "label": "Service d'analyse injoignable",
+          "description": "Service d’analyse injoignable. Réessayez plus tard"
+        },
+        "service_credentials": {
+          "label": "Problème de clé ou de quota du service d'analyse",
+          "description": "Problème de clé ou de quota du service d’analyse. Contactez votre administrateur"
+        },
+        "file_unreadable": {
+          "label": "Fichier endommagé ou protégé",
+          "description": "Fichier endommagé ou protégé. Importez une autre copie"
         }
       },
       "status": {
@@ -2712,7 +2745,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Aucun service d’analyse n’est configuré pour ce type de fichier. Demandez à un administrateur d’en configurer un."
-      }
+      },
+      "parsedLocally": "Analysé localement ; des pages numérisées et des formules peuvent manquer"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2744,7 +2778,7 @@
       "materialAttached": "Déjà dans cette conversation",
       "materialStaged": "Déjà dans ce message",
       "materialsCapped": "Les {{count}} premiers documents — continuez à taper pour affiner",
-      "materialUnavailableGuidance": "Impossible de joindre {{name}}. {{guidance}} Vous pouvez gérer ce document sur la page de la base de connaissances."
+      "materialUnavailableGuidance": "Impossible de joindre {{name}}. Vous pouvez gérer ce document sur la page de la base de connaissances. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

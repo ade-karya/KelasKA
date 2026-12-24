@@ -5,6 +5,7 @@ import {
   createSessionClient,
   isQuestionClosed,
   isUnknownSkill,
+  sendFailureText,
 } from '@/lib/workbench/session-client';
 
 const receipt = (extra: object = {}) => ({
@@ -208,6 +209,19 @@ describe('messages', () => {
     expect(reasons.map(isUnknownSkill)).toEqual([false, true]);
   });
 
+  it('says why a host refused, in its words, and nothing of a fault', async () => {
+    const { client } = clientAnswering(
+      refused(402, 'NO_CREDIT'),
+      refused(500, 'TURN_CHECK_FAILED'),
+    );
+    const told = () =>
+      client
+        .sendMessage('s1', { text: 'Go on' })
+        .catch((error) => sendFailureText(error, 'Failed'));
+    expect(await told()).toBe('refused: NO_CREDIT');
+    expect(await told()).toBe('Failed');
+  });
+
   describe('sent again', () => {
     it('keeps its key while no answer came, by itself and when the user sends it again', async () => {
       const { client, sent } = clientAnswering(lost, lost, accepted, accepted);
@@ -283,6 +297,16 @@ describe('stopping', () => {
     await expect(client.cancelSession('s1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(client.cancelSession('s1')).rejects.toMatchObject({ code: 'SESSION_NOT_ACTIVE' });
   });
+});
+
+it('says whether a message waits for a worker', async () => {
+  const { client, sent } = clientAnswering(
+    () => Response.json(session('s1', { status: 'queued', queueWait: true })),
+    refused(404, 'NOT_FOUND'),
+  );
+  expect(await client.isWaitingForWorker('s1')).toBe(true);
+  await expect(client.isWaitingForWorker('s1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(sent[0]?.url).toBe('/api/v1/sessions/s1/snapshot');
 });
 
 it('renames, clears a name, and takes a conversation that is gone for deleted', async () => {

@@ -534,8 +534,6 @@
       "deckLabel": "シーン",
       "moreActions": "その他の操作",
       "rename": "名前を変更",
-      "sceneIncomplete": "このページの内容が未完成です",
-      "sceneHasErrors": "このページにはエラーがあります",
       "addPage": "ページを追加",
       "nextPage": "次のページ",
       "prevPage": "前のページ"
@@ -823,6 +821,29 @@
     "dock": {
       "elementRefHint": "要素参照 — 次のメッセージと一緒に送る要素を選ぶ",
       "globalTools": "全体ツール"
+    },
+    "issues": {
+      "buttonLabel": "コースの問題",
+      "buttonLabelWithCount": "コースの問題（{{count}}）",
+      "summary": "{{count}} 件の問題",
+      "summary_one": "{{count}} 件の問題",
+      "summary_other": "{{count}} 件の問題",
+      "empty": "このコースに問題は見つかりませんでした。",
+      "goToPage": "移動 {{page}}",
+      "pageLabel": "ページ {{index}} · {{title}}",
+      "untitledPage": "無題のページ",
+      "kind": {
+        "speechWithoutAudio": "ナレーションの音声がありません",
+        "mediaNotGenerated": "画像または動画が生成されていません",
+        "danglingCue": "アクションの対象要素が存在しません",
+        "emptyActions": "このページにアクションがありません",
+        "emptySpeech": "ナレーションのテキストが空です",
+        "unboundCue": "アクションに要素が紐付けられていません",
+        "emptyDiscussion": "ディスカッションの主題がありません"
+      },
+      "fixWithAgent": "AIで修正",
+      "fixPrefill": "このコースの問題を修正してください。",
+      "loadFailed": "このコースの問題を確認できませんでした。"
     },
     "color": {
       "sampleFromScreen": "Sample a color from the screen"
@@ -2624,11 +2645,11 @@
         },
         "no_text_extracted": {
           "label": "テキストを抽出できませんでした",
-          "description": "今回の解析では利用可能なテキストを抽出できませんでした。内容を確認するか、別のファイルをお試しください。"
+          "description": "使用できるテキストがありません。別のファイルをお試しください"
         },
         "pptx_no_text": {
           "label": "PPTX にテキストが見つかりません",
-          "description": "このプレゼンテーションには編集可能なテキストや発表者ノートがありません。画像のみのスライドには、PPTX の OCR に対応した文書解析サービスを設定してください。"
+          "description": "抽出できるテキストがありません。画像のみのスライドには OCR 対応の解析サービスが必要です"
         },
         "processing_interrupted": {
           "label": "解析が完了しませんでした",
@@ -2647,7 +2668,19 @@
         },
         "too_complex": {
           "label": "ファイルが複雑すぎます",
-          "description": "このファイルの解析には、サーバーの上限を超えるメモリまたは時間が必要です。小さなファイルに分割するか、解析サービスの設定を管理者に依頼してください。"
+          "description": "ファイルが複雑すぎます。分割してアップロードしてください"
+        },
+        "service_unreachable": {
+          "label": "解析サービスに接続できません",
+          "description": "解析サービスに接続できません。後でもう一度お試しください"
+        },
+        "service_credentials": {
+          "label": "解析サービスのキーまたは利用枠の問題",
+          "description": "解析サービスのキーまたは利用枠に問題があります。管理者にご連絡ください"
+        },
+        "file_unreadable": {
+          "label": "ファイルが破損または保護されています",
+          "description": "ファイルが破損または保護されています。別のファイルをアップロードしてください"
         }
       },
       "status": {
@@ -2738,7 +2771,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "この種類のファイルに対応する解析サービスが設定されていません。管理者に設定を依頼してください。"
-      }
+      },
+      "parsedLocally": "ローカルで解析しました。スキャンページや数式が欠けている可能性があります"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2769,7 +2803,7 @@
       "materialAttached": "この会話にすでにあります",
       "materialStaged": "このメッセージにすでにあります",
       "materialsCapped": "最初の {{count}} 件の素材を表示中 — 入力を続けて絞り込めます",
-      "materialUnavailableGuidance": "{{name}} を添付できません。{{guidance}} ナレッジベースのページで対応できます。"
+      "materialUnavailableGuidance": "{{name}} を添付できません。ナレッジベースのページで対応できます。{{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

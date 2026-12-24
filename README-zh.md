@@ -107,16 +107,17 @@ https://github.com/user-attachments/assets/f4a2f1be-6615-4330-aea1-b86ccf42045e
 
 ### 环境要求
 
-- **Node.js** >= 24
-- **pnpm** >= 10
-- **PostgreSQL** 16——课程保存在服务端。本地开发可用 `pnpm db:up` 在 Docker 中启动一个。
+- **Bun** >= 1.3.14（`install.sh` 默认使用的包管理器和运行时；由 `package.json` 的 `packageManager` 固定）
+- **Node.js** >= 24.21（仅用于旧版 Node/pnpm 工具链；Bun 安装脚本不会安装它）
+
+不需要先装数据库：macOS 和 Linux（glibc）在 `bun install` 时会自动装好。Windows 和 Alpine Linux 请使用[自己的数据库](#你的数据)或 [Docker](#docker-部署)。
 
 ### 1. 克隆 & 安装
 
 ```bash
 git clone https://github.com/ade-karya/KelasKA.git
 cd KelasKA
-pnpm install
+bun install
 ```
 
 ### 2. 配置
@@ -256,33 +257,41 @@ Bedrock 使用 AWS 环境凭证或 AWS SDK 凭证链，区域取自 `BEDROCK_REG
 
 </details>
 
-### 3. 启动数据库
+### 3. 启动
 
 ```bash
-pnpm db:up
+bun run dev
 ```
 
-然后取消 `.env.local` 中本地 `DATABASE_URL` 这一行的注释。如果启动数据库时通过 `OPENMAIC_DB_PORT` 指定了其他端口，请把连接地址的端口改成相同的值：
+打开终端里显示的地址 **http://127.0.0.1:3000** 开始学习！首次启动会为这份检出创建一个数据库，以后启动会继续使用它。
 
-```env
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
+#### 你的数据
 
-`pnpm db:up` 会在 `127.0.0.1:5432` 上启动一个开发用 PostgreSQL（可用 `OPENMAIC_DB_PORT` 换端口）。它是单独的 Compose 项目 `openmaic-dev-db`（本机所有检出共用），有自己的容器和数据卷，不会影响 `docker compose up` 栈的数据库。`pnpm db:down` 停止它并保留数据。也可以使用任何其他 PostgreSQL。
+每次启动都会显示数据库的位置，例如 `~/.openmaic/local/<id>/instance`。它和这份检出绑定，请不要移动检出目录。
 
-### 4. 启动
+- **备份。** 用 Ctrl-C 停止 Kelas Kecerdasan Artifisial，然后复制数据库和检出目录下的 `data`：
+
+  ```bash
+  mkdir ~/openmaic-backup
+  cp -Rp ~/.openmaic/local/<id> data ~/openmaic-backup/
+  ```
+
+- **恢复。** 停止 Kelas Kecerdasan Artifisial，在同一台电脑上把这两个目录放回原处。
+- **换成自己的数据库。** 在 `.env.local` 中把 `DATABASE_URL` 设为一个 PostgreSQL 18 数据库。之后 Kelas Kecerdasan Artifisial 不会再碰自带的数据库；删掉这一行就会换回来。课程不会自动搬过去：请先把每门课导出为课堂 ZIP，换好后再导入。
+
+  ```env
+  DATABASE_URL=postgres://user:password@127.0.0.1:5432/openmaic
+  ```
+
+`bun run db:up` 会用 Docker 启动一个这样的开发数据库，地址是 `127.0.0.1:5432`（可用 `OPENMAIC_DB_PORT` 换端口）。取消 `.env.local` 中本地 `DATABASE_URL` 这一行的注释即可使用。它是单独的 Compose 项目 `openmaic-dev-db`（本机所有检出共用），有自己的容器和数据卷，不会影响 `docker compose up` 栈的数据库。`bun run db:down` 停止它并保留数据。
+
+### 4. 生产环境构建
 
 ```bash
-pnpm dev
+bun run build && bun run start
 ```
 
-打开 **http://localhost:3000** 开始学习！未设置 `DATABASE_URL` 时服务会拒绝启动，并提示如何提供（见[服务端持久化](#服务端持久化postgresql)）。
-
-### 5. 生产环境构建
-
-```bash
-pnpm build && DATABASE_URL=postgres://... pnpm start
-```
+没有设置 `DATABASE_URL` 时，它和 `bun run dev` 使用同一个数据库，只供你在这台电脑上使用。给其他人使用的服务器需要设置 `DATABASE_URL`。
 
 请让服务作为常驻进程运行（进程管理器或容器）：课程生成在其中进行，浏览器离开页面后仍会继续。必需配置和从 1.1.x 升级的步骤见[部署指南](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
@@ -291,12 +300,12 @@ pnpm build && DATABASE_URL=postgres://... pnpm start
 以上步骤在 Windows 上同样适用（在 Windows 11 x64 上测试过），只有下面几处不同。命令按 PowerShell 写，系统自带的 Windows PowerShell 5.1 也能用。
 
 - **复制示例文件**：PowerShell 里可以直接用 `cp`，命令提示符（cmd）里请用 `copy`。
-- **数据库**：`pnpm db:up` 需要 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)。不想装的话，自行安装 PostgreSQL 16，并在 `.env.local` 里设置对应的 `DATABASE_URL`。
-- **生产环境构建**：把 `DATABASE_URL` 写进 `.env.local`，不要写在命令前面，然后依次执行：
+- **数据库**：Windows 暂时没有自带数据库，首次启动前请先准备一个。运行 `bun run db:up`（需要 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)），再取消 `.env.local` 中本地 `DATABASE_URL` 的注释。不用 Docker 的话，自行安装 PostgreSQL 18，并在那里设置对应的 `DATABASE_URL`。
+- **生产环境构建**：依次执行这两条命令：
 
   ```powershell
-  pnpm build
-  pnpm start
+  bun run build
+  bun run start
   ```
 
 - **生成随机密钥**：文档中写着 `openssl rand -base64 48` 的地方，改用：
@@ -305,7 +314,7 @@ pnpm build && DATABASE_URL=postgres://... pnpm start
   node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
   ```
 
-- **提示“无法加载文件 pnpm.ps1，因为在此系统上禁止运行脚本”**：把 `pnpm` 换成 `pnpm.cmd`。
+- **若 PowerShell 禁止运行脚本**：改用 `bun.bat`，或为当前进程设置执行策略：`Set-ExecutionPolicy -Scope Process Bypass`。
 - **保存命令输出或用管道传给别的命令时中文乱码**：先在该窗口执行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`。
 
 ### Docker 部署
@@ -364,14 +373,14 @@ docker build \
 
 这些参数不会加速 Docker Hub 拉取，包括 Dockerfile frontend 和
 `node:24-alpine` 基础镜像。若这些步骤较慢，需要单独配置 Docker daemon 的
-registry mirror。同一个 BuildKit builder 会在常规缓存清理前跨构建复用 pnpm
-store；缓存只用于提升性能，不是正确完成构建的必要条件。
+registry mirror。同一个 BuildKit builder 会在常规缓存清理前跨构建复用 Bun
+安装缓存；缓存只用于提升性能，不是正确完成构建的必要条件。
 
 </details>
 
 ### Vercel 部署（1.1.x 及以前）
 
-Serverless 部署支持到 OpenMAIC 1.1.x。从 1.2.0 起，课程生成在服务端一个比请求存活更久的进程中运行，因此 Kelas Kecerdasan Artifisial 需要常驻的 Node.js 进程和 PostgreSQL（[Docker 部署](#docker-部署)或 `pnpm start`）；不再支持 Vercel 等 Serverless 平台，仓库中也不再提供 `vercel.json`。在 Vercel 上部署 1.1.x：
+Serverless 部署支持到 OpenMAIC 1.1.x。从 1.2.0 起，课程生成在服务端一个比请求存活更久的进程中运行，因此 Kelas Kecerdasan Artifisial 需要常驻的 Node.js 进程和 PostgreSQL（[Docker 部署](#docker-部署)或 `bun run start`）；不再支持 Vercel 等 Serverless 平台，仓库中也不再提供 `vercel.json`。在 Vercel 上部署 1.1.x：
 
 1. 在 GitHub 上 fork 本仓库，取消勾选 **Copy the `main` branch only**。
 2. 在 fork 中把默认分支设为 `release/1.1.x`（**Settings → General → Default branch**）。
@@ -383,7 +392,7 @@ Serverless 部署支持到 OpenMAIC 1.1.x。从 1.2.0 起，课程生成在服�
 
 Kelas Kecerdasan Artifisial 把课程保存在服务端。课程文档、文件夹、对话历史、学习者会话和生成的媒体保存在 PostgreSQL 中（媒体也可放在 S3），由应用自身在 `/api/persistence` 提供服务。浏览器只保留属于该设备的数据，如设置、播放进度和缓存；**设置 → 清除本地缓存**不会动服务端的任何数据。
 
-- **必须提供 `DATABASE_URL`。** 没有它服务会输出修复方法并以退出码 `1` 退出。Compose 会自动设置；本地开发可用 [`pnpm db:up`](#3-启动数据库) 启动数据库。
+- **`DATABASE_URL`** 指定使用哪个数据库。Compose 会自动设置。没有设置时，`bun run dev`、`bun run start` 和 `bun run openmaic serve` 使用[自带的数据库](#你的数据)；部署（例如 Docker 镜像，或设置了 `ACCESS_CODE` 的服务器）会输出修复方法并以退出码 `1` 退出。
 - **旧版本保存在浏览器中的课程**会在每个浏览器首次打开升级后的应用时自动导入一次，浏览器中的原始数据保持不变。
 - **配置无效时服务不会启动**，会输出一行 `[boot]` 原因，而不是留下一个对每个请求都返回 `500` 的进程。
 
@@ -391,9 +400,9 @@ Kelas Kecerdasan Artifisial 把课程保存在服务端。课程文档、文件�
 
 | 模式 | 设置 | 课程库 |
 | --- | --- | --- |
-| 单用户（Compose 默认） | `OWNER_SINGLE_USER=true` | 所有能访问服务的人共用一个；请用 `ACCESS_CODE` 或回环地址保护 |
+| 单用户（Compose 和自带数据库的默认） | `OWNER_SINGLE_USER=true` | 所有能访问服务的人共用一个；请用 `ACCESS_CODE` 或回环地址保护 |
 | 共享团队 | `PERSISTENCE_SHARED_OWNER_ID=<id>`，并同时设置 `ACCESS_CODE` | 访问码背后的团队共用一个 |
-| 匿名（两者都不设置时的默认） | 无 | 每个浏览器 cookie 一个；换一个浏览器看到的是空课程库 |
+| 匿名（使用自己的 `DATABASE_URL` 时的默认） | 无 | 每个浏览器 cookie 一个；换一个浏览器看到的是空课程库 |
 | 内置账号 | `AUTH_ENABLED=true`（Google 登录，在 `/admin` 审批） | 每个登录账号一个 |
 | 自有账号 | 在 `lib/server/instrumentation-node.ts` 中注册所有者认证方法 | 每个登录账号一个 |
 
@@ -809,7 +818,7 @@ clawhub install openmaic
 | 阶段 | skill 会做什么 |
 |------|------|
 | **Clone** | 检测现有仓库，或在执行 clone / 安装依赖前征求确认 |
-| **启动** | 在 `pnpm dev`、`pnpm build && pnpm start`、Docker 之间选择 |
+| **启动** | 在 `bun run dev`、`bun run build && bun run start`、Docker 之间选择 |
 | **Provider Key** | 推荐配置路径，引导你自己编辑 `.env.local` |
 | **生成** | 提交异步生成任务，轮询进度直到完成 |
 

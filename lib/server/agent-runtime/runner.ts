@@ -128,6 +128,13 @@ import { AgentMessageLogReader, listAgentUserMessages } from './user-messages';
 import { subscribeAgentEventWakeup } from './event-notify-bus';
 import { getBackgroundDocumentStore } from './owner-scoped-documents';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
+import { readSessionTurnAttributes } from '@/lib/persistence/session-turn-attributes';
+import type { GenerationExecutionContext } from '@/lib/server/generation-run-hooks';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
+import {
+  classifyHostFailure,
+  runGenerationExecution,
+} from '@/lib/server/generation-run-hooks/runtime';
 import {
   courseGenerationNotice,
   listCourseGenerations,
@@ -1202,6 +1209,35 @@ function leaseMatches(
   return session?.lease?.workerId === workerId && session.attempt === attempt;
 }
 
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** What the host says of a failure it knows (`classifyFailure`). */
+function hostFailure(error: unknown) {
+  const known = error === undefined ? undefined : classifyHostFailure(error);
+  if (!known) return undefined;
+  const { errorCode, statusCode, retryable } = known;
+  return {
+    reported: { errorCode, ...(statusCode !== undefined ? { statusCode } : {}) },
+    retryable,
+  };
+}
+
+/** What a host's `wrapExecution` is told of the claimed run. */
+async function agentRunContext(meta: ClaimedAgentSession): Promise<GenerationExecutionContext> {
+  const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
+  return {
+    kind: 'agent-session',
+    sessionId: meta.id,
+    ownerId: meta.ownerId,
+    currentOwnerId: wrapped ? await canonicalizeStoredOwner(meta.ownerId) : meta.ownerId,
+    stageId: meta.stageId,
+    attributes: wrapped ? await readSessionTurnAttributes(meta.id) : {},
+    attempt: meta.attempt,
+    takeover: meta.claimReason === 'orphaned',
+  };
+}
+
 interface RunCleanup {
   add(release: () => void): void;
   delete(release: () => void): boolean;
@@ -1594,7 +1630,13 @@ async function executeSession(
   // disposed on every exit path.
   let compactionRuntime: AgentCompactionRuntime | undefined;
 
-  try {
+  // The failure of the newest model request, before pi reduces it to its message.
+  let modelFailure: unknown;
+  const onModelFailure = (error: unknown): void => {
+    modelFailure = error;
+  };
+
+  const work = async (): Promise<void> => {
     const recovery = await loadEntryHistory();
     const historyMessages = recovery.messages;
     const plan = planResume(historyMessages);
@@ -1853,7 +1895,7 @@ async function executeSession(
         ? teachingBudget.outputTokens
         : undefined
       : requestDriver.wireMaxOutputTokens;
-    let streamFn: ReturnType<typeof createCallLlmStreamFn>;
+    let requestStream: ReturnType<typeof createCallLlmStreamFn>;
     if (driver.driverTransport === 'codex-sdk') {
       // Local Codex SDK turn: the harness keeps the loop, the SDK answers one
       // structured turn (lib/agent/runtime/codex-stream-fn.ts). Probe the host
@@ -1863,7 +1905,7 @@ async function executeSession(
       );
       await assertCodexSdkReady();
       const codexOpts = codexSdkStreamFnOptions(driver);
-      streamFn = createCodexStreamFn({
+      requestStream = createCodexStreamFn({
         modelId: driver.connection.modelId,
         ...(driver.connection.thinkingConfig
           ? { thinkingConfig: driver.connection.thinkingConfig }
@@ -1881,7 +1923,7 @@ async function executeSession(
       );
       await assertAntigravitySdkReady();
       const antigravityOpts = antigravitySdkStreamFnOptions(driver);
-      streamFn = createAntigravityStreamFn({
+      requestStream = createAntigravityStreamFn({
         modelId: driver.connection.modelId,
         ...(driver.connection.thinkingConfig
           ? { thinkingConfig: driver.connection.thinkingConfig }
@@ -1896,7 +1938,7 @@ async function executeSession(
         );
       }
       const cliOpts = driver.isCliDriver ? opencodeCliStreamFnOptions(driver) : null;
-      streamFn = createCallLlmStreamFn({
+      requestStream = createCallLlmStreamFn({
         languageModel: driver.connection.model,
         supportsToolImages: driver.connection.modelInfo?.capabilities?.vision,
         maxOutputTokens: cliOpts ? cliOpts.maxOutputTokens : wireOutputTokens,
@@ -1905,10 +1947,16 @@ async function executeSession(
         unbounded: !!teaching,
         responseIdleTimeoutMs: teaching ? LLM_FETCH_TIMEOUT_MS : undefined,
         onProgress: teaching ? progress : undefined,
+        onError: onModelFailure,
         source: cliOpts ? cliOpts.source : 'agent-runtime',
         abortSignal: abort.signal,
       });
     }
+    const streamFn: typeof requestStream = (...request) => {
+      // The run went on without a summary that failed.
+      modelFailure = undefined;
+      return requestStream(...request);
+    };
     let questionEmitted = false;
     const askUserTool = buildAskUserTool({
       onUserQuestion: (question) => {
@@ -2295,6 +2343,7 @@ async function executeSession(
               unbounded: true,
               responseIdleTimeoutMs: LLM_FETCH_TIMEOUT_MS,
               onProgress: progress,
+              onError: onModelFailure,
               source: 'pbl-context-compaction',
               abortSignal: abort.signal,
             }),
@@ -2335,6 +2384,7 @@ async function executeSession(
       supportsToolImages: driver.connection.modelInfo?.capabilities?.vision,
       maxOutputTokens: driver.wireMaxOutputTokens,
       thinkingConfig: driver.connection.thinkingConfig,
+      onError: onModelFailure,
       source: 'agent-runtime',
       abortSignal: abort.signal,
     });
@@ -2927,20 +2977,30 @@ async function executeSession(
           }
         }
       if (settledCancelled) abort.abort();
-      const error = !settledCancelled ? (loopError ?? unsettled) : undefined;
+      const host = !settledCancelled && loopError ? hostFailure(modelFailure) : undefined;
+      const error = settledCancelled
+        ? undefined
+        : // A summary the host stopped: its reason, not that the summary failed.
+          host && contextBudgetReason(loopError)
+          ? messageOf(modelFailure)
+          : (loopError ?? unsettled);
       const status = settledCancelled ? 'cancelled' : error ? 'failed' : 'succeeded';
-      // Over the context budget is deterministic for this transcript: settle
-      // once, without counting an unattended attempt or retrying it.
+      // Over the context budget is deterministic for this transcript, and a host
+      // may say the same of its failure: settle once, without counting an
+      // unattended attempt or retrying it.
       const contextBlocked = contextBudgetReason(error) !== undefined;
+      const final = host ? !host.retryable : contextBlocked;
       emit(LIFECYCLE.sessionEnd, {
         status,
         toolCalls,
         ...(error
           ? {
               error,
-              errorCode: contextBlocked
-                ? CONTEXT_BUDGET_EXCEEDED
-                : (modelRequestFailureCode(error) ?? undefined),
+              ...(host?.reported ?? {
+                errorCode: contextBlocked
+                  ? CONTEXT_BUDGET_EXCEEDED
+                  : (modelRequestFailureCode(error) ?? undefined),
+              }),
             }
           : {}),
       });
@@ -2948,7 +3008,7 @@ async function executeSession(
       const settled = await store.finishSession(id, WORKER_ID, {
         status,
         ...(error ? { error } : {}),
-        resetAttempt: status !== 'failed' || contextBlocked,
+        resetAttempt: status !== 'failed' || final,
         expectedAttempt: attempt,
         ...(settledCancelled && cancelRequestedAt !== null
           ? { consumeCancelRequestedAt: cancelRequestedAt }
@@ -2959,12 +3019,9 @@ async function executeSession(
         return;
       }
       if (!settledCancelled) {
-        // A context-blocked run requeues only messages posted after its claim
-        // (a user action); stranded ones are not retried unattended.
-        await requeueIfUndelivered(
-          contextBlocked ? 'context budget block' : 'settle',
-          contextBlocked,
-        );
+        // Such a run requeues only messages posted after its claim (a user
+        // action); stranded ones are not retried unattended.
+        await requeueIfUndelivered(contextBlocked ? 'context budget block' : 'settle', final);
       }
       log.info(
         `session ${id} -> ${status} (attempt ${attempt}` +
@@ -2994,22 +3051,26 @@ async function executeSession(
         await flushAll(false);
         if (!leaseLost) await store.releaseLease(id, WORKER_ID);
       } else {
+        const host = hostFailure(error);
+        const final = host?.retryable === false;
         if (!terminalFrameEmitted) {
           emit(LIFECYCLE.sessionEnd, {
             status: 'failed',
             error: message,
-            ...(error instanceof ModelAuthorizationError
-              ? { errorCode: error.code, statusCode: error.httpStatus }
-              : {}),
+            ...(host?.reported ??
+              (error instanceof ModelAuthorizationError
+                ? { errorCode: error.code, statusCode: error.httpStatus }
+                : {})),
           });
         }
         await flushAll(false);
         const settled = await store.finishSession(id, WORKER_ID, {
           status: 'failed',
           error: message,
+          ...(final ? { resetAttempt: true } : {}),
           expectedAttempt: attempt,
         });
-        if (settled) await requeueIfUndelivered('run failure');
+        if (settled) await requeueIfUndelivered('run failure', final);
         log.error(`session ${id} failed`, error);
       }
     } finally {
@@ -3017,60 +3078,79 @@ async function executeSession(
       if (cleanup.delete(unsubscribe)) unsubscribe();
       clearInterval(messagePoll);
     }
-  } catch (error) {
-    if (isLeaseLostError(error)) markLeaseLost();
-    const schemaRefused = retireIncompatibleRunner(ctx, error);
-    const message = error instanceof Error ? error.message : String(error);
-    // Same rule as the inner catch: a setup failure during the drain settles
-    // unless it aborted the run.
-    if (schemaRefused || abortedForShutdown() || leaseLost || tripwireViolated) {
-      if (schemaRefused || tripwireViolated) {
-        emit(LIFECYCLE.sessionInterrupted, {
-          reason: schemaRefused ? 'schema compatibility changed' : 'runner event-order tripwire',
-          attempt,
-        });
-        await flushAll(false).catch(() => {});
+  };
+
+  /** Runs `run`, settles the conversation if it fails, and releases what it held. */
+  const runToEnd = async (run: () => Promise<void>): Promise<void> => {
+    try {
+      await run();
+    } catch (error) {
+      if (isLeaseLostError(error)) markLeaseLost();
+      const schemaRefused = retireIncompatibleRunner(ctx, error);
+      const message = error instanceof Error ? error.message : String(error);
+      // Same rule as the inner catch: a setup failure during the drain settles
+      // unless it aborted the run.
+      if (schemaRefused || abortedForShutdown() || leaseLost || tripwireViolated) {
+        if (schemaRefused || tripwireViolated) {
+          emit(LIFECYCLE.sessionInterrupted, {
+            reason: schemaRefused ? 'schema compatibility changed' : 'runner event-order tripwire',
+            attempt,
+          });
+          await flushAll(false).catch(() => {});
+        } else {
+          // This park writes no durable frame; still count it for stop().
+          reportOutcome(`interrupted:${leaseLost ? 'lease lost' : 'runner shutdown'}`);
+        }
+        if (!leaseLost) await store.releaseLease(id, WORKER_ID).catch(() => {});
       } else {
-        // This park writes no durable frame; still count it for stop().
-        reportOutcome(`interrupted:${leaseLost ? 'lease lost' : 'runner shutdown'}`);
+        // An unusable context budget (e.g. a model output reservation that
+        // cannot fit its window) fails the same way on every retry.
+        const contextBlocked = contextBudgetReason(message) !== undefined;
+        const host = hostFailure(error);
+        const final = host ? !host.retryable : contextBlocked;
+        if (!terminalFrameEmitted) {
+          emit(LIFECYCLE.sessionEnd, {
+            status: 'failed',
+            error: message,
+            ...(host?.reported ??
+              (error instanceof ModelAuthorizationError
+                ? { errorCode: error.code, statusCode: error.httpStatus }
+                : contextBlocked
+                  ? { errorCode: CONTEXT_BUDGET_EXCEEDED }
+                  : {})),
+          });
+        }
+        await flushAll(false).catch(() => {});
+        const settled = await store
+          .finishSession(id, WORKER_ID, {
+            status: 'failed',
+            error: message,
+            ...(final ? { resetAttempt: true } : {}),
+            expectedAttempt: attempt,
+          })
+          .catch(() => false);
+        if (settled) await requeueIfUndelivered('setup failure', final);
       }
-      if (!leaseLost) await store.releaseLease(id, WORKER_ID).catch(() => {});
-    } else {
-      // An unusable context budget (e.g. a model output reservation that
-      // cannot fit its window) fails the same way on every retry.
-      const contextBlocked = contextBudgetReason(message) !== undefined;
-      if (!terminalFrameEmitted) {
-        emit(LIFECYCLE.sessionEnd, {
-          status: 'failed',
-          error: message,
-          ...(error instanceof ModelAuthorizationError
-            ? { errorCode: error.code, statusCode: error.httpStatus }
-            : contextBlocked
-              ? { errorCode: CONTEXT_BUDGET_EXCEEDED }
-              : {}),
-        });
-      }
-      await flushAll(false).catch(() => {});
-      const settled = await store
-        .finishSession(id, WORKER_ID, {
-          status: 'failed',
-          error: message,
-          ...(contextBlocked ? { resetAttempt: true } : {}),
-          expectedAttempt: attempt,
-        })
-        .catch(() => false);
-      if (settled) await requeueIfUndelivered('setup failure', contextBlocked);
+      log.error(`session ${id} failed during setup`, error);
+    } finally {
+      clearInterval(heartbeatTimer);
+      clearInterval(cancelPoll);
+      extractionWatcher?.stop();
+      if (cleanup.delete(unsubscribeWakeup)) unsubscribeWakeup();
+      drainOnWake = null;
+      compactionRuntime?.dispose();
+      await flushAll(false);
     }
-    log.error(`session ${id} failed during setup`, error);
-  } finally {
-    clearInterval(heartbeatTimer);
-    clearInterval(cancelPoll);
-    extractionWatcher?.stop();
-    if (cleanup.delete(unsubscribeWakeup)) unsubscribeWakeup();
-    drainOnWake = null;
-    compactionRuntime?.dispose();
-    await flushAll(false);
-  }
+  };
+
+  // Inside the host's `wrapExecution`, up to the release. A host that throws
+  // before the run started fails it as a setup failure does, and the message
+  // stays for the next one.
+  const execution = await agentRunContext(meta).then(
+    (context) => runGenerationExecution(context, () => runToEnd(work)),
+    (error: unknown) => ({ ran: false as const, error }),
+  );
+  if (!execution.ran) await runToEnd(() => Promise.reject(execution.error));
 }
 
 /** Start scanning. Store/schema construction remains lazy behind each scan. */
@@ -3172,7 +3252,7 @@ export function startAgentRunner(
     'agent runner toolset: ask_user always; web_search when a web-search backend is configured; ' +
       'create_skill/read_skill/patch_skill and the skill-scoped read when skills are installed; ' +
       'fetch_url when enabled (URL trust gate enforced per call); ' +
-      'read_stage/patch_stage/grep_stage and create_stage/read_stage_outline always (owner-scoped store)',
+      'read_stage/patch_stage/grep_stage/list_course_issues and create_stage/read_stage_outline always (owner-scoped store)',
   );
 
   return {

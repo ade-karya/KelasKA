@@ -34,10 +34,10 @@ describe('failed PDF page range', () => {
     expect(
       failedExtraction(
         new MaterialExtractionError('private failure', false, {
-          reasonCode: 'storage_full',
+          reasonCode: 'service_credentials',
         }),
       ),
-    ).not.toHaveProperty('reasonCode');
+    ).toMatchObject({ reasonCode: 'service_credentials' });
   });
   it('allows only positive safe integer counts and strips unrelated fields', () => {
     expect(extractionReasonCodeOf('pages_failed')).toBe('pages_failed');
@@ -138,6 +138,8 @@ it('marks an exhausted course upload budget as non-retryable without changing tr
     Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }),
     new Error('HTTP 503'),
     new Error('network timeout'),
+    // What the PostgreSQL driver says when the server goes away under a query.
+    new Error('Connection terminated unexpectedly'),
   ]) {
     expect(failedExtraction(error)).toMatchObject({
       status: 'failed',

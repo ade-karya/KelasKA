@@ -138,6 +138,8 @@ OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000   # dibaca oleh server web
 OPENMAIC_RUNTIME_SERVICE_KEY=                # hasil dari: openssl rand -base64 48
 ```
 
+Dengan Docker Compose, letakkan `OPENMAIC_RUNTIME_MODE=external`, `OPENMAIC_RUNTIME_URL=http://runtime:4000`, dan key-nya di `.env.local`, lalu jalankan `docker compose --profile runtime up --build`. Runtime lalu berjalan dalam kontainer tersendiri, dari image yang sama.
+
 - Tanpa `OPENMAIC_RUNTIME_URL` atau `OPENMAIC_RUNTIME_SERVICE_KEY` server web tidak mau mulai, dan menyebutkan apa yang harus disetel. **Sebelum meningkatkan versi** deployment yang sudah memakai `OPENMAIC_RUNTIME_MODE=external`, setel keduanya.
 - Beri kedua proses basis data, direktori `data/`, `OPENMAIC_SECRET_KEY`, konfigurasi model, pengaturan penyimpanan dan feature flag yang sama.
 - Siapa pun yang memiliki service key dapat bertindak sebagai pemilik mana pun. Jika Runtime berjalan di mesin lain (`OPENMAIC_RUNTIME_HOST`), jaga di jaringan privat, dan pakai URL `https` bila jaringan itu tidak tepercaya.

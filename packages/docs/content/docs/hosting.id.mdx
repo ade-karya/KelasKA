@@ -1033,6 +1033,9 @@ kuota, atau menyimpan jejak audit mendaftarkan hook run generasinya saat startup
 Pendaftarannya divalidasi dan disegel seperti hook di atas. Tanpa apa pun yang terdaftar,
 run berperilaku tepat seperti sebelumnya.
 
+Workbench agen juga meneruskan hook yang terdaftar padanya: pesannya lewat
+`authorizeSessionTurn`, run-nya lewat `wrapExecution` dan `classifyFailure`.
+
 Daftarkan hook itu di proses yang menjalankan generasi. Secara bawaan itu server
 web, dan tempat di bawah adalah tempat yang tepat. Dengan
 `OPENMAIC_RUNTIME_MODE=external` prosesnya adalah `bun run runtime`:
@@ -1067,8 +1070,9 @@ configureGenerationRunHooks({
 | Hook | Dipanggil | Kontrak |
 |---|---|---|
 | `authorizeStart(context)` | Sekali per start di setiap rute, setelah pemeriksaan body, model wajib, materi, agen, dan batas run, di dalam transaksi pembuatan (`context.tx`), sebelum baris run ada, selagi start pemilik diserialkan: jaga tetap cepat dan jangan melakukan I/O jaringan di dalamnya. `context` membawa `runId`, `principal`, `ownerId`, `input`, `request` dan `origin` (`'generation-runs'` atau `'generate-classroom'`). Start melalui Runtime (setiap start di aplikasi web) ber-origin `'generation-runs'` dan membawa [header yang dijelaskan di bawah](#apa-yang-authorizestart-lihat-dari-permintaan); start yang diulang dengan `Idempotency-Key` yang sama menjawab run pertama dan tidak menanyai hook lagi. | Selesaikan `{ allow: true, attributes? }` atau `{ allow: false, status, code, message, headers? }`. Penolakan menjawab dengan status itu (400-599), `errorCode: code` dan `error: message`, dan tidak ada run yang dibuat. `attributes` (nilai string, paling banyak 8 KiB) disimpan pada run, tidak pernah ditampilkan ke pemiliknya, dan diteruskan ke hook lain. Jawaban cacat atau error yang dilempar adalah `500`. |
-| `wrapExecution(context, execute)` | Di sekitar setiap eksekusi run yang diklaim: klaim pertama, pengambilalihan setelah lease menjadi basi (`takeover: true`), klaim setelah konfirmasi outline atau Retry, dan satu lagi untuk media run yang dijeda atau selesai (`kind: 'generation-run'`, dengan `runId`, `ownerId` sebagaimana tersimpan, `currentOwnerId` setelah klaim akun, `stageId?`, `attributes`). Juga di sekitar setiap ekstraksi latar belakang materi yang diunggah (`kind: 'material-extraction'`, dengan `materialId`). | Panggil `execute` sekali dan jawab apa yang dijawabnya. Melempar sebelum `execute` menolak eksekusi: run dijeda pada langkahnya dengan kegagalan terklasifikasi (medianya yang pending gagal saja, untuk eksekusi media saja), dan Retry pemilik melanjutkannya; sebuah ekstraksi gagal. |
-| `classifyFailure(error)` | Sebelum keputusan retry dan kode error bawaan sebuah langkah run, retry aliran outline, fallback model, sebuah item media, dan ekstraksi materi. Error yang dibungkus sebuah kegagalan (`cause`, `lastError`, `errors`) juga ditanyakan. | Jawab `{ errorCode, retryable, statusCode? }` untuk error milik host, `undefined` jika tidak. `retryable: false` melewati sisa retry otomatis (termasuk retry SDK penyedia sendiri untuk status yang dapat dicoba ulang) dan model fallback serta menjeda run pada langkah itu dengan `errorCode`. Jawaban juga menimpa aturan bawaan untuk penolakan kuota eksplisit sebuah penyedia, yang biasanya melewati retry otomatis tetapi masih mungkin memakai model fallback. Sebuah item media mempertahankan Retry-nya; sebuah ekstraksi mencatat `retryable`. Classifier yang melempar error diabaikan. |
+| `authorizeSessionTurn(context)` | Untuk setiap pesan ke agen workbench, sebelum diposting: pesan yang memulai percakapan (`action: 'create'`), yang dikirim kepadanya (`'send'`), dan jawaban atas pertanyaan (`'answer'`). Bukan untuk menghentikan, mengganti nama, atau menghapus percakapan. `context` juga membawa `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` dan `headers`. Lihat [Pesan ke agen](#pesan-ke-agen). | Selesaikan `{ allow: true, attributes? }` atau `{ allow: false, status, code, message, headers? }`, dengan status 400-499 selain 401. Penolakan menjawab dengan status, code, dan message itu, dan tidak ada yang diposting. Error yang dilempar, jawaban cacat, atau tidak ada jawaban dalam 5 detik adalah `500 TURN_CHECK_FAILED`, dengan efek yang sama. |
+| `wrapExecution(context, execute)` | Di sekitar setiap eksekusi run yang diklaim: klaim pertama, pengambilalihan setelah lease menjadi basi (`takeover: true`), klaim setelah konfirmasi outline atau Retry, dan satu lagi untuk media run yang dijeda atau selesai (`kind: 'generation-run'`, dengan `runId`, `ownerId` sebagaimana tersimpan, `currentOwnerId` setelah klaim akun, `stageId?`, `attributes`). Juga di sekitar setiap ekstraksi latar belakang materi yang diunggah (`kind: 'material-extraction'`, dengan `materialId` dan `origin`: `'home'` untuk file yang diunggah untuk kursus, di beranda atau melalui API materials, `'library'` untuk yang diunggah ke basis pengetahuan, `'session'` untuk yang dilampirkan ke percakapan sebelum percakapan disimpan di basis pengetahuan). Satu ekstraksi adalah satu eksekusi, apa pun yang dicobanya: layanan penguraian yang gagal dan parser bawaan yang menggantikannya tidak dihitung terpisah. Memakai kembali hasil tersimpan dari file yang sama bukan eksekusi. Ekstraksi yang diakhiri kegagalan sementara atau restart diklaim lagi, dan itu adalah eksekusi tersendiri (paling banyak tiga sampai pemilik mencoba lagi). Juga di sekitar setiap run agen workbench (`kind: 'agent-session'`) dan di sekitar permintaan yang memberi nama percakapan (`kind: 'session-title'`); lihat [Run agen](#run-agen) untuk keduanya. **Jenis lain dapat ditambahkan**: tangani jenis yang Anda kenal dan panggil `execute` untuk jenis lain. | Panggil `execute` sekali dan jawab apa yang dijawabnya. Melempar sebelum `execute` menolak eksekusi: run dijeda pada langkahnya dengan kegagalan terklasifikasi (medianya yang pending gagal saja, untuk eksekusi media saja), dan Retry pemilik melanjutkannya; sebuah ekstraksi gagal; sebuah run agen gagal dan pesannya tetap disimpan; sebuah percakapan belum punya judul untuk sementara. |
+| `classifyFailure(error)` | Sebelum keputusan retry dan kode error bawaan sebuah langkah run, retry aliran outline, fallback model, sebuah item media, ekstraksi materi dan run agen. Error yang dibungkus sebuah kegagalan (`cause`, `lastError`, `errors`) juga ditanyakan. | Jawab `{ errorCode, retryable, statusCode? }` untuk error milik host, `undefined` jika tidak. `retryable: false` melewati sisa retry otomatis (termasuk retry SDK penyedia sendiri untuk status yang dapat dicoba ulang) dan model fallback serta menjeda run pada langkah itu dengan `errorCode`. Jawaban juga menimpa aturan bawaan untuk penolakan kuota eksplisit sebuah penyedia, yang biasanya melewati retry otomatis tetapi masih mungkin memakai model fallback. Sebuah item media mempertahankan Retry-nya; sebuah ekstraksi mencatat `retryable`; sebuah run agen tidak dicoba lagi dengan sendirinya. Classifier yang melempar error diabaikan. |
 | `onRunEvent(event)` | Setelah transisi sebuah run di-commit: `started`, `outline-ready`, `scene-appended`, `paused`, `completed`, `ended` (oleh pembuangan atau penghapusan kursus juga). Masing-masing membawa `runId`, `ownerId` (sebagaimana tersimpan), `currentOwnerId` (akun tempat run diklaim sejak itu, diselesaikan seperti untuk `wrapExecution`) dan `attributes`. | Atribusikan penggunaan ke `currentOwnerId`. Dipanggil dalam urutan commit di dalam satu proses, tidak ditunggu. Pemilik saat ini dicari paling lama 5 s (jika tidak, pemilik tersimpan dilaporkan, dengan peringatan), dan paling banyak 1000 notifikasi menunggu dalam satu proses: notifikasi yang menemukan antrean penuh dibuang, dengan peringatan yang menghitung pembuangan itu; error atau penolakan dicatat di log dan diabaikan serta tidak pernah memengaruhi run. Best effort, paling banyak sekali: proses yang berhenti antara commit dan panggilan tidak mengulanginya, jadi jangan menagih dari situ. Log peristiwa run tetap menjadi catatannya. |
 
 #### Apa yang `authorizeStart` lihat dari permintaan
@@ -1094,7 +1098,107 @@ header bersama-sama paling banyak 32 KiB. Jawabannya kembali tanpa perubahan:
 status, `code`, `message` dan header penolakan, termasuk beberapa nilai
 `Set-Cookie`, sampai ke browser.
 
-**Celah yang diketahui.** Ekstraksi materi yang dilampirkan ke sesi workbench agen
-(`lib/server/material-extraction/runner.ts`) belum melewati
-`wrapExecution` atau `classifyFailure`; hanya ekstraksi materi pemilik yang diunggah
-yang melewatinya.
+#### Pesan ke agen
+
+`authorizeSessionTurn` ditanyakan sebelum transaksi yang memposting pesan, jadi
+ia boleh menggunakan jaringan, dan ia tidak diberi transaksi. Antara jawabannya
+dan penulisan, keadaan bisa berubah:
+
+- **`allow` bukan tanda terima.** Percakapan mungkin sudah dihapus, pertanyaan
+  dijawab di tempat lain, atau pemilik anonim diklaim ke akun. Pesan lalu
+  ditolak seperti tanpa hook, dan tidak ada yang disimpan dari jawabannya.
+  Jangan menagih atau memesan di hook ini.
+- **`running: true`** berarti agen sedang bekerja dan pesan bergabung ke run
+  itu. Jika run berakhir atau dihentikan sebelum pesan diposting, pesan akan
+  memulai run sendiri, jadi hook ditanyakan lagi dengan `running: false`. Pesan
+  yang tidak sempat diterima run memulai run berikutnya tanpa ditanyakan lagi.
+- **Sedikit berlebih.** Beberapa pesan sekaligus masing-masing ditanyakan
+  sebelum salah satunya diposting. Batas yang ketat memerlukan pemeriksaan
+  kedua di tempat pekerjaan dilakukan.
+
+Setelah penolakan tidak ada yang diposting: teksnya kembali ke penulisnya,
+pertanyaan tetap terbuka, dan `Idempotency-Key` dapat digunakan lagi. Perintah
+yang diulang setelah diterima menjawab apa yang dijawab sebelumnya dan tidak
+menanyai hook; dua perintah bersamaan dengan satu key keduanya bertanya, dan
+satu pesan diposting.
+
+**Apa yang dilihat pemilik.** Aplikasi web menampilkan `message` dalam
+pemberitahuan dan baris perintah mencetaknya. Keduanya memperlakukannya sebagai
+teks biasa: markup ditampilkan seperti yang diketik, jeda baris dan karakter
+kontrol menjadi spasi, dan lebih dari 300 karakter dipotong. Tulis untuk orang
+yang mengirim pesan, dan gunakan `code` Anda sendiri, bukan salah satu dari
+[Runtime](https://github.com/THU-MAIC/OpenMAIC/blob/main/runtime/README.md).
+
+**Apa yang tidak dilihat hook.** Teks pesan, file, dan referensinya tidak ada
+di `context`. `headers` adalah header permintaan tanpa `authorization`,
+`proxy-authorization`, dan `cookie`, serta tanpa kredensial Runtime sendiri;
+`principal` menyebut siapa yang bertanya. Kredensial yang diletakkan gateway
+Anda di header miliknya sendiri memang sampai.
+
+**Attributes** (nilai string, paling banyak 8 KiB) disimpan di
+`agent_session_turn_attributes` oleh transaksi yang memposting pesan. Ada satu
+baris per percakapan, untuk pesan terbarunya, dan tidak ada bila tidak ada yang
+dilampirkan ke pesan itu. Baris itu tidak pernah dikirim ke klien. Baris itu
+mengikuti percakapan saat pemiliknya diklaim ke akun, dan dihapus saat
+percakapan dihapus.
+
+Daftarkan hook di proses yang melayani perintah: server web, atau
+`bun run runtime` dengan `OPENMAIC_RUNTIME_MODE=external`. Dalam mode itu
+daftarkan di keduanya, karena `/api/agent/sessions` masih dilayani server web.
+
+#### Run agen
+
+`wrapExecution` dipanggil dengan `kind: 'agent-session'` untuk setiap run agen
+workbench pada sebuah percakapan: sejak klaimnya sampai pemberhentian
+berikutnya, yaitu jawabannya, pertanyaan ke pemilik, kegagalan, atau restart
+yang menyerahkannya ke proses lain.
+
+```ts
+wrapExecution: (context, execute) => {
+  switch (context.kind) {
+    case 'generation-run':
+    case 'agent-session':
+      return usageScope.run({ owner: context.currentOwnerId, ...context.attributes }, execute);
+    default:
+      return execute(); // ekstraksi, judul, dan jenis yang tidak dikenal host ini
+  }
+},
+```
+
+Sebutkan jenis yang Anda tangani, seperti di atas. Uji seperti
+`kind !== 'material-extraction'` akan menganggap setiap jenis yang ditambahkan
+kemudian sebagai run generasi.
+
+| Field | Isinya |
+|---|---|
+| `sessionId` | Percakapan. |
+| `ownerId`, `currentOwnerId` | Pemiliknya sebagaimana tersimpan saat klaim, dan akun tempat pemilik itu diklaim sejak itu. |
+| `stageId` | Id kursus yang dipakai saat percakapan dibuat. Agen mungkin belum membuat kursus itu, dan ia dapat bekerja pada kursus lain milik pemilik. |
+| `attributes` | Apa yang dilampirkan `authorizeSessionTurn` ke pesan terbaru saat run dimulai; kosong bila tidak ada. Pesan yang bergabung ke run setelahnya tidak mengubahnya. |
+| `attempt` | 1 untuk run pertama setelah sebuah pesan, lebih banyak saat run dicoba lagi. |
+| `takeover` | Pemegang sebelumnya berhenti sebelum selesai. |
+
+- **Menolak run.** Lempar sebelum `execute`. Run berakhir sebagai gagal, dan
+  pesan pemilik tetap di percakapan untuk run berikutnya. Aplikasi web menyebut
+  bahwa run gagal dan menampilkan teks error Anda di bawah "Technical details";
+  baris perintah mencetaknya. Untuk memberi tahu pemilik dengan lebih jelas,
+  tolak pesannya di `authorizeSessionTurn`. Run yang gagal sebelum sampai ke
+  pesan dicoba lagi sendiri, hingga `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` kali,
+  kecuali `classifyFailure` menjawab `retryable: false`.
+- **Menghentikan yang sedang berjalan.** Lempar dari kode host yang dilewati
+  permintaan model. Run berakhir dengan kegagalan itu, dan event `session_end`-nya
+  membawa `errorCode` dan `statusCode` yang dijawab `classifyFailure`. Error yang
+  dilempar di dalam tool dikirim ke model sebagai hasil tool itu.
+- **Sebelum `execute`, jangan lambat.** Percakapan tampil sebagai berjalan
+  selama host bersiap, dan penghentian oleh pemilik berlaku setelah `execute`
+  dipanggil. Beri batas waktu pada apa yang Anda tunggu.
+- **Percakapan pengajaran** pembelajaran berbasis proyek juga menjalaninya.
+  `authorizeSessionTurn` tidak ditanyakan tentang pesan mereka, jadi
+  `attributes` kosong.
+- `onRunEvent` tidak melaporkan run agen.
+
+**Memberi nama percakapan** adalah satu permintaan model singkat di samping run
+pertama, bukan bagian darinya. `wrapExecution` dipanggil untuk itu dengan
+`kind: 'session-title'` dan `sessionId`, `ownerId` serta `currentOwnerId`. Jika
+Anda melempar sebelum `execute`, percakapan berlanjut dan ditampilkan dengan
+pesan pertamanya; run berikutnya bertanya lagi.

@@ -199,6 +199,12 @@
         "vitest": "^4.1.8",
         "vue-to-react": "^1.0.0",
       },
+      "optionalDependencies": {
+        "@openmaic/pg16-darwin-arm64": "16.16.0",
+        "@openmaic/pg16-darwin-x64": "16.16.0",
+        "@openmaic/pg16-linux-arm64": "16.16.0",
+        "@openmaic/pg16-linux-x64": "16.16.0",
+      },
     },
     "packages/@openmaic/dsl": {
       "name": "@openmaic/dsl",
@@ -357,7 +363,7 @@
     },
     "packages/@openmaic/renderer": {
       "name": "@openmaic/renderer",
-      "version": "0.2.9",
+      "version": "0.2.10",
       "dependencies": {
         "@openmaic/dsl": "workspace:^",
         "@openmaic/geometry": "workspace:^",
@@ -400,7 +406,7 @@
     },
     "packages/@openmaic/storage": {
       "name": "@openmaic/storage",
-      "version": "0.39.11",
+      "version": "0.39.12",
       "dependencies": {
         "@openmaic/dsl": "workspace:^",
       },
@@ -1451,6 +1457,14 @@
     "@openmaic/geometry": ["@openmaic/geometry@workspace:packages/@openmaic/geometry"],
 
     "@openmaic/importer": ["@openmaic/importer@workspace:packages/@openmaic/importer"],
+
+    "@openmaic/pg16-darwin-arm64": ["@openmaic/pg16-darwin-arm64@16.16.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-4jFriUD85G7yiH3UmrjDVJ4En3gZft5SYNBDLjPfVUbd3BmLWIL/YFAdppRS8kPobSVPbR4g22Nl5xrffyv9EQ=="],
+
+    "@openmaic/pg16-darwin-x64": ["@openmaic/pg16-darwin-x64@16.16.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-CWq1d/mJqYts8QATI1bcfFpI1B7EeJUFNao9T9/1DjjjcP6wJBH4/g8x2PYptKFY+im8sgqx4lD6t/Hct2KjMQ=="],
+
+    "@openmaic/pg16-linux-arm64": ["@openmaic/pg16-linux-arm64@16.16.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-4LFAJkVk4ow4bFlUmbmDW2lpqxJEUxKcMm504GgXg/E9DoIjrkMBmygR04TidiB8HJ8RbjCW3VvquYaUQCg6hQ=="],
+
+    "@openmaic/pg16-linux-x64": ["@openmaic/pg16-linux-x64@16.16.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-p2MwS0EXsNKRIWtsV+KESQS3oU75IRj+7XHy3Ga7viRLsKtQrkDi+mf+1mrBwvlmXuwP0pr1US9qipiUbR0ewA=="],
 
     "@openmaic/renderer": ["@openmaic/renderer@workspace:packages/@openmaic/renderer"],
 
