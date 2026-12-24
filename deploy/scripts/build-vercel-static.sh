@@ -83,6 +83,11 @@ if [[ -z "${NEXT_PUBLIC_SITE_URL:-}" ]]; then
   fi
 fi
 export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=6144}"
+# Node's own deprecation/experimental noise (DEP0205 comes from Next's
+# module.register() hooks; the experimental global localStorage warning fires
+# during page-data collection) is not actionable in this build, so keep the
+# Vercel log clean instead of scattering warnings through it.
+export NODE_OPTIONS="${NODE_OPTIONS} --disable-warning=DEP0205 --disable-warning=ExperimentalWarning"
 
 if [[ ! -x node_modules/.bin/next ]]; then
   echo "[vercel-static] node_modules/.bin/next is missing; run bun install first" >&2

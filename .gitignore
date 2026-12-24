@@ -7,6 +7,8 @@ CLAUDE.local.md
 
 # dependencies
 /node_modules
+/api/node_modules
+/api/bun.lock
 /openclaw/node_modules
 /openclaw/package-lock.json
 /deploy/cloudflare-worker/node_modules
