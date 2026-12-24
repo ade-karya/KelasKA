@@ -27,12 +27,19 @@ stopped. The app APIs are still proxied to the configured backend.
 
 1. Import the repo into Vercel and select the **`deploy/vercel`** branch.
 2. Leave **Root Directory** at the repository root. `vercel.json` overrides the
-   framework preset (`null`), install command (`bun install`) and build command
+   framework preset (`null`), install command
+   (`bash deploy/scripts/install-vercel-deps.sh`, which downloads Bun from the
+   npm registry and runs the frozen install) and build command
    (`bash deploy/scripts/build-vercel-static.sh`), with `out/` as output.
 3. Add the environment variables below (Production and Preview). A template is
    in [`vercel.env.example`](./vercel.env.example).
 4. Add `https://<project>.vercel.app/api/auth/supabase/callback` to Supabase →
-   Authentication → URL Configuration → Redirect URLs. The exact URL matters:
+   Authentication → URL Configuration → Redirect URLs, and set the **Site URL** to the same Vercel origin (the default
+    `http://localhost:3000` is a dead end: a sign-in whose `redirect_to` is not
+    allowlisted — for example one started on a per-commit deployment URL, which
+    the login form now pins to the production alias — falls back to the Site URL
+    with the one-time code attached, and no Vercel function ever receives it).
+    The exact URL matters:
    the browser's `redirectTo` has no query string, and the deep link rides in a
    short-lived cookie.
 5. Deploy. `vercel deploy --prod --yes` from a clean checkout of the branch.
